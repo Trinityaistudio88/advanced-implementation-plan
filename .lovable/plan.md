@@ -26,7 +26,7 @@ Built in this order, each step leaving the app working.
 11. **Action lifecycle.** Twelve states from Draft to Completed and verified on one timeline.
 12. **Pricing engine.** One place that calculates every offer: Essential to Pro $30, Essential to Omni $80, Pro to Omni $50, Omni shows no upgrade.
 13. **Contextual offers.** Plan recommendation based on objectives for new customers; Pro or Omni offered only where the customer hits a relevant limit; never inside a conversation; never a level already owned.
-14. **QuickStart Automation Pack ($9).** Detail page, twelve template categories, preview, owned status, install-a-template demonstration, no purchase button once owned, easy decline.
+14. **QuickStart Automation Pack ($9).** Detail page, twelve template categories, preview, install demonstration, no purchase button once owned, easy decline.
 15. **Demonstration checkout.** Ten steps from plan choice to onboarding, with every payment and license state shown and labelled as a demonstration. No card fields.
 16. **License center and install.** Plan, entitlements, demonstration license ID, purchases, owned packs, devices, recovery, accurate Android and iPhone guidance.
 17. **Activation checklist and "Make Trinity more useful".** Required versus optional setup; next suggestion is a useful setup step, not a purchase.
@@ -66,9 +66,9 @@ Without these, everything is built and tested against signed test notifications 
 
 ## Technical details
 
-- Stage 1 stays in `src/domain` (pure rules + tests), `src/services/contracts.ts` and `src/services/demo`; screens keep calling `services` only. New domain modules: `personalization.ts`, `pricing.ts` (Product, Price, Offer, Order, UpgradeCredit, EnhancementPack), `actions.ts` (lifecycle state machine), `journey.ts`, `lifecycle.ts`, `events.ts`. New services: pricing, checkout, commands, execution, recovery, analytics. `STATE_VERSION` goes to 2 with a migration of stored demo data.
+- Stage 1 stays in `src/domain` (pure rules + tests), `src/services/contracts.ts` and `src/services/demo`; screens keep calling `services` only. New domain modules: `personalization.ts`, `pricing.ts` (Product, Price, Offer, Order, UpgradeCredit, EnhancementPack), `actions.ts` (lifecycle state machine), `journey.ts`, `lifecycle.ts`, `events.ts`. `STATE_VERSION` goes to 2 with a migration of stored demo data.
 - `MemoryRecord` gains provenance, sensitivity, consent, retention and review status; `ProactiveInsight` gains category, urgency and snooze; `PULSE_STATES` grows to 14 with old names mapped.
-- New routes: `/commands`, `/checkout`, `/enhancements/quickstart`, `/license` (split from `/plans`), `/journey`. All text through `t()` with Spanish entries.
+- New routes: `/commands`, `/checkout`, `/enhancements/quickstart`, `/license`, `/journey`; all text through `t()`.
 - Tests: upgrade prices (30 / 80 / 50, none for Omni), duplicate pack blocked, offer relevance, quiet hours, lifecycle transitions, milestones.
 - Stage 2: migrations with grants, row-level security and a unique index on primary workspace per customer; roles in a separate `user_roles` table. Provisioning as a single database transaction keyed on the external event ID. Webhooks under `src/routes/api/public/` (Stripe signature over the raw body; shared-secret check for GoHighLevel); customer endpoints as authenticated server functions and `/api/me/*`, `/api/licenses/claim`, `/api/billing/upgrade-quote` routes. Outbox delivery and reconciliation as App Workflows (hourly). Secrets stored in project secrets, never in code.
 - The current `FEATURES` table is extended to the document's 16 keys with existing keys kept as aliases, so the demo adapter and the Cloud adapter read the same rules. A `src/services/cloud` adapter replaces the demo one for signed-in customers; the demo stays reachable and labelled.
