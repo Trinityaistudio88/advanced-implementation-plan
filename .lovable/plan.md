@@ -71,7 +71,7 @@ Without these, everything is built and tested against signed test notifications 
 - New routes: `/commands`, `/checkout`, `/enhancements/quickstart`, `/license`, `/journey`; all text through `t()`.
 - Tests: upgrade prices (30 / 80 / 50, none for Omni), duplicate pack blocked, offer relevance, quiet hours, lifecycle transitions, milestones.
 - Stage 2: migrations with grants, row-level security and a unique index on primary workspace per customer; roles in a separate `user_roles` table. Provisioning as a single database transaction keyed on the external event ID. Webhooks under `src/routes/api/public/` (Stripe signature over the raw body; shared-secret check for GoHighLevel); customer endpoints as authenticated server functions and `/api/me/*`, `/api/licenses/claim`, `/api/billing/upgrade-quote` routes. Outbox delivery and reconciliation as App Workflows (hourly). Secrets stored in project secrets, never in code.
-- The current `FEATURES` table is extended to the document's 16 keys with existing keys kept as aliases, so the demo adapter and the Cloud adapter read the same rules. A `src/services/cloud` adapter replaces the demo one for signed-in customers; the demo stays reachable and labelled.
+- The current `FEATURES` table is extended to the document's 16 keys with existing keys kept as aliases. A `src/services/cloud` adapter replaces the demo one for signed-in customers.
 
 ## Not included
 
