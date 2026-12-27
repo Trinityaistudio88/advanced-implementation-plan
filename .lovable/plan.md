@@ -6,9 +6,7 @@ Stage 1 finishes the product experience inside the current demonstration app. St
 
 - 18 screens, five main destinations, English and Spanish, all data fictional and kept in the browser.
 - Plan levels and their 20 features live in one table; prices ($19 / $49 / $99) live in one place. There is no upgrade-difference pricing, no enhancement pack, no checkout.
-- The orb has 12 states; Phase 2 asks for 14.
-- Memory records have two statuses (confirmed, inferred); Phase 2 asks for six kinds of origin.
-- Insights offer approve, dismiss, postpone; Phase 2 asks for eight actions and twelve categories.
+- The orb has 12 states (Phase 2 asks for 14); memories have two statuses (Phase 2 asks for six origins); insights offer three actions (Phase 2 asks for eight).
 - No backend exists yet: no sign-in, no database, no payment connection.
 
 ## Stage 1 — Phase 2: product excellence and commercial demonstration
@@ -43,7 +41,7 @@ Starts only after Stage 1 is approved in the preview.
 
 1. **Turn on Lovable Cloud** and keep the demonstration environment separate from real customer data.
 2. **Sign-in.** Passwordless email, verification, recovery, sign-out, session list.
-3. **Records.** Customers, linked outside identities, workspaces (exactly one primary per customer, enforced), memberships, catalog and prices, orders and items, licenses, entitlements, devices, activation records, payment events, license history, outgoing-event queue, delivery history, reconciliation records, audit log. Purchase history is never edited or deleted; current access is calculated from it.
+3. **Records.** Customers, linked outside identities, workspaces (exactly one primary per customer, enforced), memberships, catalog, orders, licenses, entitlements, devices, activation records, payment events, license history, outgoing-event queue, reconciliation records, audit log. Purchase history is never edited or deleted; current access is calculated from it.
 4. **Isolation.** Each customer sees only their own workspace; nobody can grant themselves a level, edit a payment or exceed device limits. Tested with two unrelated accounts.
 5. **Catalog.** Seven products (TRI-ESSENTIAL, TRI-PRO, TRI-OMNI, three upgrades, TRI-PACK-QUICKSTART). GoHighLevel and Stripe identifiers stay empty until you provide the real ones.
 6. **Provisioning engine.** One service that takes a verified payment, finds or creates the customer and primary workspace, applies entitlements and records evidence. Ten copies of the same notification produce one fulfillment.
@@ -71,7 +69,7 @@ Without these, everything is built and tested against signed test notifications 
 - Stage 1 stays in `src/domain` (pure rules + tests), `src/services/contracts.ts` and `src/services/demo`; screens keep calling `services` only. New domain modules: `personalization.ts`, `pricing.ts` (Product, Price, Offer, Order, UpgradeCredit, EnhancementPack), `actions.ts` (lifecycle state machine), `journey.ts`, `lifecycle.ts`, `events.ts`. New services: pricing, checkout, commands, execution, recovery, analytics. `STATE_VERSION` goes to 2 with a migration of stored demo data.
 - `MemoryRecord` gains provenance, sensitivity, consent, retention and review status; `ProactiveInsight` gains category, urgency and snooze; `PULSE_STATES` grows to 14 with old names mapped.
 - New routes: `/commands`, `/checkout`, `/enhancements/quickstart`, `/license` (split from `/plans`), `/journey`. All text through `t()` with Spanish entries.
-- Tests: upgrade prices (30 / 80 / 50, none for Omni), duplicate pack purchase blocked, offer relevance per level, quiet hours suppress insights, lifecycle transitions, journey milestones.
+- Tests: upgrade prices (30 / 80 / 50, none for Omni), duplicate pack blocked, offer relevance, quiet hours, lifecycle transitions, milestones.
 - Stage 2: migrations with grants, row-level security and a unique index on primary workspace per customer; roles in a separate `user_roles` table. Provisioning as a single database transaction keyed on the external event ID. Webhooks under `src/routes/api/public/` (Stripe signature over the raw body; shared-secret check for GoHighLevel); customer endpoints as authenticated server functions and `/api/me/*`, `/api/licenses/claim`, `/api/billing/upgrade-quote` routes. Outbox delivery and reconciliation as App Workflows (hourly). Secrets stored in project secrets, never in code.
 - The current `FEATURES` table is extended to the document's 16 keys with existing keys kept as aliases, so the demo adapter and the Cloud adapter read the same rules. A `src/services/cloud` adapter replaces the demo one for signed-in customers; the demo stays reachable and labelled.
 
