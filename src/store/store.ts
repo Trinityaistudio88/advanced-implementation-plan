@@ -1,0 +1,166 @@
+import { useSyncExternalStore } from "react";
+import type { ActiveContext } from "@/domain/context";
+import type { LearningControls } from "@/domain/memory";
+import type {
+  ActionApproval,
+  ActivityRecord,
+  AssistantProfile,
+  Automation,
+  Business,
+  Conversation,
+  Customer,
+  CustomerPreferences,
+  Device,
+  Feedback,
+  IntegrationConnection,
+  License,
+  MemoryRecord,
+  MemorySuggestion,
+  Notification,
+  ProactiveInsight,
+  ProviderConfig,
+  ProviderConnection,
+  PulseState,
+  Purchase,
+  RecoveryEvent,
+  WorkflowExecution,
+  WorkspaceItem,
+} from "@/domain/types";
+import { createSeed } from "./seed";
+
+export interface AppState {
+  version: number;
+  onboarded: boolean;
+  signedIn: boolean;
+  customer: Customer;
+  assistant: AssistantProfile;
+  preferences: CustomerPreferences;
+  license: License;
+  purchases: Purchase[];
+  context: ActiveContext;
+  businesses: Business[];
+  hiddenCategories: string[];
+  providers: ProviderConnection[];
+  providerConfig: ProviderConfig;
+  integrations: IntegrationConnection[];
+  memories: MemoryRecord[];
+  memorySuggestions: MemorySuggestion[];
+  learning: LearningControls;
+  conversations: Conversation[];
+  activeConversationId: string | null;
+  items: WorkspaceItem[];
+  insights: ProactiveInsight[];
+  automations: Automation[];
+  executions: WorkflowExecution[];
+  approvals: ActionApproval[];
+  notifications: Notification[];
+  devices: Device[];
+  recoveryEvents: RecoveryEvent[];
+  activity: ActivityRecord[];
+  feedback: Feedback[];
+  /** Emergency pause: while true, nothing may execute. */
+  paused: boolean;
+  pulse: PulseState;
+}
+
+/** Bump when the stored shape changes; older demo data is then replaced by a fresh seed. */
+export const STATE_VERSION = 1;
+const STORAGE_KEY = "trinity-one.demo.v1";
+/** Fixed timestamp for the pre-hydration state, so server and first client render agree. */
+const EPOCH = "2026-01-01T09:00:00.000Z";
+
+let state: AppState = createSeed(EPOCH);
+let hydrated = false;
+const listeners = new Set<() => void>();
+
+function emit() {
+  for (const l of listeners) l();
+}
+
+function persist() {
+  if (!hydrated || typeof window === "undefined") return;
+  try {
+    // Only fictional demonstration data and interface preferences are ever stored here.
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    // Storage can be full or blocked; the app keeps working for this session.
+  }
+}
+
+export function getState(): AppState {
+  return state;
+}
+
+export function setState(update: Partial<AppState> | ((s: AppState) => Partial<AppState>)): void {
+  const patch = typeof update === "function" ? update(state) : update;
+  state = { ...state, ...patch };
+  persist();
+  emit();
+}
+
+export function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+/** Loads saved demonstration data in the browser, or starts from a fresh seed. */
+export function hydrate(): void {
+  if (hydrated || typeof window === "undefined") return;
+  let next = createSeed(new Date().toISOString());
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<AppState>;
+      if (parsed.version === STATE_VERSION) next = { ...next, ...parsed, pulse: "idle" };
+    }
+  } catch {
+    // Unreadable data falls back to the seed.
+  }
+  state = next;
+  hydrated = true;
+  emit();
+}
+
+export function isHydrated(): boolean {
+  return hydrated;
+}
+
+/** Clears every demonstration record and starts over. */
+export function resetDemo(): void {
+  state = createSeed(new Date().toISOString());
+  persist();
+  emit();
+}
+
+/** Test helper: replaces the whole state without touching storage. */
+export function __setStateForTests(next: AppState): void {
+  state = next;
+  emit();
+}
+
+export function useApp<T>(selector: (s: AppState) => T): T {
+  return useSyncExternalStore(
+    subscribe,
+    () => selector(state),
+    () => selector(state),
+  );
+}
+
+export function useHydrated(): boolean {
+  return useSyncExternalStore(
+    subscribe,
+    () => hydrated,
+    () => false,
+  );
+}
+
+let counter = 0;
+/** Ids are created only inside browser event handlers, never at module scope. */
+export function uid(prefix: string): string {
+  counter += 1;
+  return `${prefix}_${Date.now().toString(36)}${counter.toString(36)}`;
+}
+
+export function nowIso(): string {
+  return new Date().toISOString();
+}
