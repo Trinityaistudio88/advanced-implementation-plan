@@ -1,6 +1,7 @@
 import { Compass, Feather, Flame, Minus, Palette, Plane, Rocket, ShieldCheck, Smile, Target } from "lucide-react";
 import { Slider } from "@/components/ui/slider";
 import { ChoiceChip, RadioCard, RovingGroup } from "@/design-system/ui";
+import { OBJECTIVES } from "@/domain/personalization";
 import type { AssistantTuning, AutonomyMode, Personality } from "@/domain/types";
 import { useI18n } from "@/i18n";
 import { services } from "@/services";
@@ -81,31 +82,17 @@ export function AutonomyPicker() {
   );
 }
 
-export const INTERESTS = [
-  "Personal organization",
-  "Business",
-  "Productivity",
-  "Career",
-  "Learning",
-  "Relationships",
-  "Family",
-  "Travel",
-  "Creative work",
-  "Financial organization",
-  "Personal goals",
-  "Daily routines",
-] as const;
-
-export function InterestPicker() {
+/** What the customer wants help with. Several can be chosen; the whole app adapts to them. */
+export function ObjectivePicker() {
   const { t } = useI18n();
-  const interests = useApp((s) => s.preferences.interests);
-  const toggle = (i: string) => services.profile.updatePreferences({ interests: interests.includes(i) ? interests.filter((x) => x !== i) : [...interests, i] });
+  const objectives = useApp((s) => s.preferences.objectives);
+  const toggle = (id: string) => services.profile.updatePreferences({ objectives: objectives.includes(id) ? objectives.filter((x) => x !== id) : [...objectives, id] });
   return (
-    <div className="flex flex-wrap gap-2">
-      {INTERESTS.map((i) => (
-        <ChoiceChip key={i} selected={interests.includes(i)} onClick={() => toggle(i)}>
-          {interests.includes(i) ? <Feather className="size-3.5 text-primary-text" aria-hidden /> : null}
-          {t(i)}
+    <div role="group" aria-label={t("What do you want help with?")} className="flex flex-wrap gap-2">
+      {OBJECTIVES.map((o) => (
+        <ChoiceChip key={o.id} selected={objectives.includes(o.id)} onClick={() => toggle(o.id)}>
+          {objectives.includes(o.id) ? <Feather className="size-3.5 text-primary-text" aria-hidden /> : null}
+          {t(o.label)}
         </ChoiceChip>
       ))}
     </div>

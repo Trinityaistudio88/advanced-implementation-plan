@@ -4,12 +4,15 @@ import { parseAutomation } from "@/domain/automation-parser";
 import { activeScope, contextForTier } from "@/domain/context";
 import { canAddRoutine, hasFeature, maxBusinesses, canUseMemoryCategory, tierIncludes } from "@/domain/entitlements";
 import { acceptSuggestion, canLearn, confirmMemory, editMemory } from "@/domain/memory";
-import type { Automation, Conversation, License, Message, Purchase, Tier, WorkspaceItem } from "@/domain/types";
-import { TIER_PRICE } from "@/domain/entitlements";
+import { deliverInsights } from "@/domain/insights";
+import { hasFeature as tierHas } from "@/domain/entitlements";
+import { reviewMemory } from "@/domain/memory";
+import type { Automation, Conversation, MemoryRecord, Message, Tier } from "@/domain/types";
 import { localize } from "@/i18n";
 import { getState, nowIso, resetDemo, setState, uid } from "@/store/store";
 import type { HealthRow, Services } from "../contracts";
-import { b, LOCKED_ERROR, log, PAUSED_ERROR, wait } from "./util";
+import { addItem, analytics, checkout, commands, enhancements, execution, recovery, setTier, track } from "./extended";
+import { b, done, fail, LOCKED_ERROR, log, ok, PAUSED_ERROR, patchList, wait } from "./util";
 
 const DEMO_KEYS: Record<string, Tier> = {
   "TRINITY-DEMO-ESSENTIAL": "essential",
@@ -17,14 +20,6 @@ const DEMO_KEYS: Record<string, Tier> = {
   "TRINITY-DEMO-OMNI": "omni",
 };
 export const DEMO_LICENSE_KEYS = Object.keys(DEMO_KEYS);
-
-const ok = <T,>(value: T) => ({ ok: true as const, value });
-const fail = (error: string) => ({ ok: false as const, error });
-const done = ok(undefined);
-
-function patchList<T extends { id: string }>(list: T[], id: string, patch: (x: T) => T): T[] {
-  return list.map((x) => (x.id === id ? patch(x) : x));
-}
 
 function activeConversation(): Conversation {
   const s = getState();
@@ -52,17 +47,6 @@ function patchMessage(messageId: string, patch: (m: Message) => Message) {
       c.messages.some((m) => m.id === messageId) ? { ...c, messages: patchList(c.messages, messageId, patch) } : c,
     ),
   }));
-}
-
-function setTier(tier: Tier, key: string): License {
-  const s = getState();
-  const license: License = { tier, key, status: "demo", activatedAt: nowIso() };
-  const purchase: Purchase = { id: uid("pu"), tier, amount: TIER_PRICE[tier], at: nowIso(), demo: true };
-  // A business the new tier does not include is closed; no data is removed.
-  const context = contextForTier(s.context, tier, s.businesses);
-  setState({ license, purchases: [purchase, ...s.purchases], context });
-  log("license", b(`Demonstration license changed to ${tier.toUpperCase()}. Account, memory and settings kept.`, `Licencia de demostración cambiada a ${tier.toUpperCase()}. Se conservan la cuenta, la memoria y los ajustes.`));
-  return license;
 }
 
 export const demoServices: Services = {
@@ -99,6 +83,7 @@ export const demoServices: Services = {
     async recover(email) {
       await wait(600);
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail("invalid_email");
+      track("account_recovery_initiated");
       return ok({ simulated: true });
     },
     async changeTier(tier) {
@@ -119,7 +104,23 @@ export const demoServices: Services = {
     },
     completeOnboarding() {
       setState({ onboarded: true, signedIn: true });
+      track("onboarding_completed", { language: getState().preferences.language });
       log("setting", b("Setup completed.", "Configuración completada."));
+    },
+    calibrate(patch) {
+      setState((s) => {
+        const calibration = { ...s.assistant.calibration, ...patch };
+        // Each answer changes something visible: reply length follows the information style.
+        const length = patch.informationStyle ? { brief: 20, balanced: 50, detailed: 80 }[patch.informationStyle] : s.assistant.tuning.length;
+        return { assistant: { ...s.assistant, calibration, tuning: { ...s.assistant.tuning, length } } };
+      });
+      if (patch.status === "done") {
+        track("assistant_personalized");
+        log("setting", b("Quick-start answers saved.", "Respuestas de inicio rápido guardadas."));
+      }
+    },
+    dismissSuggestion(id) {
+      setState((s) => ({ dismissedSuggestions: [...new Set([...s.dismissedSuggestions, id])] }));
     },
   },
 
@@ -130,6 +131,7 @@ export const demoServices: Services = {
       pushMessage(conversation.id, userMessage);
 
       const reply = composeReply(text, getState());
+      if (getState().conversations.flatMap((c) => c.messages).filter((m) => m.role === "user").length === 1) track("first_interaction_completed");
       for (const stage of reply.stages) {
         setState({ pulse: stage });
         await wait(650);
@@ -165,6 +167,14 @@ export const demoServices: Services = {
       const message: Message = { id: uid("ms"), role: "assistant", text: signal?.aborted ? shown : reply.text, simulated: true, createdAt: nowIso(), cards };
       pushMessage(conversation.id, message);
       setState({ pulse: reply.endState });
+      if (reply.switchTo) {
+        // The earlier thread stays in its own workspace; the new workspace starts a clean one.
+        const result = demoServices.workspace.setContext(reply.switchTo.context, { keepConversation: true });
+        if (result.ok) {
+          const fresh: Conversation = { id: uid("cv"), title: reply.switchTo.title, scope: activeScope(reply.switchTo.context), updatedAt: nowIso(), messages: [{ id: uid("ms"), role: "assistant", text: reply.switchTo.welcome, simulated: true, createdAt: nowIso() }] };
+          setState((cur) => ({ conversations: [fresh, ...cur.conversations], activeConversationId: fresh.id }));
+        }
+      }
       if (reply.endState === "completed") {
         setTimeout(() => {
           if (getState().pulse === "completed") setState({ pulse: "idle" });
@@ -200,7 +210,7 @@ export const demoServices: Services = {
       if (!card || card.kind !== "tasks" || card.saved) return;
       const scope = activeScope(s.context);
       for (const title of card.items) {
-        demoServices.workspace.addItem({ scope, category: card.category, title: localize(title, s.preferences.language) });
+        addItem({ scope, category: card.category, title: localize(title, s.preferences.language) });
       }
       patchMessage(messageId, (m) => ({ ...m, cards: (m.cards ?? []).map((c, i) => (i === cardIndex && c.kind === "tasks" ? { ...c, saved: true } : c)) }));
     },
@@ -213,7 +223,7 @@ export const demoServices: Services = {
     add({ category, content, scope }) {
       const s = getState();
       if (!canUseMemoryCategory(s.license.tier, category)) return fail(LOCKED_ERROR);
-      const record = { id: uid("m"), category, content, scope, status: "confirmed" as const, confidence: "high" as const, source: b("Added by you", "Añadido por ti"), updatedAt: nowIso(), archived: false };
+      const record: MemoryRecord = { id: uid("m"), category, content, scope, status: "confirmed", provenance: "user_supplied", sensitive: false, consent: "explicit", retention: "until_deleted", reviewedAt: nowIso(), confidence: "high", source: b("Added by you", "Añadido por ti"), updatedAt: nowIso(), archived: false };
       setState({ memories: [record, ...s.memories] });
       log("memory", b("You added a memory.", "Añadiste un recuerdo."), "customer", scope);
       return ok(record);
@@ -223,6 +233,7 @@ export const demoServices: Services = {
     },
     confirm(id) {
       setState((s) => ({ memories: patchList(s.memories, id, (m) => confirmMemory(m, nowIso())) }));
+      track("memory_preference_confirmed");
       log("memory", b("You confirmed something Trinity had inferred.", "Confirmaste algo que Trinity había deducido."));
     },
     reject(id) {
@@ -291,10 +302,25 @@ export const demoServices: Services = {
       };
       return { filename: "trinity-one-export.json", content: JSON.stringify(data, null, 2) };
     },
+    move(id, scope) {
+      const s = getState();
+      // Only workspaces the plan includes can receive a memory, and only when the customer asks.
+      const allowed = scope === "personal" || s.businesses.slice(0, maxBusinesses(s.license.tier)).some((x) => x.id === scope);
+      if (!allowed) return fail(LOCKED_ERROR);
+      setState({ memories: patchList(s.memories, id, (m) => ({ ...m, scope, updatedAt: nowIso() })) });
+      log("memory", b("You moved a memory to another workspace.", "Moviste un recuerdo a otro espacio."), "customer", scope);
+      return done;
+    },
+    review(id) {
+      setState((s) => ({ memories: patchList(s.memories, id, (m) => reviewMemory(m, nowIso())) }));
+    },
+    setSensitive(id, sensitive) {
+      setState((s) => ({ memories: patchList(s.memories, id, (m) => ({ ...m, sensitive })) }));
+    },
   },
 
   workspace: {
-    setContext(context) {
+    setContext(context, options) {
       const s = getState();
       if (context.mode === "business") {
         if (!hasFeature(s.license.tier, "workspace.business")) return fail(LOCKED_ERROR);
@@ -302,25 +328,10 @@ export const demoServices: Services = {
         if (!allowed) return fail(LOCKED_ERROR);
       }
       // A conversation belongs to one context: switching starts from a clean thread.
-      setState({ context, activeConversationId: null, pulse: "idle" });
+      setState(options?.keepConversation ? { context } : { context, activeConversationId: null, pulse: "idle" });
       return done;
     },
-    addItem({ scope, category, title, detail, date }) {
-      const s = getState();
-      const item: WorkspaceItem = {
-        id: uid("it"),
-        scope,
-        category,
-        title,
-        status: "open",
-        order: s.items.reduce((max, i) => Math.max(max, i.order), 0) + 1,
-        ...(detail ? { detail } : {}),
-        ...(date ? { date } : {}),
-        ...(category === "goals" || category === "projects" || category === "learning" ? { progress: 0 } : {}),
-      };
-      setState({ items: [...s.items, item] });
-      return item;
-    },
+    addItem: (input) => addItem(input),
     updateItem(id, patch) {
       setState((s) => ({ items: patchList(s.items, id, (i) => ({ ...i, ...patch })) }));
     },
@@ -373,6 +384,7 @@ export const demoServices: Services = {
       if (!hasFeature(s.license.tier, "automation.builder")) return fail(LOCKED_ERROR);
       const automation: Automation = { ...draft, id: uid("a"), scope, enabled: false };
       setState({ automations: [automation, ...s.automations] });
+      track("routine_created");
       log("action", b(`Automation “${draft.name}” saved (disabled until you turn it on).`, `Automatización «${draft.name}» guardada (desactivada hasta que la actives).`), "customer", scope);
       return ok(automation);
     },
@@ -455,10 +467,11 @@ export const demoServices: Services = {
       const approval = s.approvals.find((a) => a.id === id);
       if (!approval) return fail("missing");
       const gate = canExecute({ paused: s.paused, kind: approval.kind, mode: s.preferences.autonomy, approved: true });
+      if (s.approvals.every((a) => a.status === "pending")) track("first_task_completed");
       if (!gate.allowed) return fail(PAUSED_ERROR);
       setState({ approvals: patchList(s.approvals, id, (a) => ({ ...a, status: "approved" })), pulse: s.pulse === "awaiting_approval" ? "completed" : s.pulse });
       if (approval.kind === "organize" && approval.id === "ap3") {
-        demoServices.workspace.addItem({ scope: approval.scope, category: "calendar", title: localize({ en: "Two calls — 30 minutes", es: "Dos llamadas — 30 minutos" }, s.preferences.language), date: new Date(Date.now() + 24 * 3600000).toISOString() });
+        addItem({ scope: approval.scope, category: "calendar", title: localize({ en: "Two calls — 30 minutes", es: "Dos llamadas — 30 minutos" }, s.preferences.language), date: new Date(Date.now() + 24 * 3600000).toISOString() });
       }
       log("approval", b("You approved an action. Demonstration: nothing was carried out outside the app.", "Aprobaste una acción. Demostración: no se realizó nada fuera de la app."), "customer", approval.scope);
       setTimeout(() => {
@@ -481,10 +494,10 @@ export const demoServices: Services = {
       if (s.paused) return fail(PAUSED_ERROR);
       setState({ insights: patchList(s.insights, id, (i) => ({ ...i, status: "approved" })) });
       // Approving a suggestion never skips the safeguard for the action it leads to.
-      if (insight.approvalRequired || requiresApproval("organize", s.preferences.autonomy)) {
+      if (insight.approvalRequired || requiresApproval("organize", s.preferences.autonomy, s.assistant.calibration.neverWithoutAsking)) {
         demoServices.approvals.request({ kind: insight.approvalRequired ? "message" : "organize", scope: insight.scope, title: insight.action, destination: b("Prepared inside Trinity first", "Se prepara primero dentro de Trinity"), shared: b("Nothing leaves Trinity until you approve the final step.", "Nada sale de Trinity hasta que apruebes el paso final."), consequences: insight.benefit, reversible: true });
       } else {
-        demoServices.workspace.addItem({ scope: insight.scope, category: "tasks", title: localize(insight.action, s.preferences.language) });
+        addItem({ scope: insight.scope, category: "tasks", title: localize(insight.action, s.preferences.language) });
       }
       log("approval", b("You accepted a suggestion.", "Aceptaste una sugerencia."), "customer", insight.scope);
       return done;
@@ -494,7 +507,30 @@ export const demoServices: Services = {
       log("learning", b("You dismissed a suggestion. Trinity will suggest this less often.", "Descartaste una sugerencia. Trinity lo sugerirá con menos frecuencia."));
     },
     postpone(id) {
-      setState((s) => ({ insights: patchList(s.insights, id, (i) => ({ ...i, status: "postponed" })) }));
+      demoServices.insights.snooze(id, 24);
+    },
+    snooze(id, hours) {
+      const until = new Date(Date.now() + hours * 3600000).toISOString();
+      setState((s) => ({ insights: patchList(s.insights, id, (i) => ({ ...i, status: "postponed", snoozedUntil: until })) }));
+    },
+    toTask(id) {
+      const s = getState();
+      const insight = s.insights.find((i) => i.id === id);
+      if (!insight) return fail("missing");
+      if (!tierHas(s.license.tier, "insights.proactive")) return fail(LOCKED_ERROR);
+      addItem({ scope: insight.scope, category: "tasks", title: localize(insight.action, s.preferences.language) });
+      setState((cur) => ({ insights: patchList(cur.insights, id, (i) => ({ ...i, status: "approved" })) }));
+      log("action", b("You turned a suggestion into a task.", "Convertiste una sugerencia en una tarea."), "customer", insight.scope);
+      return done;
+    },
+    toAutomation(id) {
+      const s = getState();
+      const insight = s.insights.find((i) => i.id === id);
+      if (!insight) return fail("missing");
+      if (!tierHas(s.license.tier, "automation.builder")) return fail(LOCKED_ERROR);
+      const lang = s.preferences.language;
+      const action = localize(insight.action, lang).replace(/[.]+$/, "");
+      return ok({ prompt: lang === "es" ? `Cada lunes a las 9, ${action.charAt(0).toLowerCase()}${action.slice(1)}.` : `Every Monday at 9 AM, ${action.charAt(0).toLowerCase()}${action.slice(1)}.` });
     },
   },
 
@@ -523,11 +559,13 @@ export const demoServices: Services = {
       const provider = getState().providers.find((p) => p.id === id);
       if (!provider || provider.availability === "planned") return fail("unavailable");
       setState((s) => ({ providers: patchList(s.providers, id, (p) => ({ ...p, state: "connecting" })) }));
+      track("provider_connection_initiated", { provider: id });
       await wait(1100);
       setState((s) => ({
         providers: patchList(s.providers, id, (p) => ({ ...p, state: "connected" })),
         providerConfig: s.providerConfig.primary ? s.providerConfig : { ...s.providerConfig, primary: id, model: provider.models[0] ?? null },
       }));
+      track("provider_connection_confirmed", { provider: id });
       log("setting", b(`${provider.name} shown as connected (demonstration state, no credential stored).`, `${provider.name} se muestra como conectado (estado de demostración, sin credencial almacenada).`));
       return ok({ simulated: true });
     },
@@ -556,7 +594,8 @@ export const demoServices: Services = {
       const primary = s.providers.find((p) => p.id === s.providerConfig.primary);
       const connected = s.integrations.filter((i) => i.state === "connected").length;
       const expired = s.integrations.filter((i) => i.state === "expired").length;
-      const failed = s.executions.filter((e) => e.status === "failed").length;
+      const failed = s.executions.filter((e) => e.status === "failed").length + s.actions.filter((a) => a.status === "failed").length;
+      const held = deliverInsights(s.insights, s.preferences.notifications, new Date()).filter((d) => d.delivery !== "show").length;
       const rows: HealthRow[] = [
         s.paused
           ? { id: "assistant", level: "off", label: b("Assistant availability", "Disponibilidad del asistente"), detail: b("Emergency pause is on. Nothing will run until you resume.", "La pausa de emergencia está activa. Nada se ejecutará hasta que reanudes."), to: "/privacy" }
@@ -569,6 +608,10 @@ export const demoServices: Services = {
         { id: "integrations", level: expired > 0 ? "attention" : connected > 0 ? "ok" : "off", label: b("Integrations", "Integraciones"), detail: expired > 0 ? b(`${expired} connection(s) need to be renewed.`, `${expired} conexión(es) deben renovarse.`) : connected > 0 ? b(`${connected} shown as connected (demonstration).`, `${connected} mostradas como conectadas (demostración).`) : b("Nothing connected yet.", "Aún no hay nada conectado."), to: "/connections" },
         { id: "workflows", level: failed > 0 ? "attention" : "ok", label: b("Workflows", "Flujos de trabajo"), detail: failed > 0 ? b(`${failed} sample run(s) failed and can be retried.`, `${failed} ejecución(es) de ejemplo fallaron y pueden reintentarse.`) : b("No failed runs.", "Sin ejecuciones fallidas."), to: "/actions" },
         { id: "memory", level: s.learning.paused ? "attention" : "ok", label: b("Memory", "Memoria"), detail: s.learning.paused ? b("Learning is paused. Existing memories are kept.", "El aprendizaje está en pausa. Los recuerdos existentes se conservan.") : b(`${s.memories.filter((m) => !m.archived).length} memories stored in this browser.`, `${s.memories.filter((m) => !m.archived).length} recuerdos guardados en este navegador.`), to: "/brain" },
+        { id: "routines", level: s.automations.some((a) => a.enabled) ? "ok" : "off", label: b("Scheduled routines", "Rutinas programadas"), detail: b(`${s.automations.filter((a) => a.enabled).length} routine(s) switched on. In the demonstration they do not run on a schedule.`, `${s.automations.filter((a) => a.enabled).length} rutina(s) activadas. En la demostración no se ejecutan según un horario.`), to: "/actions" },
+        { id: "suggestions", level: held > 0 ? "attention" : "ok", label: b("Proactive suggestions", "Sugerencias proactivas"), detail: held > 0 ? b(`${held} suggestion(s) are being held by your quiet hours, limits or settings.`, `${held} sugerencia(s) están retenidas por tus horas de silencio, límites o ajustes.`) : b("Nothing is being held back.", "No hay nada retenido."), to: "/notifications" },
+        { id: "recovery", level: s.recoveryEvents.some((e) => e.status === "needs_customer") ? "attention" : "ok", label: b("Recovery attempts", "Intentos de recuperación"), detail: b(`${s.recoveryEvents.filter((e) => e.status === "needs_customer").length} need your attention. Retries: ${s.recovery.retryFailed ? `up to ${s.recovery.maxRetries}` : "off"}.`, `${s.recoveryEvents.filter((e) => e.status === "needs_customer").length} necesitan tu atención. Reintentos: ${s.recovery.retryFailed ? `hasta ${s.recovery.maxRetries}` : "desactivados"}.`) },
+        { id: "background", level: "off", label: b("Background service", "Servicio en segundo plano"), detail: b("Not available in this release. Nothing runs while the app is closed.", "No disponible en esta versión. Nada se ejecuta con la app cerrada.") },
         { id: "sync", level: "off", label: b("Last synchronization", "Última sincronización"), detail: b("No real synchronization has happened. Data lives only in this browser.", "No ha habido ninguna sincronización real. Los datos solo están en este navegador.") },
       ];
       return rows;
@@ -600,4 +643,11 @@ export const demoServices: Services = {
       setState({ notifications: [] });
     },
   },
+
+  commands,
+  execution,
+  checkout,
+  enhancements,
+  recovery,
+  analytics,
 };

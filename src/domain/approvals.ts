@@ -16,8 +16,10 @@ export function isSensitive(kind: ActionKind): boolean {
   return SENSITIVE_KINDS.includes(kind);
 }
 
-export function requiresApproval(kind: ActionKind, mode: AutonomyMode): boolean {
+/** `always` lists the routine kinds the customer asked to approve every time during calibration. */
+export function requiresApproval(kind: ActionKind, mode: AutonomyMode, always: readonly ActionKind[] = []): boolean {
   if (isSensitive(kind)) return true;
+  if (always.includes(kind)) return true;
   // Copilot only suggests and drafts: the customer confirms everything.
   return mode === "copilot";
 }

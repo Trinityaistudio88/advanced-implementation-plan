@@ -19,3 +19,11 @@ export function log(kind: ActivityRecord["kind"], text: L, actor: ActivityRecord
 
 export const PAUSED_ERROR = "paused";
 export const LOCKED_ERROR = "locked";
+
+export const ok = <T,>(value: T) => ({ ok: true as const, value });
+export const fail = (error: string) => ({ ok: false as const, error });
+export const done = ok(undefined);
+
+export function patchList<T extends { id: string }>(list: T[], id: string, patch: (x: T) => T): T[] {
+  return list.map((x) => (x.id === id ? patch(x) : x));
+}

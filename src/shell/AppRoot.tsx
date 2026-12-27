@@ -1,6 +1,8 @@
 import { useEffect, type ReactNode } from "react";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
+import { CommandPreview } from "@/commands/CommandPreview";
 import { UpgradeDialog } from "@/licensing/UpgradeDialog";
+import { CalibrationSheet } from "@/personalization/Calibration";
 import { hydrate, useApp, useHydrated } from "@/store/store";
 import { AppShell, Wordmark } from "./AppShell";
 import { DemoPanel } from "./DemoPanel";
@@ -62,6 +64,8 @@ export function AppRoot({ children }: { children: ReactNode }) {
         <AppShell>{children}</AppShell>
       )}
       <UpgradeDialog />
+      <CommandPreview />
+      <CalibrationSheet />
       <DemoPanel />
     </>
   );

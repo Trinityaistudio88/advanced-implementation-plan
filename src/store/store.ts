@@ -1,5 +1,8 @@
 import { useSyncExternalStore } from "react";
+import type { TrinityAction } from "@/domain/actions";
 import type { ActiveContext } from "@/domain/context";
+import type { ProductEvent } from "@/domain/events";
+import type { Order, PackId } from "@/domain/pricing";
 import type { LearningControls } from "@/domain/memory";
 import type {
   ActionApproval,
@@ -22,6 +25,7 @@ import type {
   ProviderConnection,
   PulseState,
   Purchase,
+  RecoveryConfig,
   RecoveryEvent,
   WorkflowExecution,
   WorkspaceItem,
@@ -37,6 +41,16 @@ export interface AppState {
   preferences: CustomerPreferences;
   license: License;
   purchases: Purchase[];
+  orders: Order[];
+  ownedPacks: PackId[];
+  /** Everything Trinity was asked to do, on one shared lifecycle. */
+  actions: TrinityAction[];
+  commandRecent: string[];
+  commandFavorites: string[];
+  dismissedSuggestions: string[];
+  recovery: RecoveryConfig;
+  /** Local, simulation-only product events. Never contains conversation or memory content. */
+  events: ProductEvent[];
   context: ActiveContext;
   businesses: Business[];
   hiddenCategories: string[];
@@ -66,7 +80,7 @@ export interface AppState {
 }
 
 /** Bump when the stored shape changes; older demo data is then replaced by a fresh seed. */
-export const STATE_VERSION = 1;
+export const STATE_VERSION = 2;
 export const STORAGE_KEY = "trinity-one.demo.v1";
 /** Fixed timestamp for the pre-hydration state, so server and first client render agree. */
 const EPOCH = "2026-01-01T09:00:00.000Z";
@@ -114,6 +128,7 @@ export function hydrate(): void {
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<AppState>;
       if (parsed.version === STATE_VERSION) next = { ...next, ...parsed, pulse: "idle" };
+      else if (parsed.version === 1) next = migrateV1(next, parsed);
     }
   } catch {
     // Unreadable data falls back to the seed.
@@ -121,6 +136,23 @@ export function hydrate(): void {
   state = next;
   hydrated = true;
   emit();
+}
+
+/**
+ * Version 1 data keeps the account, the assistant's identity, the chosen preferences
+ * and the plan. Sample records are replaced because their shape changed.
+ */
+function migrateV1(fresh: AppState, old: Partial<AppState>): AppState {
+  return {
+    ...fresh,
+    onboarded: old.onboarded ?? fresh.onboarded,
+    signedIn: old.signedIn ?? fresh.signedIn,
+    customer: { ...fresh.customer, ...old.customer },
+    assistant: { ...fresh.assistant, ...old.assistant, calibration: fresh.assistant.calibration },
+    preferences: { ...fresh.preferences, ...old.preferences, objectives: [], settingsLevel: "simple" },
+    license: { ...fresh.license, tier: old.license?.tier ?? fresh.license.tier, key: old.license?.key ?? fresh.license.key },
+    businesses: old.businesses ?? fresh.businesses,
+  };
 }
 
 export function isHydrated(): boolean {

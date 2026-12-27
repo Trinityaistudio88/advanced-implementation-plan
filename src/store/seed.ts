@@ -132,8 +132,15 @@ export function createSeed(now: string): AppState {
     item(B, "briefings", b("Monday business briefing", "Informe de negocio del lunes"), { detail: b("Sample briefing", "Informe de ejemplo") }),
   ];
 
-  const mem = (id: string, category: MemoryRecord["category"], status: MemoryRecord["status"], confidence: MemoryRecord["confidence"], content: L, source: L, hours: number, scope = P): MemoryRecord => ({ id, category, status, confidence, content, source, updatedAt: at(hours), scope, archived: false });
   const told = b("You told Trinity during setup", "Se lo dijiste a Trinity en la configuración");
+  const mem = (id: string, category: MemoryRecord["category"], status: MemoryRecord["status"], confidence: MemoryRecord["confidence"], content: L, source: L, hours: number, scope = P): MemoryRecord => ({
+    id, category, status, confidence, content, source, updatedAt: at(hours), scope, archived: false,
+    provenance: status === "inferred" ? "inferred" : source === told ? "user_supplied" : "confirmed_fact",
+    sensitive: category === "relationship",
+    consent: status === "inferred" ? "pending" : "explicit",
+    retention: category === "episodic" ? "review_yearly" : "until_deleted",
+    reviewedAt: status === "inferred" ? null : at(hours),
+  });
   const noticed = b("Noticed across sample conversations", "Observado en conversaciones de ejemplo");
   const memories: MemoryRecord[] = [
     mem("m1", "identity", "confirmed", "high", b("Works in a creative field and runs a small studio.", "Trabaja en un ámbito creativo y dirige un pequeño estudio."), told, -72),
@@ -141,7 +148,7 @@ export function createSeed(now: string): AppState {
     mem("m3", "preference", "inferred", "medium", b("Seems to prefer concise updates over long explanations.", "Parece preferir actualizaciones concisas a explicaciones largas."), noticed, -20),
     mem("m4", "relationship", "confirmed", "high", b("Calls Mum on Sundays.", "Llama a mamá los domingos."), told, -90),
     mem("m5", "episodic", "inferred", "low", b("Mentioned feeling short on time last week.", "Mencionó ir justo de tiempo la semana pasada."), noticed, -160),
-    mem("m6", "procedural", "confirmed", "high", b("Plans the next day before 9 PM.", "Planifica el día siguiente antes de las 21."), told, -30),
+    mem("m6", "procedural", "confirmed", "high", b("Plans the next day before 9 PM.", "Planifica el día siguiente antes de las 21."), told, -24 * 200),
     mem("m7", "goal", "confirmed", "high", b("Wants to run a 10K by spring.", "Quiere correr 10 km en primavera."), told, -100),
     mem("m8", "feedback", "confirmed", "high", b("Rejected a suggestion to schedule calls before 9 AM.", "Rechazó una sugerencia de programar llamadas antes de las 9."), b("Your response to a suggestion", "Tu respuesta a una sugerencia"), -10),
     mem("m9", "business", "confirmed", "high", b("The spring collection launch is the top priority this quarter.", "El lanzamiento de la colección de primavera es la prioridad del trimestre."), told, -60, B),
@@ -155,10 +162,12 @@ export function createSeed(now: string): AppState {
   ];
 
   const insights: ProactiveInsight[] = [
-    { id: "i1", scope: P, status: "new", confidence: "medium", approvalRequired: false, noticed: b("Two tasks are due within the next two days.", "Dos tareas vencen en los próximos dos días."), why: b("Both need a phone call during business hours.", "Ambas requieren una llamada en horario laboral."), whyNow: b("Tomorrow morning has no appointments in your sample agenda.", "Mañana por la mañana no hay citas en tu agenda de ejemplo."), action: b("Block 30 minutes tomorrow at 10:00 for both calls.", "Reservar 30 minutos mañana a las 10:00 para ambas llamadas."), benefit: b("Both tasks closed before they become urgent.", "Ambas tareas cerradas antes de volverse urgentes.") },
-    { id: "i2", scope: P, status: "new", confidence: "high", approvalRequired: true, noticed: b("Your anniversary is three weeks away.", "Tu aniversario es dentro de tres semanas."), why: b("You said you like to plan it in advance.", "Dijiste que te gusta planificarlo con antelación."), whyNow: b("Popular restaurants fill up about two weeks ahead.", "Los restaurantes populares se llenan con unas dos semanas de antelación."), action: b("Prepare three dinner options for you to choose from.", "Preparar tres opciones de cena para que elijas."), benefit: b("A reservation chosen by you, with time to spare.", "Una reserva elegida por ti, con margen de tiempo.") },
-    { id: "i3", scope: B, status: "new", confidence: "medium", approvalRequired: true, noticed: b("Atelier Nine's quote request has no reply yet.", "La solicitud de presupuesto de Atelier Nueve sigue sin respuesta."), why: b("Custom quotes are your highest-value orders.", "Los presupuestos a medida son tus pedidos de mayor valor."), whyNow: b("It was received two working days ago.", "Se recibió hace dos días laborables."), action: b("Draft a reply for you to review and send.", "Redactar una respuesta para que la revises y envíes."), benefit: b("A faster answer for a promising customer.", "Una respuesta más rápida para un cliente prometedor.") },
-    { id: "i4", scope: B, status: "new", confidence: "low", approvalRequired: false, noticed: b("The design fair application closes in nine days.", "La inscripción a la feria de diseño cierra en nueve días."), why: b("It matches your goal of reaching repeat customers.", "Encaja con tu objetivo de conseguir clientes recurrentes."), whyNow: b("Applications take about a week to prepare.", "Preparar la inscripción lleva alrededor de una semana."), action: b("Add an application checklist to your tasks.", "Añadir una lista de inscripción a tus tareas."), benefit: b("A decision made on time instead of by default.", "Una decisión tomada a tiempo y no por omisión.") },
+    { id: "i1", scope: P, category: "unfinished", urgency: "normal", snoozedUntil: null, status: "new", confidence: "medium", approvalRequired: false, noticed: b("Two tasks are due within the next two days.", "Dos tareas vencen en los próximos dos días."), why: b("Both need a phone call during business hours.", "Ambas requieren una llamada en horario laboral."), whyNow: b("Tomorrow morning has no appointments in your sample agenda.", "Mañana por la mañana no hay citas en tu agenda de ejemplo."), action: b("Block 30 minutes tomorrow at 10:00 for both calls.", "Reservar 30 minutos mañana a las 10:00 para ambas llamadas."), benefit: b("Both tasks closed before they become urgent.", "Ambas tareas cerradas antes de volverse urgentes.") },
+    { id: "i2", scope: P, category: "responsibility", urgency: "high", snoozedUntil: null, status: "new", confidence: "high", approvalRequired: true, noticed: b("Your anniversary is three weeks away.", "Tu aniversario es dentro de tres semanas."), why: b("You said you like to plan it in advance.", "Dijiste que te gusta planificarlo con antelación."), whyNow: b("Popular restaurants fill up about two weeks ahead.", "Los restaurantes populares se llenan con unas dos semanas de antelación."), action: b("Prepare three dinner options for you to choose from.", "Preparar tres opciones de cena para que elijas."), benefit: b("A reservation chosen by you, with time to spare.", "Una reserva elegida por ti, con margen de tiempo.") },
+    { id: "i3", scope: B, category: "communication", urgency: "high", snoozedUntil: null, status: "new", confidence: "medium", approvalRequired: true, noticed: b("Atelier Nine's quote request has no reply yet.", "La solicitud de presupuesto de Atelier Nueve sigue sin respuesta."), why: b("Custom quotes are your highest-value orders.", "Los presupuestos a medida son tus pedidos de mayor valor."), whyNow: b("It was received two working days ago.", "Se recibió hace dos días laborables."), action: b("Draft a reply for you to review and send.", "Redactar una respuesta para que la revises y envíes."), benefit: b("A faster answer for a promising customer.", "Una respuesta más rápida para un cliente prometedor.") },
+    { id: "i4", scope: B, category: "opportunity", urgency: "low", snoozedUntil: null, status: "new", confidence: "low", approvalRequired: false, noticed: b("The design fair application closes in nine days.", "La inscripción a la feria de diseño cierra en nueve días."), why: b("It matches your goal of reaching repeat customers.", "Encaja con tu objetivo de conseguir clientes recurrentes."), whyNow: b("Applications take about a week to prepare.", "Preparar la inscripción lleva alrededor de una semana."), action: b("Add an application checklist to your tasks.", "Añadir una lista de inscripción a tus tareas."), benefit: b("A decision made on time instead of by default.", "Una decisión tomada a tiempo y no por omisión.") },
+    { id: "i5", scope: P, category: "goal", urgency: "normal", snoozedUntil: null, status: "new", confidence: "medium", approvalRequired: false, noticed: b("Your 10K goal has not moved in two weeks.", "Tu objetivo de 10 km no avanza desde hace dos semanas."), why: b("You set spring as the finish line.", "Fijaste la primavera como meta."), whyNow: b("Three runs a week keeps the plan on track.", "Tres carreras por semana mantienen el plan al día."), action: b("Add three run sessions to this week's tasks.", "Añadir tres sesiones de carrera a las tareas de esta semana."), benefit: b("Progress you can see by Sunday.", "Un progreso visible el domingo.") },
+    { id: "i6", scope: P, category: "integration", urgency: "low", snoozedUntil: null, status: "new", confidence: "high", approvalRequired: false, noticed: b("No calendar is connected.", "No hay ningún calendario conectado."), why: b("Your briefing is built only from items stored in Trinity.", "Tu informe se crea solo con lo guardado en Trinity."), whyNow: b("You have appointments this week in the sample agenda.", "Tienes citas esta semana en la agenda de ejemplo."), action: b("Add a task to review your connections.", "Añadir una tarea para revisar tus conexiones."), benefit: b("A briefing that matches your real week.", "Un informe que refleje tu semana real.") },
   ];
 
   const auto = (id: string, scope: string, enabled: boolean, name: string, prompt: string, trigger: string, integrations: string[], steps: string[], outputs: string[], approvals: string[] = []): Automation => ({
@@ -205,10 +214,10 @@ export function createSeed(now: string): AppState {
   ];
 
   const recoveryEvents: RecoveryEvent[] = [
-    { id: "r1", status: "needs_customer", at: at(-6), simulated: true, title: b("Calendar connection needs to be renewed", "Hay que renovar la conexión del calendario"), explanation: b("Your calendar connection needs to be renewed. Your other assistant capabilities remain available.", "Hay que renovar la conexión de tu calendario. El resto de capacidades del asistente sigue disponible."), strategy: b("Expired authorization handling", "Gestión de autorización caducada") },
-    { id: "r2", status: "resolved", at: at(-30), simulated: true, title: b("A briefing step was retried", "Se reintentó un paso del informe"), explanation: b("One step did not answer in time. It was retried after a short wait and then completed.", "Un paso no respondió a tiempo. Se reintentó tras una breve espera y se completó."), strategy: b("Transient-error retry with exponential backoff", "Reintento ante error transitorio con espera exponencial") },
-    { id: "r3", status: "resolved", at: at(-52), simulated: true, title: b("A duplicate reminder was prevented", "Se evitó un recordatorio duplicado"), explanation: b("The same reminder was requested twice. Only one was kept.", "Se pidió dos veces el mismo recordatorio. Solo se conservó uno."), strategy: b("Duplicate prevention", "Prevención de duplicados") },
-    { id: "r4", status: "monitoring", at: at(-75), simulated: true, title: b("A routine was safely suspended", "Una rutina se suspendió de forma segura"), explanation: b("The follow-up routine stopped at its last checkpoint because it needs an approval. It will resume from there.", "La rutina de seguimiento se detuvo en su último punto de control porque necesita una aprobación. Se reanudará desde ahí."), strategy: b("Checkpoint-based task resumption", "Reanudación desde punto de control") },
+    { id: "r1", retries: 0, actionId: null, status: "needs_customer", at: at(-6), simulated: true, title: b("Calendar connection needs to be renewed", "Hay que renovar la conexión del calendario"), explanation: b("Your calendar connection needs to be renewed. Your other assistant capabilities remain available.", "Hay que renovar la conexión de tu calendario. El resto de capacidades del asistente sigue disponible."), strategy: b("Expired authorization handling", "Gestión de autorización caducada") },
+    { id: "r2", retries: 1, actionId: null, status: "resolved", at: at(-30), simulated: true, title: b("A briefing step was retried", "Se reintentó un paso del informe"), explanation: b("One step did not answer in time. It was retried after a short wait and then completed.", "Un paso no respondió a tiempo. Se reintentó tras una breve espera y se completó."), strategy: b("Transient-error retry with exponential backoff", "Reintento ante error transitorio con espera exponencial") },
+    { id: "r3", retries: 0, actionId: null, status: "resolved", at: at(-52), simulated: true, title: b("A duplicate reminder was prevented", "Se evitó un recordatorio duplicado"), explanation: b("The same reminder was requested twice. Only one was kept.", "Se pidió dos veces el mismo recordatorio. Solo se conservó uno."), strategy: b("Duplicate prevention", "Prevención de duplicados") },
+    { id: "r4", retries: 0, actionId: null, status: "monitoring", at: at(-75), simulated: true, title: b("A routine was safely suspended", "Una rutina se suspendió de forma segura"), explanation: b("The follow-up routine stopped at its last checkpoint because it needs an approval. It will resume from there.", "La rutina de seguimiento se detuvo en su último punto de control porque necesita una aprobación. Se reanudará desde ahí."), strategy: b("Checkpoint-based task resumption", "Reanudación desde punto de control") },
   ];
 
   const activity: ActivityRecord[] = [
@@ -221,21 +230,30 @@ export function createSeed(now: string): AppState {
   ];
 
   return {
-    version: 1,
+    version: 2,
     onboarded: false,
     signedIn: false,
     customer: { id: "cus_demo", name: "", email: "", createdAt: now, demo: true },
-    assistant: { name: "Trinity", personality: "executive", tuning: { length: 40, formality: 60, humor: 20, initiative: 50, challenge: 40 }, voice: { enabled: true, handsFree: false, speed: 50 } },
+    assistant: { name: "Trinity", personality: "executive", tuning: { length: 40, formality: 60, humor: 20, initiative: 50, challenge: 40 }, voice: { enabled: true, handsFree: false, speed: 50 }, calibration: { status: "pending", responsibilities: [], informationStyle: "balanced", briefingTime: "07:00", workingHours: { start: "09:00", end: "17:00" }, neverWithoutAsking: [] } },
     preferences: {
       language: "en",
       appearance: "dark",
       motion: "system",
-      interests: [],
+      objectives: [],
+      settingsLevel: "simple",
       autonomy: "copilot",
       notifications: { frequency: "balanced", quietHours: { enabled: true, start: "22:00", end: "07:00" }, channels: { insights: true, approvals: true, routines: true, health: true } },
     },
-    license: { tier: "pro", key: "TRINITY-DEMO-PRO", status: "demo", activatedAt: now },
+    license: { id: "LIC-DEMO-0001", tier: "pro", key: "TRINITY-DEMO-PRO", status: "demo", activatedAt: now },
     purchases: [],
+    orders: [],
+    ownedPacks: [],
+    actions: [],
+    commandRecent: [],
+    commandFavorites: [],
+    dismissedSuggestions: [],
+    recovery: { fallbackAllowed: false, retryFailed: true, maxRetries: 3, notifyFailures: true },
+    events: [],
     context: { mode: "personal", businessId: null },
     businesses: [{ id: B, name: "Northlight Studio", industry: "Design & homeware", description: "Fictional sample business for the demonstration." }],
     hiddenCategories: [],

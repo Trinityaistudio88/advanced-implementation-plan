@@ -5,7 +5,10 @@
  * provider router, execution engine…) can replace each one without touching a screen.
  * The production backend must re-check authorization and entitlements on every call.
  */
+import type { TrinityAction } from "@/domain/actions";
 import type { AutomationDraft } from "@/domain/automation-parser";
+import type { EventType } from "@/domain/events";
+import type { Order, PackId } from "@/domain/pricing";
 import type { ActiveContext } from "@/domain/context";
 import type {
   ActionApproval,
@@ -13,6 +16,7 @@ import type {
   AssistantProfile,
   Automation,
   Business,
+  Calibration,
   ConnectionState,
   CustomerPreferences,
   L,
@@ -23,6 +27,7 @@ import type {
   Message,
   ProviderConfig,
   PulseState,
+  RecoveryConfig,
   Scope,
   Tier,
   WorkspaceItem,
@@ -51,6 +56,10 @@ export interface ProfileService {
   updateAssistant(patch: Partial<AssistantProfile>): void;
   updatePreferences(patch: Partial<CustomerPreferences>): void;
   completeOnboarding(): void;
+  /** Saves quick-start answers and applies what they change (reply length, briefing time, approvals). */
+  calibrate(patch: Partial<Calibration>): void;
+  /** Hides one "Make Trinity more useful" suggestion. */
+  dismissSuggestion(id: string): void;
 }
 
 export interface AssistantService {
@@ -83,10 +92,16 @@ export interface MemoryService {
   clearCategory(category: MemoryCategory): number;
   deleteAll(): void;
   exportData(): { filename: string; content: string };
+  /** Moves a memory to another workspace the customer's plan includes. */
+  move(id: string, scope: Scope): Result;
+  /** The customer looked at the memory and kept it. */
+  review(id: string): void;
+  setSensitive(id: string, sensitive: boolean): void;
 }
 
 export interface WorkspaceService {
-  setContext(context: ActiveContext): Result;
+  /** `keepConversation` is used when the customer switches from inside a conversation. */
+  setContext(context: ActiveContext, options?: { keepConversation?: boolean }): Result;
   addItem(input: { scope: Scope; category: string; title: string; detail?: string; date?: string }): WorkspaceItem;
   updateItem(id: string, patch: Partial<Pick<WorkspaceItem, "title" | "detail" | "date" | "status" | "progress" | "value">>): void;
   removeItem(id: string): void;
@@ -120,6 +135,55 @@ export interface InsightService {
   approve(id: string): Result;
   dismiss(id: string): void;
   postpone(id: string): void;
+  snooze(id: string, hours: number): void;
+  /** Adds the suggested action to the tasks of the suggestion's workspace. */
+  toTask(id: string): Result;
+  /** Returns a routine description for the builder; nothing is saved. */
+  toAutomation(id: string): Result<{ prompt: string }>;
+}
+
+export type CommandDestination = "approvals" | "brain" | "connections" | "builder" | "today" | "workspace";
+export interface CommandService {
+  /**
+   * Runs a smart command on the shared action lifecycle. `approved` is the customer's
+   * explicit go-ahead from the preview; without it an action that needs approval waits.
+   */
+  run(id: string, options: { approved: boolean }): Promise<Result<{ action: TrinityAction | null; open?: CommandDestination }>>;
+  toggleFavorite(id: string): void;
+}
+
+export interface ExecutionService {
+  approve(actionId: string): Promise<Result>;
+  cancel(actionId: string): Result;
+  /** Tries a failed or paused action again, within the customer's retry settings. */
+  retry(actionId: string): Promise<Result>;
+}
+
+export interface CheckoutService {
+  /** Creates a demonstration order. Refuses anything the customer already owns. */
+  place(input: { targetTier: Tier | null; packs: PackId[]; email: string }): Result<Order>;
+  /** Asks for payment verification. Demo: always reports that no payment provider is connected. */
+  checkPayment(orderId: string): Promise<Result<Order>>;
+  /** Demo only: applies the order as a demonstration license. Never marks a payment as verified. */
+  activateDemo(orderId: string): Promise<Result<Order>>;
+  cancel(orderId: string): void;
+}
+
+export interface EnhancementService {
+  /** Saves a pack template as a disabled routine. Needs the pack and a plan with routines. */
+  installTemplate(templateId: string): Result<Automation>;
+  /** Demo only: marks a pack as owned or not, to test both states. */
+  setOwned(pack: PackId, owned: boolean): void;
+}
+
+export interface RecoveryService {
+  configure(patch: Partial<RecoveryConfig>): void;
+}
+
+export interface AnalyticsService {
+  /** Records a product event. Only allow-listed properties are kept. */
+  track(type: EventType, props?: Record<string, unknown>): void;
+  clear(): void;
 }
 
 export interface IntegrationService {
@@ -175,4 +239,10 @@ export interface Services {
   health: HealthService;
   safety: SafetyService;
   notifications: NotificationService;
+  commands: CommandService;
+  execution: ExecutionService;
+  checkout: CheckoutService;
+  enhancements: EnhancementService;
+  recovery: RecoveryService;
+  analytics: AnalyticsService;
 }

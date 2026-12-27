@@ -14,10 +14,12 @@ import { Route as ActionsRouteImport } from './routes/actions'
 import { Route as ActivityRouteImport } from './routes/activity'
 import { Route as BrainRouteImport } from './routes/brain'
 import { Route as CapabilitiesRouteImport } from './routes/capabilities'
+import { Route as CommandsRouteImport } from './routes/commands'
 import { Route as ConnectionsRouteImport } from './routes/connections'
 import { Route as HealthRouteImport } from './routes/health'
 import { Route as HelpRouteImport } from './routes/help'
 import { Route as InstallRouteImport } from './routes/install'
+import { Route as JourneyRouteImport } from './routes/journey'
 import { Route as NotificationsRouteImport } from './routes/notifications'
 import { Route as PlansRouteImport } from './routes/plans'
 import { Route as PrivacyRouteImport } from './routes/privacy'
@@ -53,6 +55,11 @@ const CapabilitiesRoute = CapabilitiesRouteImport.update({
   path: '/capabilities',
   getParentRoute: () => rootRouteImport,
 } as any)
+const CommandsRoute = CommandsRouteImport.update({
+  id: '/commands',
+  path: '/commands',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ConnectionsRoute = ConnectionsRouteImport.update({
   id: '/connections',
   path: '/connections',
@@ -71,6 +78,11 @@ const HelpRoute = HelpRouteImport.update({
 const InstallRoute = InstallRouteImport.update({
   id: '/install',
   path: '/install',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const JourneyRoute = JourneyRouteImport.update({
+  id: '/journey',
+  path: '/journey',
   getParentRoute: () => rootRouteImport,
 } as any)
 const NotificationsRoute = NotificationsRouteImport.update({
@@ -125,10 +137,12 @@ export interface FileRoutesByFullPath {
   '/activity': typeof ActivityRoute
   '/brain': typeof BrainRoute
   '/capabilities': typeof CapabilitiesRoute
+  '/commands': typeof CommandsRoute
   '/connections': typeof ConnectionsRoute
   '/health': typeof HealthRoute
   '/help': typeof HelpRoute
   '/install': typeof InstallRoute
+  '/journey': typeof JourneyRoute
   '/notifications': typeof NotificationsRoute
   '/plans': typeof PlansRoute
   '/privacy': typeof PrivacyRoute
@@ -145,10 +159,12 @@ export interface FileRoutesByTo {
   '/activity': typeof ActivityRoute
   '/brain': typeof BrainRoute
   '/capabilities': typeof CapabilitiesRoute
+  '/commands': typeof CommandsRoute
   '/connections': typeof ConnectionsRoute
   '/health': typeof HealthRoute
   '/help': typeof HelpRoute
   '/install': typeof InstallRoute
+  '/journey': typeof JourneyRoute
   '/notifications': typeof NotificationsRoute
   '/plans': typeof PlansRoute
   '/privacy': typeof PrivacyRoute
@@ -166,10 +182,12 @@ export interface FileRoutesById {
   '/activity': typeof ActivityRoute
   '/brain': typeof BrainRoute
   '/capabilities': typeof CapabilitiesRoute
+  '/commands': typeof CommandsRoute
   '/connections': typeof ConnectionsRoute
   '/health': typeof HealthRoute
   '/help': typeof HelpRoute
   '/install': typeof InstallRoute
+  '/journey': typeof JourneyRoute
   '/notifications': typeof NotificationsRoute
   '/plans': typeof PlansRoute
   '/privacy': typeof PrivacyRoute
@@ -188,10 +206,12 @@ export interface FileRouteTypes {
     | '/activity'
     | '/brain'
     | '/capabilities'
+    | '/commands'
     | '/connections'
     | '/health'
     | '/help'
     | '/install'
+    | '/journey'
     | '/notifications'
     | '/plans'
     | '/privacy'
@@ -208,10 +228,12 @@ export interface FileRouteTypes {
     | '/activity'
     | '/brain'
     | '/capabilities'
+    | '/commands'
     | '/connections'
     | '/health'
     | '/help'
     | '/install'
+    | '/journey'
     | '/notifications'
     | '/plans'
     | '/privacy'
@@ -228,10 +250,12 @@ export interface FileRouteTypes {
     | '/activity'
     | '/brain'
     | '/capabilities'
+    | '/commands'
     | '/connections'
     | '/health'
     | '/help'
     | '/install'
+    | '/journey'
     | '/notifications'
     | '/plans'
     | '/privacy'
@@ -249,10 +273,12 @@ export interface RootRouteChildren {
   ActivityRoute: typeof ActivityRoute
   BrainRoute: typeof BrainRoute
   CapabilitiesRoute: typeof CapabilitiesRoute
+  CommandsRoute: typeof CommandsRoute
   ConnectionsRoute: typeof ConnectionsRoute
   HealthRoute: typeof HealthRoute
   HelpRoute: typeof HelpRoute
   InstallRoute: typeof InstallRoute
+  JourneyRoute: typeof JourneyRoute
   NotificationsRoute: typeof NotificationsRoute
   PlansRoute: typeof PlansRoute
   PrivacyRoute: typeof PrivacyRoute
@@ -301,6 +327,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof CapabilitiesRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/commands': {
+      id: '/commands'
+      path: '/commands'
+      fullPath: '/commands'
+      preLoaderRoute: typeof CommandsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/connections': {
       id: '/connections'
       path: '/connections'
@@ -327,6 +360,13 @@ declare module '@tanstack/react-router' {
       path: '/install'
       fullPath: '/install'
       preLoaderRoute: typeof InstallRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/journey': {
+      id: '/journey'
+      path: '/journey'
+      fullPath: '/journey'
+      preLoaderRoute: typeof JourneyRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/notifications': {
@@ -401,10 +441,12 @@ const rootRouteChildren: RootRouteChildren = {
   ActivityRoute: ActivityRoute,
   BrainRoute: BrainRoute,
   CapabilitiesRoute: CapabilitiesRoute,
+  CommandsRoute: CommandsRoute,
   ConnectionsRoute: ConnectionsRoute,
   HealthRoute: HealthRoute,
   HelpRoute: HelpRoute,
   InstallRoute: InstallRoute,
+  JourneyRoute: JourneyRoute,
   NotificationsRoute: NotificationsRoute,
   PlansRoute: PlansRoute,
   PrivacyRoute: PrivacyRoute,

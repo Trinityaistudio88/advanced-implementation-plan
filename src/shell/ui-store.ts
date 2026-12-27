@@ -6,9 +6,12 @@ interface UiState {
   upgrade: { open: boolean; feature: Feature | null };
   demoPanel: boolean;
   menu: boolean;
+  calibration: boolean;
+  /** The smart command whose preview is open. */
+  command: string | null;
 }
 
-let ui: UiState = { upgrade: { open: false, feature: null }, demoPanel: false, menu: false };
+let ui: UiState = { upgrade: { open: false, feature: null }, demoPanel: false, menu: false, calibration: false, command: null };
 const listeners = new Set<() => void>();
 const set = (patch: Partial<UiState>) => {
   ui = { ...ui, ...patch };
@@ -16,7 +19,7 @@ const set = (patch: Partial<UiState>) => {
 };
 
 /** The control that opened each surface, so focus can return to it on close. */
-type Surface = "upgrade" | "demoPanel" | "menu";
+type Surface = "upgrade" | "demoPanel" | "menu" | "calibration" | "command";
 const openers: Partial<Record<Surface, HTMLElement>> = {};
 function remember(surface: Surface) {
   if (typeof document === "undefined") return;
@@ -45,6 +48,16 @@ export const setMenu = (open: boolean) => {
   if (open && !ui.menu) remember("menu");
   set({ menu: open });
 };
+
+export const setCalibration = (open: boolean) => {
+  if (open && !ui.calibration) remember("calibration");
+  set({ calibration: open });
+};
+export const openCommand = (id: string) => {
+  if (!ui.command) remember("command");
+  set({ command: id });
+};
+export const closeCommand = () => set({ command: null });
 
 export function useUi<T>(selector: (s: UiState) => T): T {
   return useSyncExternalStore(

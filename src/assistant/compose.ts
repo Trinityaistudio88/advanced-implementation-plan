@@ -1,6 +1,7 @@
 import { classifyRequest, isSensitive } from "@/domain/approvals";
 import { activeScope, inScope } from "@/domain/context";
 import { hasFeature } from "@/domain/entitlements";
+import type { ActiveContext } from "@/domain/context";
 import type { ActionApproval, L, Lang, MessageCard, PulseState } from "@/domain/types";
 import { localize } from "@/i18n";
 import type { AppState } from "@/store/store";
@@ -15,6 +16,8 @@ export interface ComposedReply {
   endState: PulseState;
   approval?: Omit<ActionApproval, "id" | "status" | "createdAt">;
   memorySuggestion?: string;
+  /** Set when the customer asked, in words, to move to another workspace. */
+  switchTo?: { context: ActiveContext; title: string; welcome: string };
 }
 
 const OPENERS: Record<AppState["assistant"]["personality"], L> = {
@@ -41,16 +44,42 @@ export function composeReply(input: string, s: AppState): ComposedReply {
   const scope = activeScope(s.context);
   const open = inScope(s.items, scope).filter((i) => i.status === "open");
   const opener = L(OPENERS[s.assistant.personality]);
-  const say = (body: L) => [opener, L(body)].filter(Boolean).join(" ");
+  // "Brief" from the quick-start questions keeps only the first sentence of each reply.
+  const brief = s.assistant.calibration.informationStyle === "brief";
+  const trim = (body: string) => (brief ? (/^.*?[.!?](?=\s|$)/.exec(body)?.[0] ?? body) : body);
+  const say = (body: L) => [brief ? "" : opener, trim(L(body))].filter(Boolean).join(" ");
   const followups: MessageCard = { kind: "followups", options: FOLLOWUPS };
   const text = input.toLowerCase();
   const kind = classifyRequest(input);
+
+  const toBusiness = /switch to (my |the )?(business|work)|cambia(r)? a(l)? (mi )?(negocio|espacio de negocio|trabajo)/.test(text);
+  const toPersonal = /switch to (my |the )?personal|cambia(r)? a(l)? (mi )?(espacio )?personal/.test(text);
+  if (toBusiness || toPersonal) {
+    const business = toBusiness ? s.businesses[0] : undefined;
+    if (toBusiness && (!hasFeature(s.license.tier, "workspace.business") || !business)) {
+      return {
+        text: say(hasFeature(s.license.tier, "workspace.business") ? b("There is no business workspace yet. Add your business and I will switch to it.", "Aún no hay un espacio de negocio. Añade tu negocio y cambiaré a él.") : b("Business workspaces are part of TRINITY ONE PRO. Your personal assistant keeps working exactly as it does now.", "Los espacios de negocio forman parte de TRINITY ONE PRO. Tu asistente personal sigue funcionando igual que ahora.")),
+        cards: [{ kind: "action", title: b("Business workspace", "Espacio de negocio"), body: b("Personal and business context are never mixed.", "El contexto personal y el de negocio nunca se mezclan."), to: hasFeature(s.license.tier, "workspace.business") ? "/workspace/business" : "/plans", cta: hasFeature(s.license.tier, "workspace.business") ? b("Open business workspace", "Abrir espacio de negocio") : b("View plans", "Ver planes") }],
+        stages: ["processing"],
+        endState: "idle",
+      };
+    }
+    const name = business ? business.name : L(b("Personal", "Personal"));
+    const context: ActiveContext = business ? { mode: "business", businessId: business.id } : { mode: "personal", businessId: null };
+    return {
+      text: say(b(`Switching to ${name}. This conversation stays where it is; nothing from it is carried across.`, `Cambiando a ${name}. Esta conversación se queda donde está; no se traslada nada de ella.`)),
+      cards: [{ kind: "receipt", title: b(`Workspace: ${name}`, `Espacio: ${name}`), detail: b("Demonstration: the switch happened inside this app only.", "Demostración: el cambio ocurrió solo dentro de esta app.") }],
+      stages: ["processing"],
+      endState: "idle",
+      switchTo: { context, title: name, welcome: L(b(`You are now in ${name}. Only this workspace's goals, tasks and memory are in view.`, `Ahora estás en ${name}. Solo se ven los objetivos, tareas y memoria de este espacio.`)) },
+    };
+  }
 
   if (isSensitive(kind)) {
     return {
       text: say(b("This is a sensitive action, so I will not do it without your approval. Review the details below. In this demonstration nothing is sent, bought or changed outside the app.", "Esta es una acción sensible, así que no la haré sin tu aprobación. Revisa los detalles abajo. En esta demostración nada se envía, compra ni cambia fuera de la app.")),
       cards: [],
-      stages: ["understanding", "thinking"],
+      stages: ["processing", "planning"],
       endState: "awaiting_approval",
       approval: {
         kind,
@@ -69,7 +98,7 @@ export function composeReply(input: string, s: AppState): ComposedReply {
     return {
       text: say(b("I've added that to your pending memory suggestions. It becomes part of your Personal Brain only after you confirm it.", "Lo he añadido a tus sugerencias de memoria pendientes. Solo pasará a tu Cerebro Personal cuando lo confirmes.")),
       cards: [{ kind: "action", title: b("Review memory suggestion", "Revisar sugerencia de memoria"), body: remember[1], to: "/brain", cta: b("Open Brain", "Abrir Cerebro") }, followups],
-      stages: ["understanding", "thinking"],
+      stages: ["processing", "planning"],
       endState: "completed",
       memorySuggestion: remember[1],
     };
@@ -82,7 +111,7 @@ export function composeReply(input: string, s: AppState): ComposedReply {
     return {
       text: say(b("I've prepared a structured preview of that routine. You can review every step, permission and safeguard before saving it. Test mode never contacts a real service.", "He preparado una vista previa estructurada de esa rutina. Puedes revisar cada paso, permiso y salvaguarda antes de guardarla. El modo de prueba nunca contacta con un servicio real.")),
       cards: [{ kind: "action", title: b("Automation preview", "Vista previa de la automatización"), body: prompt, to: "/actions", prompt, cta: b("Review in builder", "Revisar en el creador") }, followups],
-      stages: ["understanding", "thinking"],
+      stages: ["processing", "planning"],
       endState: "completed",
     };
   }
@@ -99,7 +128,7 @@ export function composeReply(input: string, s: AppState): ComposedReply {
         },
         followups,
       ],
-      stages: ["understanding", "researching", "thinking"],
+      stages: ["processing", "researching", "generating"],
       endState: "idle",
     };
   }
@@ -112,7 +141,7 @@ export function composeReply(input: string, s: AppState): ComposedReply {
         { kind: "tasks", category: "tasks", saved: false, title: b("First steps", "Primeros pasos"), items: [b("Write down why this goal matters", "Escribir por qué importa este objetivo"), b("Choose a date to finish", "Elegir una fecha de finalización"), b("Schedule the first 30-minute session", "Programar la primera sesión de 30 minutos")] },
         followups,
       ],
-      stages: ["understanding", "thinking"],
+      stages: ["processing", "planning"],
       endState: "idle",
     };
   }
@@ -131,7 +160,7 @@ export function composeReply(input: string, s: AppState): ComposedReply {
           : { kind: "action", title: b("Compare plans", "Comparar planes"), body: b("See what each tier includes.", "Consulta qué incluye cada nivel."), to: "/plans", cta: b("View plans", "Ver planes") },
         followups,
       ],
-      stages: ["understanding", "thinking"],
+      stages: ["processing", "planning"],
       endState: "idle",
     };
   }
@@ -148,7 +177,7 @@ export function composeReply(input: string, s: AppState): ComposedReply {
         { kind: "action", title: b("Projects", "Proyectos"), body: projects.map((p) => `• ${L(p.title)}`).join("\n") || L(b("No projects yet.", "Aún no hay proyectos.")), to: s.context.mode === "business" ? "/workspace/business" : "/workspace/personal", cta: b("Open workspace", "Abrir espacio") },
         followups,
       ],
-      stages: ["understanding", "thinking"],
+      stages: ["processing", "planning"],
       endState: "idle",
     };
   }
@@ -169,7 +198,7 @@ export function composeReply(input: string, s: AppState): ComposedReply {
         { kind: "action", title: b("Today", "Hoy"), body: b("See your briefing, priorities and suggestions.", "Consulta tu informe, prioridades y sugerencias."), to: "/today", cta: b("Open Today", "Abrir Hoy") },
         followups,
       ],
-      stages: ["understanding", "thinking"],
+      stages: ["processing", "planning"],
       endState: "idle",
     };
   }
@@ -182,7 +211,7 @@ export function composeReply(input: string, s: AppState): ComposedReply {
       ),
     ),
     cards: [followups],
-    stages: ["understanding", "thinking"],
+    stages: ["processing", "planning"],
     endState: "idle",
   };
 }

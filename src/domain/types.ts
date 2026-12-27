@@ -19,16 +19,18 @@ export const PERSONAL_SCOPE: Scope = "personal";
 export const PULSE_STATES = [
   "idle",
   "listening",
-  "understanding",
-  "thinking",
+  "processing",
   "researching",
+  "generating",
   "speaking",
+  "planning",
   "executing",
   "awaiting_approval",
   "completed",
   "recovering",
+  "disconnected",
   "offline",
-  "connection_required",
+  "error",
 ] as const;
 export type PulseState = (typeof PULSE_STATES)[number];
 
@@ -49,18 +51,34 @@ export interface AssistantTuning {
   challenge: number;
 }
 
+/** Answers from the optional quick-start calibration. Every field changes something the customer can see. */
+export interface Calibration {
+  status: "pending" | "skipped" | "later" | "done";
+  responsibilities: string[];
+  informationStyle: "brief" | "balanced" | "detailed";
+  /** Local time the daily briefing is prepared, "HH:MM". */
+  briefingTime: string;
+  workingHours: { start: string; end: string };
+  /** Routine action kinds the customer wants to approve every time, at any autonomy level. */
+  neverWithoutAsking: ActionKind[];
+}
+
 export interface AssistantProfile {
   name: string;
   personality: Personality;
   tuning: AssistantTuning;
   voice: { enabled: boolean; handsFree: boolean; speed: number };
+  calibration: Calibration;
 }
 
 export interface CustomerPreferences {
   language: Lang;
   appearance: "dark" | "light";
   motion: "system" | "reduced" | "full";
-  interests: string[];
+  /** Objective ids from src/domain/personalization.ts. */
+  objectives: string[];
+  /** Simple settings by default; advanced ones are shown only on request. */
+  settingsLevel: "simple" | "advanced";
   autonomy: AutonomyMode;
   notifications: {
     frequency: "minimal" | "balanced" | "frequent";
@@ -124,12 +142,23 @@ export const MEMORY_CATEGORIES = [
 ] as const;
 export type MemoryCategory = (typeof MEMORY_CATEGORIES)[number];
 
+/** Where a stored memory came from. "inferred" is never treated as a fact. */
+export type MemoryProvenance = "confirmed_fact" | "user_supplied" | "authorized_source" | "inferred";
+
 export interface MemoryRecord {
   id: string;
   category: MemoryCategory;
   content: L;
   /** confirmed = the customer stated or approved it; inferred = the assistant's unverified guess. */
   status: "confirmed" | "inferred";
+  provenance: MemoryProvenance;
+  /** Sensitive memories are labelled and never used in suggestions shown outside their workspace. */
+  sensitive: boolean;
+  /** explicit = the customer agreed to keep it; pending = waiting for their decision. */
+  consent: "explicit" | "pending";
+  retention: "until_deleted" | "review_yearly";
+  /** When the customer last looked at and kept this memory. */
+  reviewedAt: string | null;
   source: L;
   updatedAt: string;
   confidence: Confidence;
@@ -156,6 +185,10 @@ export type AppPath =
   | "/health"
   | "/privacy"
   | "/notifications"
+  | "/commands"
+  | "/journey"
+  | "/license"
+  | "/settings"
   | "/workspace/personal"
   | "/workspace/business";
 
@@ -204,9 +237,29 @@ export interface WorkspaceItem {
 export type Task = WorkspaceItem & { category: "tasks" };
 export type Goal = WorkspaceItem & { category: "goals" };
 
+export const INSIGHT_CATEGORIES = [
+  "responsibility",
+  "communication",
+  "deadline",
+  "conflict",
+  "opportunity",
+  "goal",
+  "routine",
+  "optimization",
+  "unfinished",
+  "integration",
+  "learning",
+  "security",
+] as const;
+export type InsightCategory = (typeof INSIGHT_CATEGORIES)[number];
+
 export interface ProactiveInsight {
   id: string;
   scope: Scope;
+  category: InsightCategory;
+  urgency: "low" | "normal" | "high";
+  /** Set while snoozed; the suggestion returns after this time. */
+  snoozedUntil: string | null;
   noticed: L;
   why: L;
   whyNow: L;
@@ -300,9 +353,11 @@ export interface IntegrationConnection {
 }
 
 export interface License {
+  /** Demonstration identifier. A real one is issued by the backend after a verified payment. */
+  id: string;
   tier: Tier;
   key: string;
-  status: "demo" | "active" | "expired";
+  status: "demo" | "pending" | "active" | "expired" | "refunded" | "under_review";
   activatedAt: string;
 }
 
@@ -330,8 +385,20 @@ export interface Notification {
   to: AppPath;
 }
 
+/** What the customer allows when something fails. Enforced by the backend in production. */
+export interface RecoveryConfig {
+  fallbackAllowed: boolean;
+  retryFailed: boolean;
+  maxRetries: number;
+  notifyFailures: boolean;
+}
+
 export interface RecoveryEvent {
   id: string;
+  /** How many times the step was tried again. */
+  retries: number;
+  /** The action this recovery belongs to, when it is known. */
+  actionId: string | null;
   title: L;
   explanation: L;
   strategy: L;
@@ -349,9 +416,11 @@ export interface ActivityRecord {
   actor: "customer" | "assistant";
 }
 
+/** A line in the purchase history. Demonstration entries never involve a payment. */
 export interface Purchase {
   id: string;
-  tier: Tier;
+  sku: string;
+  /** Amount due in minor units (cents), after any upgrade credit. */
   amount: number;
   at: string;
   demo: true;
