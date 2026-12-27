@@ -18,11 +18,22 @@ export interface ScopedRecord {
   scope: Scope;
 }
 
-export function authorizeRecord(context: AccessContext, record: ScopedRecord, feature: Feature): boolean {
-  return !!context.customerId && !!context.workspaceId &&
-    context.sessionActive && context.membershipActive && context.license.status === "active" &&
-    record.customerId === context.customerId && record.workspaceId === context.workspaceId &&
-    context.allowedScopes.includes(record.scope) && hasFeature(context.license.tier, feature);
+export function authorizeRecord(
+  context: AccessContext,
+  record: ScopedRecord,
+  feature: Feature,
+): boolean {
+  return (
+    !!context.customerId &&
+    !!context.workspaceId &&
+    context.sessionActive &&
+    context.membershipActive &&
+    context.license.status === "active" &&
+    record.customerId === context.customerId &&
+    record.workspaceId === context.workspaceId &&
+    context.allowedScopes.includes(record.scope) &&
+    hasFeature(context.license.tier, feature)
+  );
 }
 
 export interface OwnedMemory extends ScopedRecord {
@@ -38,16 +49,27 @@ export function eligibleMemory(
   controls: LearningControls,
   now: number,
 ): MemoryRecord[] {
-  return records.filter((row) => {
-    const m = row.memory;
-    const datesValid = Number.isFinite(Date.parse(m.updatedAt)) &&
-      (m.reviewedAt === null || Number.isFinite(Date.parse(m.reviewedAt)));
-    return Number.isFinite(now) && datesValid &&
-      row.scope === requestedScope && m.scope === row.scope &&
-      authorizeRecord(context, row, "memory.basic") &&
-      canUseMemoryCategory(context.license.tier, m.category) &&
-      canLearn(controls, m.category) && !m.archived && !m.sensitive &&
-      m.consent === "explicit" && m.status === "confirmed" && m.provenance !== "inferred" &&
-      !isOutdated(m, now);
-  }).map((row) => row.memory);
+  return records
+    .filter((row) => {
+      const m = row.memory;
+      const datesValid =
+        Number.isFinite(Date.parse(m.updatedAt)) &&
+        (m.reviewedAt === null || Number.isFinite(Date.parse(m.reviewedAt)));
+      return (
+        Number.isFinite(now) &&
+        datesValid &&
+        row.scope === requestedScope &&
+        m.scope === row.scope &&
+        authorizeRecord(context, row, "memory.basic") &&
+        canUseMemoryCategory(context.license.tier, m.category) &&
+        canLearn(controls, m.category) &&
+        !m.archived &&
+        !m.sensitive &&
+        m.consent === "explicit" &&
+        m.status === "confirmed" &&
+        m.provenance !== "inferred" &&
+        !isOutdated(m, now)
+      );
+    })
+    .map((row) => row.memory);
 }

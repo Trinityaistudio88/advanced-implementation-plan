@@ -39,41 +39,73 @@ export function projectFulfillment(
     ids.set(order.id, (ids.get(order.id) ?? 0) + 1);
     payments.set(order.paymentId, (payments.get(order.paymentId) ?? 0) + 1);
   }
-  const review = (order: VerifiedOrder, reason: string) => result.review.push({ orderId: order.id, reason });
-  for (const order of [...orders].sort((a, b) => a.sequence - b.sequence || a.id.localeCompare(b.id))) {
+  const review = (order: VerifiedOrder, reason: string) =>
+    result.review.push({ orderId: order.id, reason });
+  for (const order of [...orders].sort(
+    (a, b) => a.sequence - b.sequence || a.id.localeCompare(b.id),
+  )) {
     if (order.customerId !== customerId || order.workspaceId !== workspaceId) {
-      review(order, "scope_mismatch"); continue;
+      review(order, "scope_mismatch");
+      continue;
     }
-    if (!order.id || !order.paymentId || ids.get(order.id) !== 1 || payments.get(order.paymentId) !== 1) {
-      review(order, "duplicate_or_missing_identity"); continue;
+    if (
+      !order.id ||
+      !order.paymentId ||
+      ids.get(order.id) !== 1 ||
+      payments.get(order.paymentId) !== 1
+    ) {
+      review(order, "duplicate_or_missing_identity");
+      continue;
     }
     if (!Number.isSafeInteger(order.sequence) || order.sequence < 0) {
-      review(order, "invalid_sequence"); continue;
+      review(order, "invalid_sequence");
+      continue;
     }
     if (order.state === "refunded") continue;
-    if (order.state !== "paid") { review(order, "payment_under_review"); continue; }
+    if (order.state !== "paid") {
+      review(order, "payment_under_review");
+      continue;
+    }
     const products = order.skus.map(productBySku);
-    if (!products.length || new Set(order.skus).size !== order.skus.length || products.some((p) => !p)) {
-      review(order, "invalid_catalog_items"); continue;
+    if (
+      !products.length ||
+      new Set(order.skus).size !== order.skus.length ||
+      products.some((p) => !p)
+    ) {
+      review(order, "invalid_catalog_items");
+      continue;
     }
     const total = products.reduce((sum, p) => sum + (p?.price.amount ?? 0), 0);
-    if (order.currency !== "USD" || !Number.isSafeInteger(order.paidMinor) || order.paidMinor !== total) {
-      review(order, "amount_or_currency_mismatch"); continue;
+    if (
+      order.currency !== "USD" ||
+      !Number.isSafeInteger(order.paidMinor) ||
+      order.paidMinor !== total
+    ) {
+      review(order, "amount_or_currency_mismatch");
+      continue;
     }
     const tierProducts = products.filter((p) => p?.kind !== "enhancement");
-    if (tierProducts.length > 1) { review(order, "multiple_tier_items"); continue; }
+    if (tierProducts.length > 1) {
+      review(order, "multiple_tier_items");
+      continue;
+    }
     const plan = tierProducts[0];
     let candidate = result.tier;
     if (plan) {
-      if (!plan.tier || (plan.kind === "tier" && candidate !== null) ||
-          (plan.kind === "upgrade" && plan.from !== candidate)) {
-        review(order, "ineligible_tier_transition"); continue;
+      if (
+        !plan.tier ||
+        (plan.kind === "tier" && candidate !== null) ||
+        (plan.kind === "upgrade" && plan.from !== candidate)
+      ) {
+        review(order, "ineligible_tier_transition");
+        continue;
       }
       candidate = plan.tier;
     }
-    const packs = products.flatMap((p) => p?.pack ? [p.pack] : []);
+    const packs = products.flatMap((p) => (p?.pack ? [p.pack] : []));
     if (!candidate || packs.some((p) => result.packs.includes(p))) {
-      review(order, "ineligible_enhancement_or_missing_license"); continue;
+      review(order, "ineligible_enhancement_or_missing_license");
+      continue;
     }
     result.tier = candidate;
     result.packs.push(...packs);
