@@ -1,0 +1,58 @@
+name: trinity-one
+services:
+  database:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: trinity_one
+      POSTGRES_USER: trinity_one_owner
+      POSTGRES_PASSWORD: ${TRINITY_ONE_DB_OWNER_PASSWORD:?required}
+      TRINITY_ONE_DB_APP_PASSWORD: ${TRINITY_ONE_DB_APP_PASSWORD:?required}
+    volumes:
+      - database:/var/lib/postgresql/data
+      - ./init.sh:/docker-entrypoint-initdb.d/01-init.sh:ro
+      - ./schema.sql:/opt/trinity-one/schema.sql:ro
+    networks: [private]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U trinity_one_owner -d trinity_one"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+    mem_limit: 512m
+  api:
+    build:
+      context: ../..
+      dockerfile: backend/contabo/Dockerfile
+    restart: unless-stopped
+    environment:
+      DB_HOST: database
+      DB_NAME: trinity_one
+      DB_USER: trinity_one_app
+      DB_PASSWORD: ${TRINITY_ONE_DB_APP_PASSWORD:?required}
+      PORT: 8080
+      PUBLIC_APP_URL: ${PUBLIC_APP_URL:-}
+      AUTH_DELIVERY_URL: ${AUTH_DELIVERY_URL:-}
+      AUTH_DELIVERY_TOKEN: ${AUTH_DELIVERY_TOKEN:-}
+      STRIPE_TEST_SECRET: ${STRIPE_TEST_SECRET:-}
+      STRIPE_TEST_WEBHOOK_SECRET: ${STRIPE_TEST_WEBHOOK_SECRET:-}
+      STRIPE_TEST_PRICE_IDS_JSON: ${STRIPE_TEST_PRICE_IDS_JSON:-}
+    depends_on:
+      database:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${TRINITY_ONE_HOST_PORT:-8185}:8080"
+    networks: [private, outbound]
+    healthcheck:
+      test: ["CMD", "bun", "-e", "const r=await fetch('http://127.0.0.1:8080/health');if(!r.ok)process.exit(1)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    mem_limit: 384m
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+volumes:
+  database:
+networks:
+  private:
+    internal: true
+  outbound:

@@ -1,0 +1,13 @@
+# TRINITY ONE — isolated product backend
+
+This is a new GHL-sold digital-product service. It does not reuse any prior Trinity app, database, identity, repo, deployment or customer data. The owner specifically authorized Contabo in place of Lovable-managed storage. Lovable remains frontend-only; this is not a Lovable migration.
+
+## Deployment gates
+- Confirm VPS access and capacity, choose a dedicated path and an unused loopback port. Never replace existing services, Docker projects, networks, volumes or reverse proxy settings.
+- Copy .env.example to .env locally on the server, supply two distinct random database passwords, authorized HTTPS delivery configuration, and test-only Stripe credentials/mapped price IDs. Do not commit secrets.
+- From this directory: docker compose config --quiet; docker compose up -d --build. The new database has its own named volume and private network. The API binds to 127.0.0.1:8185, not to a public interface. Configure HTTPS reverse proxy on a dedicated app origin only after checking the existing proxy. Do not expose PostgreSQL.
+- This first schema is executed only on a new empty volume. Future updates need versioned migrations, backups, rollbacks, health checks. Never delete the volume to apply updates.
+- Verify /health, explicit unconfigured auth/checkout failure, and the PostgreSQL RLS test. Run sandbox checkout through every SKU path, refund, and negative cross-tenant tests before enablement. Stripe live keys are deliberately refused.
+- Current implementation includes email challenge + one-time session, one workspace, server-controlled test checkout, signed webhook fulfillment, refund reconciliation and elementary private memory with explicit consent. Frontend must be adapted to these API routes via same-origin reverse proxy; there is no claim that GHL delivery, real Stripe checkout, or AI gateway is commissioned. Prompt 05 router domain remains separate until an authorized inference gateway + durable reservation ledger are integrated.
+- The checkout failure recovery and cancellation path needs a reconciliation worker before accepting payments: a failed external checkout creation leaves a pending order locked (fail-closed); do not manually clear without confirming processor status.
+- Do not deploy until this branch's integration tests pass and an owner-approved public domain/delivery and sandbox config are supplied.

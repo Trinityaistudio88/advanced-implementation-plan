@@ -1,0 +1,28 @@
+name: TRINITY ONE isolated PostgreSQL
+on:
+  pull_request:
+    paths: ['backend/contabo/**', 'src/domain/**', 'src/server/**', '.github/workflows/contabo-backend.yml', '.dockerignore']
+permissions:
+  contents: read
+jobs:
+  isolated:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend/contabo
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare disposable credentials
+        run: |
+          printf 'TRINITY_ONE_DB_OWNER_PASSWORD=%s\nTRINITY_ONE_DB_APP_PASSWORD=%s\nSTRIPE_TEST_PRICE_IDS_JSON={}\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" > .env
+      - run: docker compose config --quiet
+      - run: docker compose up -d --build --wait
+      - run: docker compose exec -T api bun test backend/contabo/isolation.test.ts
+      - name: Check health and fail-closed checkout
+        run: |
+          curl -fsS http://127.0.0.1:8185/health
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8185/v1/me)" = 401
+      - name: Clean disposable CI containers
+        if: always()
+        run: docker compose down -v
