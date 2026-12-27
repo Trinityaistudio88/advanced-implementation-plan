@@ -14,7 +14,13 @@ const DICTIONARIES: Record<Lang, Record<string, string>> = { en: {}, es };
 export type Vars = Record<string, string | number>;
 
 export function translate(lang: Lang, text: string, vars?: Vars): string {
-  let out = DICTIONARIES[lang][text] ?? text;
+  const found = DICTIONARIES[lang][text];
+  // Development aid: lists strings that still lack a translation (read by the browser check).
+  if (found === undefined && lang !== "en" && import.meta.env.DEV) {
+    const g = globalThis as { __i18nMissing?: Set<string> };
+    (g.__i18nMissing ??= new Set()).add(text);
+  }
+  let out = found ?? text;
   if (vars) {
     for (const [k, v] of Object.entries(vars)) out = out.split(`{${k}}`).join(String(v));
   }

@@ -28,3 +28,13 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Project rules
+
+- Screens call `services` from `src/services` only, never the store's `setState` directly — a production adapter must be able to replace `src/services/demo` without touching a screen.
+- Business rules (tiers, approvals, pause, memory status, scope separation) live as pure functions in `src/domain`, with tests in `src/test` — the UI and the service adapters both read the same rule.
+- Feature access is read from the `FEATURES` table in `src/domain/entitlements.ts` — one source of truth; hiding a control is not enforcement, the backend must re-check.
+- Every record carries a `scope` (personal or a business id) and lists are filtered with `inScope` — personal and business data must never mix.
+- Interface text is written in English through `t()` and translated in `src/i18n/es.ts`; sample data uses `{ en, es }` pairs — `src/test/i18n.test.ts` fails on a missing translation.
+- Browser storage holds fictional demonstration data and preferences only; bump `STATE_VERSION` when the stored shape changes — no credentials or real customer data in the browser.
+- No service worker — installability is manifest-only so previews never go stale.
