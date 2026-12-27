@@ -511,6 +511,9 @@ export const demoServices: Services = {
     disconnect(id) {
       setState((s) => ({ integrations: patchList(s.integrations, id, (i) => ({ ...i, state: "disconnected", lastSync: null })) }));
     },
+    simulateExpiry(id) {
+      setState((s) => ({ integrations: patchList(s.integrations, id, (i) => (i.state === "connected" ? { ...i, state: "expired" } : i)) }));
+    },
   },
 
   providers: {
@@ -571,6 +574,9 @@ export const demoServices: Services = {
   },
 
   safety: {
+    setBoundaries(patch) {
+      setState((s) => ({ boundaries: { ...s.boundaries, ...patch } }));
+    },
     setPaused(paused) {
       setState((s) => ({
         paused,

@@ -58,6 +58,8 @@ export interface AppState {
   recoveryEvents: RecoveryEvent[];
   activity: ActivityRecord[];
   feedback: Feedback[];
+  /** Limits for autonomous work. Enforced by the backend in production. */
+  boundaries: { dailyActions: number; monthlyBudget: number; hours: "any" | "working" };
   /** Emergency pause: while true, nothing may execute. */
   paused: boolean;
   pulse: PulseState;

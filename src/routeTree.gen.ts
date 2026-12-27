@@ -10,9 +10,15 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as ActionsRouteImport } from './routes/actions'
 import { Route as BrainRouteImport } from './routes/brain'
+import { Route as CapabilitiesRouteImport } from './routes/capabilities'
+import { Route as ConnectionsRouteImport } from './routes/connections'
+import { Route as PlansRouteImport } from './routes/plans'
+import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as TodayRouteImport } from './routes/today'
 import { Route as WelcomeRouteImport } from './routes/welcome'
+import { Route as WorkspaceBusinessRouteImport } from './routes/workspace.business'
 import { Route as WorkspacePersonalRouteImport } from './routes/workspace.personal'
 
 const IndexRoute = IndexRouteImport.update({
@@ -20,9 +26,34 @@ const IndexRoute = IndexRouteImport.update({
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ActionsRoute = ActionsRouteImport.update({
+  id: '/actions',
+  path: '/actions',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const BrainRoute = BrainRouteImport.update({
   id: '/brain',
   path: '/brain',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CapabilitiesRoute = CapabilitiesRouteImport.update({
+  id: '/capabilities',
+  path: '/capabilities',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ConnectionsRoute = ConnectionsRouteImport.update({
+  id: '/connections',
+  path: '/connections',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PlansRoute = PlansRouteImport.update({
+  id: '/plans',
+  path: '/plans',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PrivacyRoute = PrivacyRouteImport.update({
+  id: '/privacy',
+  path: '/privacy',
   getParentRoute: () => rootRouteImport,
 } as any)
 const TodayRoute = TodayRouteImport.update({
@@ -35,6 +66,11 @@ const WelcomeRoute = WelcomeRouteImport.update({
   path: '/welcome',
   getParentRoute: () => rootRouteImport,
 } as any)
+const WorkspaceBusinessRoute = WorkspaceBusinessRouteImport.update({
+  id: '/workspace/business',
+  path: '/workspace/business',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const WorkspacePersonalRoute = WorkspacePersonalRouteImport.update({
   id: '/workspace/personal',
   path: '/workspace/personal',
@@ -43,40 +79,97 @@ const WorkspacePersonalRoute = WorkspacePersonalRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/actions': typeof ActionsRoute
   '/brain': typeof BrainRoute
+  '/capabilities': typeof CapabilitiesRoute
+  '/connections': typeof ConnectionsRoute
+  '/plans': typeof PlansRoute
+  '/privacy': typeof PrivacyRoute
   '/today': typeof TodayRoute
   '/welcome': typeof WelcomeRoute
+  '/workspace/business': typeof WorkspaceBusinessRoute
   '/workspace/personal': typeof WorkspacePersonalRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/actions': typeof ActionsRoute
   '/brain': typeof BrainRoute
+  '/capabilities': typeof CapabilitiesRoute
+  '/connections': typeof ConnectionsRoute
+  '/plans': typeof PlansRoute
+  '/privacy': typeof PrivacyRoute
   '/today': typeof TodayRoute
   '/welcome': typeof WelcomeRoute
+  '/workspace/business': typeof WorkspaceBusinessRoute
   '/workspace/personal': typeof WorkspacePersonalRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/actions': typeof ActionsRoute
   '/brain': typeof BrainRoute
+  '/capabilities': typeof CapabilitiesRoute
+  '/connections': typeof ConnectionsRoute
+  '/plans': typeof PlansRoute
+  '/privacy': typeof PrivacyRoute
   '/today': typeof TodayRoute
   '/welcome': typeof WelcomeRoute
+  '/workspace/business': typeof WorkspaceBusinessRoute
   '/workspace/personal': typeof WorkspacePersonalRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/brain' | '/today' | '/welcome' | '/workspace/personal'
+  fullPaths:
+    | '/'
+    | '/actions'
+    | '/brain'
+    | '/capabilities'
+    | '/connections'
+    | '/plans'
+    | '/privacy'
+    | '/today'
+    | '/welcome'
+    | '/workspace/business'
+    | '/workspace/personal'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/brain' | '/today' | '/welcome' | '/workspace/personal'
+  to:
+    | '/'
+    | '/actions'
+    | '/brain'
+    | '/capabilities'
+    | '/connections'
+    | '/plans'
+    | '/privacy'
+    | '/today'
+    | '/welcome'
+    | '/workspace/business'
+    | '/workspace/personal'
   id:
-    '__root__' | '/' | '/brain' | '/today' | '/welcome' | '/workspace/personal'
+    | '__root__'
+    | '/'
+    | '/actions'
+    | '/brain'
+    | '/capabilities'
+    | '/connections'
+    | '/plans'
+    | '/privacy'
+    | '/today'
+    | '/welcome'
+    | '/workspace/business'
+    | '/workspace/personal'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  ActionsRoute: typeof ActionsRoute
   BrainRoute: typeof BrainRoute
+  CapabilitiesRoute: typeof CapabilitiesRoute
+  ConnectionsRoute: typeof ConnectionsRoute
+  PlansRoute: typeof PlansRoute
+  PrivacyRoute: typeof PrivacyRoute
   TodayRoute: typeof TodayRoute
   WelcomeRoute: typeof WelcomeRoute
+  WorkspaceBusinessRoute: typeof WorkspaceBusinessRoute
   WorkspacePersonalRoute: typeof WorkspacePersonalRoute
 }
 
@@ -89,11 +182,46 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/actions': {
+      id: '/actions'
+      path: '/actions'
+      fullPath: '/actions'
+      preLoaderRoute: typeof ActionsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/brain': {
       id: '/brain'
       path: '/brain'
       fullPath: '/brain'
       preLoaderRoute: typeof BrainRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/capabilities': {
+      id: '/capabilities'
+      path: '/capabilities'
+      fullPath: '/capabilities'
+      preLoaderRoute: typeof CapabilitiesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/connections': {
+      id: '/connections'
+      path: '/connections'
+      fullPath: '/connections'
+      preLoaderRoute: typeof ConnectionsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/plans': {
+      id: '/plans'
+      path: '/plans'
+      fullPath: '/plans'
+      preLoaderRoute: typeof PlansRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/privacy': {
+      id: '/privacy'
+      path: '/privacy'
+      fullPath: '/privacy'
+      preLoaderRoute: typeof PrivacyRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/today': {
@@ -110,6 +238,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof WelcomeRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/workspace/business': {
+      id: '/workspace/business'
+      path: '/workspace/business'
+      fullPath: '/workspace/business'
+      preLoaderRoute: typeof WorkspaceBusinessRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/workspace/personal': {
       id: '/workspace/personal'
       path: '/workspace/personal'
@@ -122,9 +257,15 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  ActionsRoute: ActionsRoute,
   BrainRoute: BrainRoute,
+  CapabilitiesRoute: CapabilitiesRoute,
+  ConnectionsRoute: ConnectionsRoute,
+  PlansRoute: PlansRoute,
+  PrivacyRoute: PrivacyRoute,
   TodayRoute: TodayRoute,
   WelcomeRoute: WelcomeRoute,
+  WorkspaceBusinessRoute: WorkspaceBusinessRoute,
   WorkspacePersonalRoute: WorkspacePersonalRoute,
 }
 export const routeTree = rootRouteImport

@@ -125,6 +125,8 @@ export interface InsightService {
 export interface IntegrationService {
   connect(id: string): Promise<Result<{ simulated: true }>>;
   disconnect(id: string): void;
+  /** Demo only: shows how an expired authorization looks. */
+  simulateExpiry(id: string): void;
 }
 
 export interface ProviderRouterService {
@@ -149,6 +151,7 @@ export interface HealthService {
 
 export interface SafetyService {
   setPaused(paused: boolean): void;
+  setBoundaries(patch: Partial<{ dailyActions: number; monthlyBudget: number; hours: "any" | "working" }>): void;
 }
 
 export interface NotificationService {

@@ -257,6 +257,7 @@ export function createSeed(now: string): AppState {
     recoveryEvents,
     activity,
     feedback: [],
+    boundaries: { dailyActions: 10, monthlyBudget: 0, hours: "working" },
     paused: false,
     pulse: "idle",
   };
