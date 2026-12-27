@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { canExecute, isSensitive, requiresApproval, SENSITIVE_KINDS } from "@/domain/approvals";
-import { activeScope, inScope } from "@/domain/context";
+import { activeScope, contextForTier, inScope } from "@/domain/context";
 import {
   canAddRoutine,
   canUseMemoryCategory,
@@ -211,5 +211,42 @@ describe("personal and business separation", () => {
     const item = demoServices.workspace.addItem({ scope: businessId, category: "tasks", title: "Sample task" });
     expect(inScope(getState().items, PERSONAL_SCOPE).some((i) => i.id === item.id)).toBe(false);
     expect(inScope(getState().items, businessId).some((i) => i.id === item.id)).toBe(true);
+  });
+});
+
+describe("tier limits are enforced behind the screens", () => {
+  it("closes a second business when moving from OMNI to PRO, and every business on ESSENTIAL", async () => {
+    await demoServices.license.changeTier("omni");
+    const first = getState().businesses[0];
+    const second = { ...first!, id: "biz_second", name: "Second Co" };
+    __setStateForTests({ ...getState(), businesses: [first!, second], context: { mode: "business", businessId: second.id } });
+
+    expect(contextForTier(getState().context, "omni", getState().businesses).businessId).toBe(second.id);
+    await demoServices.license.changeTier("pro");
+    expect(getState().context).toEqual({ mode: "business", businessId: first!.id });
+    expect(getState().businesses).toHaveLength(2);
+
+    await demoServices.license.changeTier("essential");
+    expect(getState().context).toEqual({ mode: "personal", businessId: null });
+    expect(getState().businesses).toHaveLength(2);
+  });
+
+  it("refuses to connect an integration the tier does not include", async () => {
+    await demoServices.license.changeTier("essential");
+    const locked = getState().integrations.find((i) => i.minTier !== "essential" && i.state !== "planned");
+    expect(locked).toBeDefined();
+    const result = await demoServices.integrations.connect(locked!.id);
+    expect(result).toEqual({ ok: false, error: "locked" });
+    expect(getState().integrations.find((i) => i.id === locked!.id)?.state).toBe(locked!.state);
+  });
+
+  it("refuses to accept a proactive suggestion on ESSENTIAL and allows it on PRO", async () => {
+    const insight = getState().insights.find((i) => i.status === "new");
+    expect(insight).toBeDefined();
+    await demoServices.license.changeTier("essential");
+    expect(demoServices.insights.approve(insight!.id)).toEqual({ ok: false, error: "locked" });
+    expect(getState().insights.find((i) => i.id === insight!.id)?.status).toBe("new");
+    await demoServices.license.changeTier("pro");
+    expect(demoServices.insights.approve(insight!.id).ok).toBe(true);
   });
 });

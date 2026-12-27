@@ -77,7 +77,7 @@ function IntegrationCard({ integration }: { integration: IntegrationConnection }
             <ul className="grid gap-1">
               {integration.capabilities.map((c) => (
                 <li key={tx(c)} className="flex items-center gap-2">
-                  <Check className="size-3.5 text-primary" aria-hidden />
+                  <Check className="size-3.5 text-primary-text" aria-hidden />
                   {tx(c)}
                 </li>
               ))}

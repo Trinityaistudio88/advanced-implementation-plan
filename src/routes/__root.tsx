@@ -14,6 +14,7 @@ import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { Toaster } from "@/components/ui/sonner";
 import { AppRoot } from "@/shell/AppRoot";
+import { STATE_VERSION, STORAGE_KEY, useApp } from "@/store/store";
 
 function NotFoundComponent() {
   return (
@@ -114,10 +115,17 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
   errorComponent: ErrorComponent,
 });
 
+/**
+ * Runs before the first paint: applies the saved appearance, motion and language so a
+ * reload in light mode never flashes dark. Reads interface preferences only.
+ */
+const PREFERENCES_SCRIPT = `(function(){try{var s=JSON.parse(localStorage.getItem(${JSON.stringify(STORAGE_KEY)})||"null");if(!s||s.version!==${STATE_VERSION})return;var p=s.preferences||{},r=document.documentElement;if(p.appearance==="light")r.classList.remove("dark");if(p.motion==="reduced"||p.motion==="full")r.dataset.motion=p.motion;if(p.language)r.lang=p.language;}catch(e){}})();`;
+
 function RootShell({ children }: { children: ReactNode }) {
   return (
-    <html lang="en" className="dark">
+    <html lang="en" className="dark" suppressHydrationWarning>
       <head>
+        <script dangerouslySetInnerHTML={{ __html: PREFERENCES_SCRIPT }} />
         <HeadContent />
       </head>
       <body>
@@ -130,6 +138,7 @@ function RootShell({ children }: { children: ReactNode }) {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+  const appearance = useApp((s) => s.preferences.appearance);
 
   return (
     <QueryClientProvider client={queryClient}>
@@ -137,7 +146,7 @@ function RootComponent() {
         {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
         <Outlet />
       </AppRoot>
-      <Toaster position="top-center" theme="dark" />
+      <Toaster position="top-center" theme={appearance === "light" ? "light" : "dark"} />
     </QueryClientProvider>
   );
 }

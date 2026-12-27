@@ -2,6 +2,7 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { ChoiceChip, SettingRow } from "@/design-system/ui";
 import { useI18n } from "@/i18n";
+import { UpgradeHint, useEntitlement } from "@/licensing/Gate";
 import { services } from "@/services";
 import { useApp } from "@/store/store";
 
@@ -15,6 +16,7 @@ const CHANNELS = [
 export function NotificationPreferences() {
   const { t } = useI18n();
   const n = useApp((s) => s.preferences.notifications);
+  const proactive = useEntitlement("insights.proactive");
   const update = (patch: Partial<typeof n>) => services.profile.updatePreferences({ notifications: { ...n, ...patch } });
   return (
     <div>
@@ -29,7 +31,7 @@ export function NotificationPreferences() {
         </div>
       </div>
       {CHANNELS.map(([key, label]) => (
-        <SettingRow key={key} htmlFor={`ch-${key}`} title={t(label)} control={<Switch id={`ch-${key}`} checked={n.channels[key]} onCheckedChange={(v) => update({ channels: { ...n.channels, [key]: v } })} />} />
+        <SettingRow key={key} htmlFor={`ch-${key}`} title={t(label)} control={key === "insights" && !proactive ? <UpgradeHint feature="insights.proactive" compact /> : <Switch id={`ch-${key}`} checked={n.channels[key]} onCheckedChange={(v) => update({ channels: { ...n.channels, [key]: v } })} />} />
       ))}
       <SettingRow
         htmlFor="quiet"

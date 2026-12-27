@@ -1,8 +1,8 @@
 import { composeReply } from "@/assistant/compose";
 import { canExecute, requiresApproval } from "@/domain/approvals";
 import { parseAutomation } from "@/domain/automation-parser";
-import { activeScope } from "@/domain/context";
-import { canAddRoutine, hasFeature, maxBusinesses, canUseMemoryCategory } from "@/domain/entitlements";
+import { activeScope, contextForTier } from "@/domain/context";
+import { canAddRoutine, hasFeature, maxBusinesses, canUseMemoryCategory, tierIncludes } from "@/domain/entitlements";
 import { acceptSuggestion, canLearn, confirmMemory, editMemory } from "@/domain/memory";
 import type { Automation, Conversation, License, Message, Purchase, Tier, WorkspaceItem } from "@/domain/types";
 import { TIER_PRICE } from "@/domain/entitlements";
@@ -58,8 +58,8 @@ function setTier(tier: Tier, key: string): License {
   const s = getState();
   const license: License = { tier, key, status: "demo", activatedAt: nowIso() };
   const purchase: Purchase = { id: uid("pu"), tier, amount: TIER_PRICE[tier], at: nowIso(), demo: true };
-  // Leaving a business tier returns the customer to the personal context; no data is removed.
-  const context = hasFeature(tier, "workspace.business") ? s.context : { mode: "personal" as const, businessId: null };
+  // A business the new tier does not include is closed; no data is removed.
+  const context = contextForTier(s.context, tier, s.businesses);
   setState({ license, purchases: [purchase, ...s.purchases], context });
   log("license", b(`Demonstration license changed to ${tier.toUpperCase()}. Account, memory and settings kept.`, `Licencia de demostración cambiada a ${tier.toUpperCase()}. Se conservan la cuenta, la memoria y los ajustes.`));
   return license;
@@ -477,6 +477,7 @@ export const demoServices: Services = {
       const s = getState();
       const insight = s.insights.find((i) => i.id === id);
       if (!insight) return fail("missing");
+      if (!hasFeature(s.license.tier, "insights.proactive")) return fail(LOCKED_ERROR);
       if (s.paused) return fail(PAUSED_ERROR);
       setState({ insights: patchList(s.insights, id, (i) => ({ ...i, status: "approved" })) });
       // Approving a suggestion never skips the safeguard for the action it leads to.
@@ -502,6 +503,7 @@ export const demoServices: Services = {
       const s = getState();
       const integration = s.integrations.find((i) => i.id === id);
       if (!integration || integration.state === "planned") return fail("unavailable");
+      if (!tierIncludes(s.license.tier, integration.minTier)) return fail(LOCKED_ERROR);
       await wait(900);
       // lastSync stays empty: no real synchronization has happened.
       setState((cur) => ({ integrations: patchList(cur.integrations, id, (i) => ({ ...i, state: "connected", lastSync: null })) }));

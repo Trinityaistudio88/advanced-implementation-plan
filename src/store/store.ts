@@ -67,7 +67,7 @@ export interface AppState {
 
 /** Bump when the stored shape changes; older demo data is then replaced by a fresh seed. */
 export const STATE_VERSION = 1;
-const STORAGE_KEY = "trinity-one.demo.v1";
+export const STORAGE_KEY = "trinity-one.demo.v1";
 /** Fixed timestamp for the pre-hydration state, so server and first client render agree. */
 const EPOCH = "2026-01-01T09:00:00.000Z";
 

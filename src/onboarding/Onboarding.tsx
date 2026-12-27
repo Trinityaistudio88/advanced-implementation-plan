@@ -1,11 +1,11 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, ArrowRight, CheckCircle2, ChevronDown, MailCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { ChoiceChip, DemoTag, RadioCard } from "@/design-system/ui";
+import { ChoiceChip, DemoTag, RadioCard, RovingGroup } from "@/design-system/ui";
 import { featuresIntroducedBy, TIER_ORDER, TIER_PRICE } from "@/domain/entitlements";
 import { useI18n } from "@/i18n";
 import { ProviderCards } from "@/integrations/ProviderCards";
@@ -43,6 +43,12 @@ function LanguageToggle() {
 
 function StepFrame({ step, title, lead, children, onBack, onNext, nextLabel, nextDisabled, skip }: { step: number; title: string; lead: string; children: ReactNode; onBack: () => void; onNext: () => void; nextLabel?: string; nextDisabled?: boolean; skip?: { label: string; onSkip: () => void } }) {
   const { t } = useI18n();
+  const heading = useRef<HTMLHeadingElement>(null);
+  // Each new step starts at its heading, for keyboard and screen-reader users.
+  useEffect(() => {
+    heading.current?.focus({ preventScroll: true });
+    window.scrollTo({ top: 0 });
+  }, [step]);
   return (
     <div className="mx-auto flex min-h-dvh w-full max-w-2xl flex-col px-5 pt-safe sm:px-8">
       <header className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-4 py-4">
@@ -56,9 +62,19 @@ function StepFrame({ step, title, lead, children, onBack, onNext, nextLabel, nex
         </div>
         <LanguageToggle />
       </header>
-      <main key={step} className="flex-1 animate-rise pb-8 pt-6">
+      <main
+        key={step}
+        className="flex-1 animate-rise pb-8 pt-6"
+        onKeyDown={(e) => {
+          // Enter in a plain text field continues, as in any form.
+          if (e.key === "Enter" && e.target instanceof HTMLInputElement && e.target.dataset["enterNext"] !== undefined && !nextDisabled) {
+            e.preventDefault();
+            onNext();
+          }
+        }}
+      >
         <p className="eyebrow mb-3">{t("Step {n} of {total}", { n: step, total: TOTAL })}</p>
-        <h1 className="font-display text-3xl sm:text-4xl">{title}</h1>
+        <h1 ref={heading} tabIndex={-1} className="font-display text-3xl outline-hidden sm:text-4xl">{title}</h1>
         <p className="mt-3 max-w-xl text-[0.9375rem] leading-relaxed text-muted-foreground">{lead}</p>
         <div className="mt-8">{children}</div>
       </main>
@@ -103,7 +119,7 @@ function AccountStep() {
 
   return (
     <div className="grid gap-8">
-      <div role="tablist" aria-label={t("Account")} className="flex flex-wrap gap-2">
+      <div role="group" aria-label={t("Account")} className="flex flex-wrap gap-2">
         {(
           [
             ["create", "New customer"],
@@ -128,13 +144,14 @@ function AccountStep() {
         {mode !== "recover" ? (
           <div className="grid gap-2">
             <Label htmlFor="ob-name">{t("What should your assistant call you?")}</Label>
-            <Input id="ob-name" autoComplete="given-name" value={customer.name} onChange={(e) => services.profile.updateCustomer({ name: e.target.value })} placeholder={t("Your first name")} className="h-12" />
+            <Input id="ob-name" data-enter-next autoComplete="given-name" value={customer.name} onChange={(e) => services.profile.updateCustomer({ name: e.target.value })} placeholder={t("Your first name")} className="h-12" />
           </div>
         ) : null}
         <div className="grid gap-2">
           <Label htmlFor="ob-email">{t("Email")}</Label>
           <Input
             id="ob-email"
+            data-enter-next
             type="email"
             inputMode="email"
             autoComplete="email"
@@ -158,7 +175,7 @@ function AccountStep() {
         </div>
         {sent === "sent" ? (
           <p role="status" className="flex items-start gap-2.5 rounded-2xl border border-primary/30 bg-primary/8 p-4 text-sm leading-relaxed">
-            <MailCheck className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
+            <MailCheck className="mt-0.5 size-4 shrink-0 text-primary-text" aria-hidden />
             {mode === "recover"
               ? t("Demonstration: no purchase lookup was performed and no email was sent. In the real product, your license would be restored to this account.")
               : t("Demonstration: no email was sent. In the real product you would open the link to continue. You can continue now.")}
@@ -177,7 +194,7 @@ function AccountStep() {
           <DemoTag />
         </div>
         <p className="mb-4 text-sm leading-relaxed text-muted-foreground">{t("Pick a demonstration license to explore that tier. You can switch at any time without losing anything. Payments are not connected.")}</p>
-        <div role="radiogroup" aria-label={t("License")} className="grid gap-2">
+        <RovingGroup role="radiogroup" label={t("License")} className="grid gap-2">
           {TIER_ORDER.map((x) => (
             <RadioCard
               key={x}
@@ -188,7 +205,7 @@ function AccountStep() {
               icon={<span className="text-[0.625rem] font-bold">{TIER_NAME[x].slice(0, 1)}</span>}
             />
           ))}
-        </div>
+        </RovingGroup>
         <details className="group mt-4">
           <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 text-sm text-muted-foreground hover:text-foreground">
             <ChevronDown className="size-4 transition-transform group-open:rotate-180" aria-hidden />
@@ -284,7 +301,7 @@ export function Onboarding({ step, onStep }: { step: number; onStep: (step: numb
       <StepFrame step={3} title={t("Name your assistant")} lead={t("Choose any name. It is used everywhere and you can change it whenever you like.")} onBack={back} onNext={next}>
         <div className="grid gap-2">
           <Label htmlFor="ob-assistant">{t("Assistant name")}</Label>
-          <Input id="ob-assistant" value={assistant.name} maxLength={24} onChange={(e) => services.profile.updateAssistant({ name: e.target.value })} placeholder="Trinity" className="h-14 text-lg" />
+          <Input id="ob-assistant" data-enter-next value={assistant.name} maxLength={24} onChange={(e) => services.profile.updateAssistant({ name: e.target.value })} placeholder="Trinity" className="h-14 text-lg" />
         </div>
         <div className="mt-10 flex flex-col items-center text-center">
           <TrinityPulse state="speaking" className="w-44" />
@@ -363,7 +380,7 @@ export function Onboarding({ step, onStep }: { step: number; onStep: (step: numb
         {actions.map((a) => (
           <button key={a} type="button" onClick={() => finish(t(a))} className="surface grid min-h-14 cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-5 text-left text-sm font-medium transition-colors hover:border-primary/50">
             {t(a)}
-            <ArrowRight className="size-4 text-primary" aria-hidden />
+            <ArrowRight className="size-4 text-primary-text" aria-hidden />
           </button>
         ))}
       </div>

@@ -69,7 +69,7 @@ function ProviderCard({ provider, showStateTester }: { provider: ProviderConnect
         )}
       </div>
       <p className="mt-3 flex items-center gap-2 text-xs font-medium text-foreground/80">
-        <auth.icon className="size-3.5 text-primary" aria-hidden />
+        <auth.icon className="size-3.5 text-primary-text" aria-hidden />
         {t(auth.label)}
       </p>
       <p className="mt-2 flex-1 text-sm leading-relaxed text-muted-foreground">{tx(provider.explanation)}</p>

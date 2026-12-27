@@ -10,7 +10,7 @@ import { PRIMARY_NAV, SECONDARY_NAV, type NavItem } from "@/navigation/nav";
 import { useApp } from "@/store/store";
 import { ContextSwitcher } from "./ContextSwitcher";
 import { PauseBanner, PauseControl } from "./PauseControl";
-import { setDemoPanel, setMenu, useUi } from "./ui-store";
+import { restoreFocus, setDemoPanel, setMenu, useUi } from "./ui-store";
 
 function Wordmark({ className }: { className?: string }) {
   return (
@@ -37,7 +37,7 @@ function NavLink({ item, pathname, onNavigate, badge }: { item: NavItem; pathnam
         active ? "bg-secondary text-foreground" : "text-muted-foreground hover:bg-secondary/60 hover:text-foreground",
       )}
     >
-      <item.icon className={cn("size-[1.125rem]", active && "text-primary")} aria-hidden />
+      <item.icon className={cn("size-[1.125rem]", active && "text-primary-text")} aria-hidden />
       <span className="truncate">{t(item.label)}</span>
       {badge ? <span className="rounded-full bg-primary px-1.5 text-[0.6875rem] font-semibold text-primary-foreground">{badge}</span> : null}
     </Link>
@@ -69,7 +69,7 @@ function DemoButton({ className }: { className?: string }) {
     <button
       type="button"
       onClick={() => setDemoPanel(true)}
-      className={cn("inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full border border-primary/35 px-3 text-xs font-medium text-primary transition-colors hover:bg-primary/10", className)}
+      className={cn("inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full border border-primary/35 px-3 text-xs font-medium text-primary-text transition-colors hover:bg-primary/10", className)}
     >
       <FlaskConical className="size-3.5" aria-hidden />
       {t("Demonstration")}
@@ -157,7 +157,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               return (
                 <li key={item.to}>
                   <Link to={item.to} aria-current={active ? "page" : undefined} className={cn("flex h-16 flex-col items-center justify-center gap-1 text-[0.6875rem] font-medium transition-colors", active ? "text-foreground" : "text-muted-foreground")}>
-                    <item.icon className={cn("size-5", active && "text-primary")} aria-hidden />
+                    <item.icon className={cn("size-5", active && "text-primary-text")} aria-hidden />
                     {t(item.label)}
                   </Link>
                 </li>
@@ -169,7 +169,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       {/* Mobile secondary navigation */}
       <Sheet open={menuOpen} onOpenChange={setMenu}>
-        <SheetContent side="left" className="w-[19rem] overflow-y-auto px-4">
+        <SheetContent side="left" className="w-[19rem] overflow-y-auto px-4" onCloseAutoFocus={(e) => { if (restoreFocus("menu")) e.preventDefault(); }}>
           <SheetHeader className="px-3 text-left">
             <SheetTitle className="flex items-center gap-3">
               <Wordmark />

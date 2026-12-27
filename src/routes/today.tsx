@@ -5,7 +5,7 @@ import { DemoTag, PageHeader, ProgressBar, Section, StateView, Surface } from "@
 import { activeScope, inScope } from "@/domain/context";
 import type { WorkspaceItem } from "@/domain/types";
 import { formatDate, useI18n } from "@/i18n";
-import { Gate } from "@/licensing/Gate";
+import { Gate, useEntitlement } from "@/licensing/Gate";
 import { InsightCard } from "@/notifications/InsightCard";
 import { NotificationPreferences } from "@/notifications/NotificationPreferences";
 import { services } from "@/services";
@@ -54,6 +54,7 @@ function Rows({ items, checkable, empty }: { items: WorkspaceItem[]; checkable?:
 
 function Today() {
   const { t, tx, lang } = useI18n();
+  const proactive = useEntitlement("insights.proactive");
   const context = useApp((s) => s.context);
   const customer = useApp((s) => s.customer.name.trim());
   const allItems = useApp((s) => s.items);
@@ -113,7 +114,7 @@ function Today() {
         </dl>
       </Surface>
 
-      <Section title={t("Proactive suggestions")} action={<DemoTag>{t("Sample data")}</DemoTag>}>
+      <Section title={t("Proactive suggestions")} {...(proactive ? { action: <DemoTag>{t("Sample data")}</DemoTag> } : {})}>
         <Gate feature="insights.proactive">
           {insights.length === 0 ? (
             <StateView kind="empty" title={t("No suggestions right now")} description={t("When something is worth your attention, it appears here with the reasoning behind it.")} />
@@ -131,7 +132,7 @@ function Today() {
         <Section title={business ? t("Upcoming meetings") : t("Upcoming appointments")}>
           <Rows items={meetings} empty={t("Nothing scheduled.")} />
         </Section>
-        <Section title={business ? t("Business priorities") : t("Daily priorities")} action={<Link to={business ? "/workspace/business" : "/workspace/personal"} className="text-sm text-primary">{t("Open workspace")}</Link>}>
+        <Section title={business ? t("Business priorities") : t("Daily priorities")} action={<Link to={business ? "/workspace/business" : "/workspace/personal"} className="inline-flex min-h-6 items-center text-sm text-primary-text">{t("Open workspace")}</Link>}>
           <Rows items={priorities} checkable empty={t("No open tasks.")} />
         </Section>
         <Section title={t("Important deadlines")} description={t("Due within seven days")}>
@@ -149,7 +150,7 @@ function Today() {
             <Rows items={routines} checkable empty={t("No routines yet.")} />
           </Section>
         )}
-        <Section title={t("Active automations")} action={<Link to="/actions" search={{ tab: "routines" }} className="text-sm text-primary">{t("Manage")}</Link>}>
+        <Section title={t("Active automations")} action={<Link to="/actions" search={{ tab: "routines" }} className="inline-flex min-h-6 items-center text-sm text-primary-text">{t("Manage")}</Link>}>
           {activeAutomations.length === 0 ? (
             <p className="py-2 text-sm text-muted-foreground">{t("No automation is enabled in this context.")}</p>
           ) : (

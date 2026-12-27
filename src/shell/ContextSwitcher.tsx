@@ -33,7 +33,7 @@ export function ContextSwitcher({ className }: { className?: string }) {
         aria-label={t("Switch context")}
         className={cn("grid min-h-11 cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2.5 rounded-full border border-border px-3 text-left text-sm transition-colors hover:border-input", className)}
       >
-        {active ? <Briefcase className="size-4 text-primary" aria-hidden /> : <User className="size-4 text-primary" aria-hidden />}
+        {active ? <Briefcase className="size-4 text-primary-text" aria-hidden /> : <User className="size-4 text-primary-text" aria-hidden />}
         <span className="truncate font-medium">{active ? active.name : t("Personal")}</span>
         <ChevronsUpDown className="size-3.5 text-muted-foreground" aria-hidden />
       </DropdownMenuTrigger>
@@ -42,13 +42,13 @@ export function ContextSwitcher({ className }: { className?: string }) {
         <DropdownMenuItem onSelect={() => choose(null)} className="min-h-10 gap-2.5">
           <User className="size-4" aria-hidden />
           <span className="flex-1">{t("Personal")}</span>
-          {!active ? <Check className="size-4 text-primary" aria-hidden /> : null}
+          {!active ? <Check className="size-4 text-primary-text" aria-hidden /> : null}
         </DropdownMenuItem>
         {businesses.map((b, i) => (
           <DropdownMenuItem key={b.id} onSelect={() => choose(b.id, i)} className="min-h-10 gap-2.5">
             <Briefcase className="size-4" aria-hidden />
             <span className="min-w-0 flex-1 truncate">{b.name}</span>
-            {i >= allowed ? <Lock className="size-3.5 text-muted-foreground" aria-label={t("Locked")} /> : active?.id === b.id ? <Check className="size-4 text-primary" aria-hidden /> : null}
+            {i >= allowed ? <Lock className="size-3.5 text-muted-foreground" aria-label={t("Locked")} /> : active?.id === b.id ? <Check className="size-4 text-primary-text" aria-hidden /> : null}
           </DropdownMenuItem>
         ))}
         <DropdownMenuSeparator />

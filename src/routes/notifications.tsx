@@ -46,10 +46,10 @@ function Notifications() {
           <ul className="grid gap-2">
             {notifications.map((n) => (
               <li key={n.id}>
-                <Link to={n.to} onClick={() => services.notifications.markRead(n.id)} className={cn("surface grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-3 p-5 transition-colors hover:border-primary/50", n.read && "opacity-60")}>
+                <Link to={n.to} onClick={() => services.notifications.markRead(n.id)} className={cn("surface grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-3 p-5 transition-colors hover:border-primary/50")}>
                   <span aria-hidden className={cn("mt-1.5 size-2 rounded-full", n.read ? "bg-transparent" : "bg-primary")} />
                   <span className="min-w-0">
-                    <span className="block text-sm font-semibold">{tx(n.title)}</span>
+                    <span className={cn("block text-sm", n.read ? "font-normal" : "font-semibold")}>{!n.read ? <span className="sr-only">{t("Unread")}: </span> : null}{tx(n.title)}</span>
                     <span className="mt-1 block text-sm text-muted-foreground">{tx(n.body)}</span>
                   </span>
                   <span className="text-xs text-muted-foreground">{formatRelative(n.createdAt, lang)}</span>

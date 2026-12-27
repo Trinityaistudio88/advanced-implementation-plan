@@ -6,7 +6,7 @@ import { useI18n } from "@/i18n";
 function Row({ icon, label, children }: { icon: ReactNode; label: string; children: ReactNode }) {
   return (
     <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 border-b border-hairline py-3.5 last:border-b-0 sm:grid-cols-[auto_9.5rem_minmax(0,1fr)]">
-      <span className="mt-0.5 text-primary">{icon}</span>
+      <span className="mt-0.5 text-primary-text">{icon}</span>
       <dt className="text-xs font-medium uppercase tracking-wider text-muted-foreground sm:pt-0.5">{label}</dt>
       <dd className="col-start-2 mt-1 text-sm leading-relaxed sm:col-start-3 sm:mt-0">{children}</dd>
     </div>
@@ -38,7 +38,7 @@ export function AutomationPreview({ draft, activeStep }: { draft: AutomationDraf
         <ol className="grid gap-1.5">
           {draft.steps.map((s, i) => (
             <li key={i} className="grid grid-cols-[1.5rem_minmax(0,1fr)]">
-              <span className={activeStep !== undefined && i < activeStep ? "text-success" : activeStep === i ? "text-primary" : "text-muted-foreground"}>{activeStep !== undefined && i < activeStep ? "✓" : i + 1}</span>
+              <span className={activeStep !== undefined && i < activeStep ? "text-success" : activeStep === i ? "text-primary-text" : "text-muted-foreground"}>{activeStep !== undefined && i < activeStep ? "✓" : i + 1}</span>
               <span className={activeStep === i ? "font-medium" : undefined}>{s}</span>
             </li>
           ))}

@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowUp, Camera, Mic, Paperclip, Square, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -16,6 +16,9 @@ export interface Attachment {
  * Text, voice, attachment and camera entry points.
  * Files stay on the device: only their name is shown in the demonstration.
  */
+/** Set when a message is sent, so the message box keeps focus when the screen switches to the conversation. */
+let keepFocus = false;
+
 export function Composer({ busy, onSend, onStop, className }: { busy: boolean; onSend: (text: string, attachments: Attachment[]) => void; onStop: () => void; className?: string }) {
   const { t } = useI18n();
   const name = useApp((s) => s.assistant.name);
@@ -28,9 +31,16 @@ export function Composer({ busy, onSend, onStop, className }: { busy: boolean; o
   const cameraRef = useRef<HTMLInputElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
+  useEffect(() => {
+    if (!keepFocus) return;
+    keepFocus = false;
+    inputRef.current?.focus({ preventScroll: true });
+  }, []);
+
   const submit = () => {
     const value = text.trim();
     if (!value || busy) return;
+    keepFocus = document.activeElement === inputRef.current;
     onSend(value, files);
     setText("");
     setFiles([]);
@@ -60,7 +70,7 @@ export function Composer({ busy, onSend, onStop, className }: { busy: boolean; o
 
   return (
     <form
-      className={cn("surface rounded-[1.75rem] p-2 shadow-float", className)}
+      className={cn("surface rounded-[1.75rem] p-2 shadow-float has-[textarea:focus-visible]:outline-2 has-[textarea:focus-visible]:outline-offset-2 has-[textarea:focus-visible]:outline-ring", className)}
       onSubmit={(e) => {
         e.preventDefault();
         submit();
@@ -106,7 +116,7 @@ export function Composer({ busy, onSend, onStop, className }: { busy: boolean; o
           <Button type="button" variant="ghost" size="icon" aria-label={t("Take or choose a photo")} onClick={() => cameraRef.current?.click()}>
             <Camera aria-hidden />
           </Button>
-          <Button type="button" variant="ghost" size="icon" aria-label={t("Voice (demonstration)")} aria-pressed={listening} onClick={voice} className={cn(listening && "text-primary")}>
+          <Button type="button" variant="ghost" size="icon" aria-label={t("Voice (demonstration)")} aria-pressed={listening} onClick={voice} className={cn(listening && "text-primary-text")}>
             <Mic aria-hidden />
           </Button>
         </div>

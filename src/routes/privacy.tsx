@@ -108,14 +108,14 @@ function Privacy() {
             <ul className="grid gap-2">
               {SENSITIVE_KINDS.map((k) => (
                 <li key={k} className="flex items-center gap-2.5 text-sm">
-                  <ShieldCheck className="size-4 text-primary" aria-hidden />
+                  <ShieldCheck className="size-4 text-primary-text" aria-hidden />
                   {t(SENSITIVE_LABEL[k])}
                 </li>
               ))}
             </ul>
           </Section>
 
-          <Section title={t("Authorized routine actions")} description={t("Automations that are currently switched on.")} action={<Link to="/actions" search={{ tab: "routines" }} className="text-sm text-primary">{t("Manage")}</Link>}>
+          <Section title={t("Authorized routine actions")} description={t("Automations that are currently switched on.")} action={<Link to="/actions" search={{ tab: "routines" }} className="inline-flex min-h-6 items-center text-sm text-primary-text">{t("Manage")}</Link>}>
             {automations.length === 0 ? (
               <p className="text-sm text-muted-foreground">{t("No automation is enabled.")}</p>
             ) : (
@@ -130,13 +130,13 @@ function Privacy() {
           <Section title={t("Pending approvals")}>
             <Link to="/actions" search={{ tab: "approvals" }} className="surface grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 p-5 text-sm transition-colors hover:border-primary/50">
               <span>{pending > 0 ? t("{n} actions are waiting for your approval", { n: pending }) : t("Nothing is waiting for you")}</span>
-              <span className="text-primary">{t("Open")}</span>
+              <span className="text-primary-text">{t("Open")}</span>
             </Link>
           </Section>
         </div>
 
         <div>
-          <Section title={t("Connected applications and permissions")} action={<Link to="/connections" className="text-sm text-primary">{t("Manage")}</Link>}>
+          <Section title={t("Connected applications and permissions")} action={<Link to="/connections" className="inline-flex min-h-6 items-center text-sm text-primary-text">{t("Manage")}</Link>}>
             {integrations.length + providers.length === 0 ? (
               <StateView kind="empty" title={t("Nothing is connected")} description={t("Your assistant currently has no access to any outside service.")} />
             ) : (
@@ -167,7 +167,7 @@ function Privacy() {
             )}
           </Section>
 
-          <Section title={t("Personal data and learning")} description={t("What is stored, by category. Switch a category off to stop learning in it.")} action={<Link to="/brain" search={{ tab: "controls" }} className="text-sm text-primary">{t("All controls")}</Link>}>
+          <Section title={t("Personal data and learning")} description={t("What is stored, by category. Switch a category off to stop learning in it.")} action={<Link to="/brain" search={{ tab: "controls" }} className="inline-flex min-h-6 items-center text-sm text-primary-text">{t("All controls")}</Link>}>
             <Surface>
               <SettingRow htmlFor="pv-pause" title={t("Pause learning")} control={<Switch id="pv-pause" checked={learning.paused} onCheckedChange={(v) => services.memory.setPaused(v)} />} />
               {MEMORY_CATEGORIES.map((c) => (
@@ -182,7 +182,7 @@ function Privacy() {
             </Surface>
           </Section>
 
-          <Section title={t("Action history")} action={<Link to="/activity" className="text-sm text-primary">{t("View all")}</Link>}>
+          <Section title={t("Action history")} action={<Link to="/activity" className="inline-flex min-h-6 items-center text-sm text-primary-text">{t("View all")}</Link>}>
             {activity.length === 0 ? (
               <p className="text-sm text-muted-foreground">{t("No activity recorded.")}</p>
             ) : (

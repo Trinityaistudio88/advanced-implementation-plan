@@ -224,7 +224,7 @@ function Learning() {
         <ol className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
           {CYCLE.map((step, i) => (
             <li key={step.name} className="surface p-4">
-              <p className="eyebrow text-primary">{String(i + 1).padStart(2, "0")}</p>
+              <p className="eyebrow text-primary-text">{String(i + 1).padStart(2, "0")}</p>
               <p className="font-display mt-2 text-lg uppercase">{t(step.name)}</p>
               <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{t(step.description)}</p>
             </li>

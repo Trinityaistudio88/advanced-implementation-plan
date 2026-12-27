@@ -41,7 +41,7 @@ function Health() {
                   <span className="block text-sm font-semibold">{tx(r.label)}</span>
                   <span className="mt-1 block text-sm leading-relaxed text-muted-foreground">{tx(r.detail)}</span>
                 </span>
-                {r.to ? <ArrowRight className="mt-1 size-4 text-primary" aria-hidden /> : <span />}
+                {r.to ? <ArrowRight className="mt-1 size-4 text-primary-text" aria-hidden /> : <span />}
               </>
             );
             const cls = "surface grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-3 p-5";

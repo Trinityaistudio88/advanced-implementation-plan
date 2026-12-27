@@ -3,13 +3,13 @@ import { Check } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { DemoTag } from "@/design-system/ui";
+import { DemoTag, RovingGroup } from "@/design-system/ui";
 import { featuresIntroducedBy, requiredTier, tierRank, TIER_ORDER, TIER_PRICE } from "@/domain/entitlements";
 import type { Tier } from "@/domain/types";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { services } from "@/services";
-import { closeUpgrade, useUi } from "@/shell/ui-store";
+import { closeUpgrade, restoreFocus, useUi } from "@/shell/ui-store";
 import { useApp } from "@/store/store";
 import { TIER_NAME } from "./Gate";
 
@@ -42,7 +42,7 @@ export function UpgradeDialog() {
         }
       }}
     >
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg" onCloseAutoFocus={(e) => { if (restoreFocus("upgrade")) e.preventDefault(); }}>
         <DialogHeader>
           <div className="mb-2">
             <DemoTag />
@@ -56,7 +56,7 @@ export function UpgradeDialog() {
         </DialogHeader>
         {options.length ? (
           <>
-            <div role="radiogroup" aria-label={t("Choose a tier")} className="grid gap-2">
+            <RovingGroup role="radiogroup" label={t("Choose a tier")} className="grid gap-2">
               {options.map((tier) => (
                 <button
                   key={tier}
@@ -73,14 +73,14 @@ export function UpgradeDialog() {
                   <ul className="mt-3 grid gap-1.5">
                     {featuresIntroducedBy(tier).map((e) => (
                       <li key={e.feature} className={cn("flex items-start gap-2 text-sm", e.feature === feature ? "text-foreground" : "text-muted-foreground")}>
-                        <Check className="mt-0.5 size-3.5 shrink-0 text-primary" aria-hidden />
+                        <Check className="mt-0.5 size-3.5 shrink-0 text-primary-text" aria-hidden />
                         {tx(e.label)}
                       </li>
                     ))}
                   </ul>
                 </button>
               ))}
-            </div>
+            </RovingGroup>
             <p className="text-xs leading-relaxed text-muted-foreground">
               {t("Prices are provisional one-time license amounts. Payments are not connected in this release, so this button only switches the demonstration tier. Managed AI usage and cloud services may be billed separately.")}
             </p>

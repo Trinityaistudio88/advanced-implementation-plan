@@ -68,12 +68,12 @@ function Plans() {
     <>
       <PageHeader eyebrow={t("Plan & license")} title={t("One app. Three levels.")} demo description={t("Every tier uses the same app, account and personal intelligence. Changing tier never reinstalls anything or removes a memory.")} />
 
-      <div role="radiogroup" aria-label={t("Plans")} className="grid gap-3 lg:grid-cols-3">
+      <div className="grid gap-3 lg:grid-cols-3">
         {TIER_ORDER.map((tier) => {
           const current = license.tier === tier;
           const previous = TIER_ORDER[tierRank(tier) - 1];
           return (
-            <article key={tier} className={cn("surface flex flex-col p-6", current && "border-primary")}>
+            <article key={tier} aria-label={`TRINITY ONE ${TIER_NAME[tier]}`} aria-current={current ? "true" : undefined} className={cn("surface flex flex-col p-6", current && "border-primary")}>
               <div className="flex items-center justify-between gap-3">
                 <p className="eyebrow">TRINITY ONE</p>
                 {current ? <Pill tone="primary">{t("Current plan")}</Pill> : null}
@@ -88,12 +88,12 @@ function Plans() {
                 {previous ? <li className="text-sm font-medium">{t("Everything in {tier}, plus:", { tier: TIER_NAME[previous] })}</li> : null}
                 {featuresIntroducedBy(tier).map((e) => (
                   <li key={e.feature} className="flex items-start gap-2 text-sm text-muted-foreground">
-                    <Check className="mt-0.5 size-3.5 shrink-0 text-primary" aria-hidden />
+                    <Check className="mt-0.5 size-3.5 shrink-0 text-primary-text" aria-hidden />
                     {tx(e.label)}
                   </li>
                 ))}
               </ul>
-              <Button className="mt-6" variant={current ? "secondary" : tierRank(tier) > tierRank(license.tier) ? "default" : "outline"} disabled={current || busy !== null} onClick={() => void change(tier)} role="radio" aria-checked={current}>
+              <Button className="mt-6" variant={current ? "secondary" : tierRank(tier) > tierRank(license.tier) ? "default" : "outline"} disabled={current || busy !== null} onClick={() => void change(tier)}>
                 {current ? t("Current plan") : busy === tier ? t("Switching…") : tierRank(tier) > tierRank(license.tier) ? t("Upgrade (demonstration)") : t("Switch (demonstration)")}
               </Button>
             </article>

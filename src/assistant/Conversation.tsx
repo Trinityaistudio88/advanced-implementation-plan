@@ -55,7 +55,7 @@ function Card({ card, message, index, onAsk }: { card: MessageCard; message: Mes
     return (
       <article className="surface p-5">
         <h3 className="flex items-center gap-2 text-sm font-semibold">
-          <Search className="size-4 text-primary" aria-hidden />
+          <Search className="size-4 text-primary-text" aria-hidden />
           {tx(card.title)}
         </h3>
         <ol className="mt-3 grid gap-2">
@@ -113,10 +113,10 @@ function AssistantMessage({ message, onAsk, name }: { message: Message; onAsk: (
       <p className="max-w-prose text-[0.9375rem] leading-relaxed">{message.text}</p>
       {message.cards?.map((card, i) => <Card key={i} card={card} message={message} index={i} onAsk={onAsk} />)}
       <div className="flex flex-wrap items-center gap-1">
-        <Button variant="ghost" size="icon-sm" aria-label={t("Helpful")} aria-pressed={message.rating === "up"} onClick={() => services.assistant.rate(message.id, "up")} className={cn(message.rating === "up" && "text-primary")}>
+        <Button variant="ghost" size="icon-sm" aria-label={t("Helpful")} aria-pressed={message.rating === "up"} onClick={() => services.assistant.rate(message.id, "up")} className={cn(message.rating === "up" && "text-primary-text")}>
           <ThumbsUp aria-hidden />
         </Button>
-        <Button variant="ghost" size="icon-sm" aria-label={t("Not helpful")} aria-pressed={message.rating === "down"} onClick={() => services.assistant.rate(message.id, "down")} className={cn(message.rating === "down" && "text-primary")}>
+        <Button variant="ghost" size="icon-sm" aria-label={t("Not helpful")} aria-pressed={message.rating === "down"} onClick={() => services.assistant.rate(message.id, "down")} className={cn(message.rating === "down" && "text-primary-text")}>
           <ThumbsDown aria-hidden />
         </Button>
         <Button variant="ghost" size="sm" onClick={() => setCorrecting((v) => !v)}>

@@ -15,10 +15,36 @@ const set = (patch: Partial<UiState>) => {
   for (const l of listeners) l();
 };
 
-export const openUpgrade = (feature: Feature | null = null) => set({ upgrade: { open: true, feature } });
+/** The control that opened each surface, so focus can return to it on close. */
+type Surface = "upgrade" | "demoPanel" | "menu";
+const openers: Partial<Record<Surface, HTMLElement>> = {};
+function remember(surface: Surface) {
+  if (typeof document === "undefined") return;
+  const el = document.activeElement;
+  if (el instanceof HTMLElement && el !== document.body) openers[surface] = el;
+}
+/** Sends focus back to the control that opened the surface. Returns false when it is gone. */
+export function restoreFocus(surface: Surface): boolean {
+  const el = openers[surface];
+  delete openers[surface];
+  if (!el || !el.isConnected) return false;
+  el.focus();
+  return true;
+}
+
+export const openUpgrade = (feature: Feature | null = null) => {
+  if (!ui.upgrade.open) remember("upgrade");
+  set({ upgrade: { open: true, feature } });
+};
 export const closeUpgrade = () => set({ upgrade: { open: false, feature: ui.upgrade.feature } });
-export const setDemoPanel = (open: boolean) => set({ demoPanel: open });
-export const setMenu = (open: boolean) => set({ menu: open });
+export const setDemoPanel = (open: boolean) => {
+  if (open && !ui.demoPanel) remember("demoPanel");
+  set({ demoPanel: open });
+};
+export const setMenu = (open: boolean) => {
+  if (open && !ui.menu) remember("menu");
+  set({ menu: open });
+};
 
 export function useUi<T>(selector: (s: UiState) => T): T {
   return useSyncExternalStore(

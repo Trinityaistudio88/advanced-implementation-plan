@@ -10,7 +10,7 @@ import { TIER_NAME } from "@/licensing/Gate";
 import { PULSE_LABELS } from "@/pulse/states";
 import { services } from "@/services";
 import { resetDemo, setState, useApp } from "@/store/store";
-import { setDemoPanel, useUi } from "./ui-store";
+import { restoreFocus, setDemoPanel, useUi } from "./ui-store";
 
 /** Testing controls for the demonstration environment. */
 export function DemoPanel() {
@@ -23,7 +23,7 @@ export function DemoPanel() {
 
   return (
     <Sheet open={open} onOpenChange={setDemoPanel}>
-      <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-md">
+      <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-md" onCloseAutoFocus={(e) => { if (restoreFocus("demoPanel")) e.preventDefault(); }}>
         <SheetHeader className="text-left">
           <SheetTitle className="font-display text-2xl">{t("Demonstration controls")}</SheetTitle>
           <SheetDescription>

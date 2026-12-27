@@ -137,12 +137,12 @@ function BusinessContent() {
   return (
     <>
       <Section title={t("Your businesses")} action={<Button variant="secondary" size="sm" onClick={add}><Plus aria-hidden />{t("Add business")}</Button>}>
-        <div role="radiogroup" aria-label={t("Your businesses")} className="grid gap-3 sm:grid-cols-2">
+        <ul aria-label={t("Your businesses")} className="grid gap-3 sm:grid-cols-2">
           {businesses.map((b, i) => {
             const selected = active?.id === b.id;
             const locked = i >= allowed;
             return (
-              <div key={b.id} className={cn("surface p-5", selected && "border-primary")}>
+              <li key={b.id} aria-current={selected ? "true" : undefined} className={cn("surface p-5", selected && "border-primary")}>
                 <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-3">
                   <span className={cn("flex size-10 items-center justify-center rounded-full", selected ? "bg-primary text-primary-foreground" : "bg-secondary text-muted-foreground")}>
                     {locked ? <Lock className="size-4" aria-hidden /> : <Briefcase className="size-4" aria-hidden />}
@@ -156,7 +156,7 @@ function BusinessContent() {
                 {b.description ? <p className="mt-3 text-sm leading-relaxed text-muted-foreground">{b.description}</p> : null}
                 <div className="mt-4 flex flex-wrap gap-1">
                   {!selected ? (
-                    <Button size="sm" variant="secondary" role="radio" aria-checked={false} onClick={() => select(b, i)}>
+                    <Button size="sm" variant="secondary" onClick={() => select(b, i)}>
                       {locked ? t("Included in {tier}", { tier: "OMNI" }) : t("Open this workspace")}
                     </Button>
                   ) : null}
@@ -190,17 +190,17 @@ function BusinessContent() {
                     </AlertDialogContent>
                   </AlertDialog>
                 </div>
-              </div>
+              </li>
             );
           })}
           {businesses.length === 0 ? (
-            <div className="surface p-6 sm:col-span-2">
+            <li className="surface p-6 sm:col-span-2">
               <p className="text-sm font-medium">{t("No business workspace yet")}</p>
               <p className="mt-1 text-sm text-muted-foreground">{t("Create one to keep its projects, customers and goals separate from your personal life.")}</p>
               <Button className="mt-4" onClick={add}>{t("Add business")}</Button>
-            </div>
+            </li>
           ) : null}
-        </div>
+        </ul>
       </Section>
 
       {active ? (
@@ -225,7 +225,7 @@ function BusinessContent() {
                 ))}
               </dl>
             ) : null}
-            <Gate feature="business.intelligence" fallback={<p className="mt-4 text-sm text-muted-foreground">{t("Advanced business intelligence briefings are part of TRINITY ONE OMNI.")} <button type="button" className="cursor-pointer text-primary underline-offset-4 hover:underline" onClick={() => openUpgrade("business.intelligence")}>{t("View plans")}</button></p>}>
+            <Gate feature="business.intelligence" fallback={<p className="mt-4 text-sm text-muted-foreground">{t("Advanced business intelligence briefings are part of TRINITY ONE OMNI.")} <button type="button" className="cursor-pointer text-primary-text underline-offset-4 hover:underline" onClick={() => openUpgrade("business.intelligence")}>{t("View plans")}</button></p>}>
               <Surface className="mt-3">
                 <p className="eyebrow mb-2">{t("Business intelligence briefing")}</p>
                 <p className="text-sm leading-relaxed text-muted-foreground">{t("Briefings need a connected AI provider and data sources. Until then, this space shows the figures and items you enter yourself.")}</p>

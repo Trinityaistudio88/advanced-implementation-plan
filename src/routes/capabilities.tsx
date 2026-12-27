@@ -73,7 +73,7 @@ function Capabilities() {
                 <div className="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-3">
                   <dt className="text-xs text-muted-foreground">{t("Task history")}</dt>
                   <dd>
-                    <Link to="/activity" className="text-primary underline-offset-4 hover:underline">
+                    <Link to="/activity" className="inline-flex min-h-6 items-center text-primary-text underline-offset-4 hover:underline">
                       {t("View activity")}
                     </Link>
                   </dd>

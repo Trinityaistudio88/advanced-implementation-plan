@@ -130,7 +130,7 @@ function Home() {
           <div className="flex min-w-0 items-center gap-3">
             <TrinityPulse className="w-14 shrink-0" />
             <div className="min-w-0">
-              <p className="truncate text-sm font-semibold">{assistant.name}</p>
+              <h1 className="truncate text-sm font-semibold">{assistant.name}</h1>
               <p className="truncate text-xs text-muted-foreground">
                 {paused ? t("Paused") : t(PULSE_LABELS[pulse])} · {business ? business.name : t("Personal")}
               </p>
@@ -195,7 +195,7 @@ function Home() {
               <p className="text-sm font-semibold">{t("{n} actions are waiting for your approval", { n: pending })}</p>
               <p className="mt-1 text-sm text-muted-foreground">{t("Nothing runs until you decide.")}</p>
             </div>
-            <ArrowRight className="size-4 text-primary" aria-hidden />
+            <ArrowRight className="size-4 text-primary-text" aria-hidden />
           </Link>
         ) : null}
         {topInsights.map((i) => (
@@ -204,7 +204,7 @@ function Home() {
               <p className="text-sm font-semibold">{tx(i.noticed)}</p>
               <p className="mt-1 text-sm text-muted-foreground">{tx(i.action)}</p>
             </div>
-            <ArrowRight className="size-4 text-primary" aria-hidden />
+            <ArrowRight className="size-4 text-primary-text" aria-hidden />
           </Link>
         ))}
         {pending === 0 && topInsights.length === 0 ? <StateView kind="empty" title={t("Nothing needs your attention")} description={t("New suggestions and approvals for this context will appear here.")} /> : null}

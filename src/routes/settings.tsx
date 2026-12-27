@@ -59,7 +59,7 @@ function Settings() {
           <Section title={t("Appearance")}>
             <div className="flex flex-wrap gap-2">
               <ChoiceChip selected={prefs.appearance === "dark"} onClick={() => services.profile.updatePreferences({ appearance: "dark" })}>{t("Dark")}</ChoiceChip>
-              <ChoiceChip selected={prefs.appearance === "light"} onClick={() => services.profile.updatePreferences({ appearance: "light" })}>{t("Light (preview)")}</ChoiceChip>
+              <ChoiceChip selected={prefs.appearance === "light"} onClick={() => services.profile.updatePreferences({ appearance: "light" })}>{t("Light")}</ChoiceChip>
             </div>
             <p className="mb-3 mt-6 text-sm font-medium">{t("Motion")}</p>
             <div className="flex flex-wrap gap-2">
@@ -79,7 +79,7 @@ function Settings() {
             <ul className="grid">
               {SECONDARY_NAV.flatMap((g) => g.items).map((item) => (
                 <li key={item.to}>
-                  <Link to={item.to} className="grid min-h-12 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 border-b border-hairline text-sm transition-colors hover:text-primary">
+                  <Link to={item.to} className="grid min-h-12 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 border-b border-hairline text-sm transition-colors hover:text-primary-text">
                     <item.icon className="size-4 text-muted-foreground" aria-hidden />
                     {t(item.label)}
                     <ChevronRight className="size-4 text-muted-foreground" aria-hidden />
