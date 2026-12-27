@@ -8,13 +8,17 @@ import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { DemoTag, Pill, StateView, StatusDot } from "@/design-system/ui";
 import { activeScope, inScope } from "@/domain/context";
+import { commandById, type SmartCommand } from "@/domain/commands";
 import { hasFeature } from "@/domain/entitlements";
+import { deliverInsights } from "@/domain/insights";
+import { personalize } from "@/domain/personalization";
 import { formatRelative, useI18n } from "@/i18n";
 import { STATE_LABEL } from "@/integrations/ProviderCards";
+import { NextSteps } from "@/personalization/NextSteps";
 import { PULSE_LABELS } from "@/pulse/states";
 import { TrinityPulse } from "@/pulse/TrinityPulse";
 import { services } from "@/services";
-import { setDemoPanel } from "@/shell/ui-store";
+import { openCommand, setDemoPanel } from "@/shell/ui-store";
 import { useApp } from "@/store/store";
 
 // The home route ships no og:image, so serve-time hosting can inject the
@@ -36,17 +40,6 @@ export const Route = createFileRoute("/")({
   }),
   component: Home,
 });
-
-const SUGGESTIONS: { text: string; interests: string[] }[] = [
-  { text: "Organize my day", interests: ["Personal organization", "Productivity", "Daily routines"] },
-  { text: "Help me create a personal goal", interests: ["Personal goals", "Career", "Learning"] },
-  { text: "Create a morning briefing routine", interests: ["Daily routines", "Productivity"] },
-  { text: "Help me organize my projects", interests: ["Creative work", "Productivity", "Business"] },
-  { text: "Prepare my weekly business priorities", interests: ["Business", "Career"] },
-  { text: "Research the best time to exercise", interests: ["Learning", "Personal goals"] },
-  { text: "Remember that I prefer short summaries", interests: ["Personal organization"] },
-  { text: "Send a thank-you message to my team", interests: ["Relationships", "Family", "Business"] },
-];
 
 function useGreeting(): string {
   const { t } = useI18n();
@@ -70,7 +63,7 @@ function Home() {
   const context = useApp((s) => s.context);
   const businesses = useApp((s) => s.businesses);
   const tier = useApp((s) => s.license.tier);
-  const interests = useApp((s) => s.preferences.interests);
+  const objectives = useApp((s) => s.preferences.objectives);
   const providers = useApp((s) => s.providers);
   const primaryId = useApp((s) => s.providerConfig.primary);
   const conversations = useApp((s) => s.conversations);
@@ -85,13 +78,21 @@ function Home() {
   const primary = providers.find((p) => p.id === primaryId);
   const business = context.mode === "business" ? businesses.find((b) => b.id === context.businessId) : null;
   const pending = inScope(approvals, scope).filter((a) => a.status === "pending").length;
-  const topInsights = hasFeature(tier, "insights.proactive") ? inScope(insights, scope).filter((i) => i.status === "new").slice(0, 2) : [];
+  const notifications = useApp((s) => s.preferences.notifications);
+  const [clock, setClock] = useState<number | null>(null);
+  useEffect(() => setClock(Date.now()), []);
+  // Home follows the same quiet hours, limits and switches as Today.
+  const topInsights =
+    hasFeature(tier, "insights.proactive") && clock !== null
+      ? deliverInsights(inScope(insights, scope), notifications, new Date(clock)).filter((d) => d.delivery === "show" && d.insight.status === "new").map((d) => d.insight).slice(0, 2)
+      : [];
   const history = inScope(conversations, scope).filter((c) => c.messages.length > 0);
 
-  const suggestions = useMemo(() => {
-    const ranked = [...SUGGESTIONS].sort((a, c) => Number(c.interests.some((i) => interests.includes(i))) - Number(a.interests.some((i) => interests.includes(i))));
-    return ranked.slice(0, 5);
-  }, [interests]);
+  // What appears first follows the objectives the customer chose, through the one personalization model.
+  const suggestions = useMemo(
+    () => personalize(objectives, tier, (id) => commandById(id)?.feature).commands.map((id) => commandById(id)).filter((c): c is SmartCommand => c !== undefined).slice(0, 5),
+    [objectives, tier],
+  );
 
   // A first request chosen during onboarding arrives in the URL once.
   const asked = useRef(false);
@@ -177,11 +178,14 @@ function Home() {
       </div>
 
       <section aria-label={t("Suggested actions")} className="mt-5 flex flex-wrap justify-center gap-2">
-        {suggestions.map((s) => (
-          <button key={s.text} type="button" onClick={() => void send(t(s.text))} disabled={busy} className="min-h-10 cursor-pointer rounded-full border border-border px-4 text-sm text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground disabled:opacity-50">
-            {t(s.text)}
+        {suggestions.map((c) => (
+          <button key={c.id} type="button" onClick={() => openCommand(c.id)} disabled={busy} className="min-h-10 cursor-pointer rounded-full border border-border px-4 text-sm text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground disabled:opacity-50">
+            {t(c.label)}
           </button>
         ))}
+        <Link to="/commands" className="inline-flex min-h-10 items-center rounded-full px-4 text-sm text-primary-text">
+          {t("All commands")}
+        </Link>
       </section>
 
       <section className="mt-12 grid gap-3">
@@ -208,6 +212,16 @@ function Home() {
           </Link>
         ))}
         {pending === 0 && topInsights.length === 0 ? <StateView kind="empty" title={t("Nothing needs your attention")} description={t("New suggestions and approvals for this context will appear here.")} /> : null}
+      </section>
+
+      <section className="mt-12 grid gap-3">
+        <div className="flex items-center justify-between">
+          <h2 className="eyebrow">{t("Make Trinity more useful")}</h2>
+          <Link to="/journey" className="inline-flex min-h-6 items-center text-sm text-primary-text">
+            {t("Your journey")}
+          </Link>
+        </div>
+        <NextSteps limit={2} />
       </section>
 
       <section className="mt-12">

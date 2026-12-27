@@ -168,7 +168,7 @@ export interface TrinityPulseProps {
 
 /**
  * TRINITY PULSE — the living orange intelligence orb.
- * Procedural canvas motion, eased between twelve states. Pauses off-screen,
+ * Procedural canvas motion, eased between fourteen states. Pauses off-screen,
  * lowers its workload on modest devices and becomes a still image when the
  * customer prefers reduced motion.
  */

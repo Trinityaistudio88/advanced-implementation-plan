@@ -26,7 +26,7 @@ function PulseLab() {
   const pulse = useApp((s) => s.pulse);
   return (
     <>
-      <PageHeader eyebrow="TRINITY PULSE" title={t("Pulse lab")} demo description={t("Switch between the twelve states to see how your assistant shows what it is doing.")} />
+      <PageHeader eyebrow="TRINITY PULSE" title={t("Pulse lab")} demo description={t("Switch between the fourteen states to see how your assistant shows what it is doing.")} />
       <TrinityPulse showLabel className="mx-auto w-72 max-w-[75vw] sm:w-96" />
       <div className="mt-8 flex flex-wrap justify-center gap-2">
         {PULSE_STATES.map((x) => (

@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Check } from "lucide-react";
 import { Pill } from "@/design-system/ui";
 import { featuresIntroducedBy } from "@/domain/entitlements";
@@ -44,7 +45,7 @@ export const TIER_TAGLINE: Record<Tier, string> = {
 };
 
 /** One plan card for the comparison, the checkout and onboarding. */
-export function PlanCard({ tier, current, recommended, quote, action, highlight }: { tier: Tier; current: boolean; recommended?: boolean; quote: TierQuote | null; action?: React.ReactNode; highlight?: string | null }) {
+export function PlanCard({ tier, current, recommended, quote, action, highlight }: { tier: Tier; current: boolean; recommended?: boolean; quote: TierQuote | null; action?: ReactNode; highlight?: string | null }) {
   const { t, tx } = useI18n();
   const money = useMoney();
   const previous = tier === "pro" ? "essential" : tier === "omni" ? "pro" : null;

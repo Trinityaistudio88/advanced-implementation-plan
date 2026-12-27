@@ -14,12 +14,14 @@ import { Route as ActionsRouteImport } from './routes/actions'
 import { Route as ActivityRouteImport } from './routes/activity'
 import { Route as BrainRouteImport } from './routes/brain'
 import { Route as CapabilitiesRouteImport } from './routes/capabilities'
+import { Route as CheckoutRouteImport } from './routes/checkout'
 import { Route as CommandsRouteImport } from './routes/commands'
 import { Route as ConnectionsRouteImport } from './routes/connections'
 import { Route as HealthRouteImport } from './routes/health'
 import { Route as HelpRouteImport } from './routes/help'
 import { Route as InstallRouteImport } from './routes/install'
 import { Route as JourneyRouteImport } from './routes/journey'
+import { Route as LicenseRouteImport } from './routes/license'
 import { Route as NotificationsRouteImport } from './routes/notifications'
 import { Route as PlansRouteImport } from './routes/plans'
 import { Route as PrivacyRouteImport } from './routes/privacy'
@@ -27,6 +29,7 @@ import { Route as PulseRouteImport } from './routes/pulse'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as TodayRouteImport } from './routes/today'
 import { Route as WelcomeRouteImport } from './routes/welcome'
+import { Route as EnhancementsQuickstartRouteImport } from './routes/enhancements.quickstart'
 import { Route as WorkspaceBusinessRouteImport } from './routes/workspace.business'
 import { Route as WorkspacePersonalRouteImport } from './routes/workspace.personal'
 
@@ -53,6 +56,11 @@ const BrainRoute = BrainRouteImport.update({
 const CapabilitiesRoute = CapabilitiesRouteImport.update({
   id: '/capabilities',
   path: '/capabilities',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CheckoutRoute = CheckoutRouteImport.update({
+  id: '/checkout',
+  path: '/checkout',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CommandsRoute = CommandsRouteImport.update({
@@ -83,6 +91,11 @@ const InstallRoute = InstallRouteImport.update({
 const JourneyRoute = JourneyRouteImport.update({
   id: '/journey',
   path: '/journey',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LicenseRoute = LicenseRouteImport.update({
+  id: '/license',
+  path: '/license',
   getParentRoute: () => rootRouteImport,
 } as any)
 const NotificationsRoute = NotificationsRouteImport.update({
@@ -120,6 +133,11 @@ const WelcomeRoute = WelcomeRouteImport.update({
   path: '/welcome',
   getParentRoute: () => rootRouteImport,
 } as any)
+const EnhancementsQuickstartRoute = EnhancementsQuickstartRouteImport.update({
+  id: '/enhancements/quickstart',
+  path: '/enhancements/quickstart',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const WorkspaceBusinessRoute = WorkspaceBusinessRouteImport.update({
   id: '/workspace/business',
   path: '/workspace/business',
@@ -137,12 +155,14 @@ export interface FileRoutesByFullPath {
   '/activity': typeof ActivityRoute
   '/brain': typeof BrainRoute
   '/capabilities': typeof CapabilitiesRoute
+  '/checkout': typeof CheckoutRoute
   '/commands': typeof CommandsRoute
   '/connections': typeof ConnectionsRoute
   '/health': typeof HealthRoute
   '/help': typeof HelpRoute
   '/install': typeof InstallRoute
   '/journey': typeof JourneyRoute
+  '/license': typeof LicenseRoute
   '/notifications': typeof NotificationsRoute
   '/plans': typeof PlansRoute
   '/privacy': typeof PrivacyRoute
@@ -150,6 +170,7 @@ export interface FileRoutesByFullPath {
   '/settings': typeof SettingsRoute
   '/today': typeof TodayRoute
   '/welcome': typeof WelcomeRoute
+  '/enhancements/quickstart': typeof EnhancementsQuickstartRoute
   '/workspace/business': typeof WorkspaceBusinessRoute
   '/workspace/personal': typeof WorkspacePersonalRoute
 }
@@ -159,12 +180,14 @@ export interface FileRoutesByTo {
   '/activity': typeof ActivityRoute
   '/brain': typeof BrainRoute
   '/capabilities': typeof CapabilitiesRoute
+  '/checkout': typeof CheckoutRoute
   '/commands': typeof CommandsRoute
   '/connections': typeof ConnectionsRoute
   '/health': typeof HealthRoute
   '/help': typeof HelpRoute
   '/install': typeof InstallRoute
   '/journey': typeof JourneyRoute
+  '/license': typeof LicenseRoute
   '/notifications': typeof NotificationsRoute
   '/plans': typeof PlansRoute
   '/privacy': typeof PrivacyRoute
@@ -172,6 +195,7 @@ export interface FileRoutesByTo {
   '/settings': typeof SettingsRoute
   '/today': typeof TodayRoute
   '/welcome': typeof WelcomeRoute
+  '/enhancements/quickstart': typeof EnhancementsQuickstartRoute
   '/workspace/business': typeof WorkspaceBusinessRoute
   '/workspace/personal': typeof WorkspacePersonalRoute
 }
@@ -182,12 +206,14 @@ export interface FileRoutesById {
   '/activity': typeof ActivityRoute
   '/brain': typeof BrainRoute
   '/capabilities': typeof CapabilitiesRoute
+  '/checkout': typeof CheckoutRoute
   '/commands': typeof CommandsRoute
   '/connections': typeof ConnectionsRoute
   '/health': typeof HealthRoute
   '/help': typeof HelpRoute
   '/install': typeof InstallRoute
   '/journey': typeof JourneyRoute
+  '/license': typeof LicenseRoute
   '/notifications': typeof NotificationsRoute
   '/plans': typeof PlansRoute
   '/privacy': typeof PrivacyRoute
@@ -195,6 +221,7 @@ export interface FileRoutesById {
   '/settings': typeof SettingsRoute
   '/today': typeof TodayRoute
   '/welcome': typeof WelcomeRoute
+  '/enhancements/quickstart': typeof EnhancementsQuickstartRoute
   '/workspace/business': typeof WorkspaceBusinessRoute
   '/workspace/personal': typeof WorkspacePersonalRoute
 }
@@ -206,12 +233,14 @@ export interface FileRouteTypes {
     | '/activity'
     | '/brain'
     | '/capabilities'
+    | '/checkout'
     | '/commands'
     | '/connections'
     | '/health'
     | '/help'
     | '/install'
     | '/journey'
+    | '/license'
     | '/notifications'
     | '/plans'
     | '/privacy'
@@ -219,6 +248,7 @@ export interface FileRouteTypes {
     | '/settings'
     | '/today'
     | '/welcome'
+    | '/enhancements/quickstart'
     | '/workspace/business'
     | '/workspace/personal'
   fileRoutesByTo: FileRoutesByTo
@@ -228,12 +258,14 @@ export interface FileRouteTypes {
     | '/activity'
     | '/brain'
     | '/capabilities'
+    | '/checkout'
     | '/commands'
     | '/connections'
     | '/health'
     | '/help'
     | '/install'
     | '/journey'
+    | '/license'
     | '/notifications'
     | '/plans'
     | '/privacy'
@@ -241,6 +273,7 @@ export interface FileRouteTypes {
     | '/settings'
     | '/today'
     | '/welcome'
+    | '/enhancements/quickstart'
     | '/workspace/business'
     | '/workspace/personal'
   id:
@@ -250,12 +283,14 @@ export interface FileRouteTypes {
     | '/activity'
     | '/brain'
     | '/capabilities'
+    | '/checkout'
     | '/commands'
     | '/connections'
     | '/health'
     | '/help'
     | '/install'
     | '/journey'
+    | '/license'
     | '/notifications'
     | '/plans'
     | '/privacy'
@@ -263,6 +298,7 @@ export interface FileRouteTypes {
     | '/settings'
     | '/today'
     | '/welcome'
+    | '/enhancements/quickstart'
     | '/workspace/business'
     | '/workspace/personal'
   fileRoutesById: FileRoutesById
@@ -273,12 +309,14 @@ export interface RootRouteChildren {
   ActivityRoute: typeof ActivityRoute
   BrainRoute: typeof BrainRoute
   CapabilitiesRoute: typeof CapabilitiesRoute
+  CheckoutRoute: typeof CheckoutRoute
   CommandsRoute: typeof CommandsRoute
   ConnectionsRoute: typeof ConnectionsRoute
   HealthRoute: typeof HealthRoute
   HelpRoute: typeof HelpRoute
   InstallRoute: typeof InstallRoute
   JourneyRoute: typeof JourneyRoute
+  LicenseRoute: typeof LicenseRoute
   NotificationsRoute: typeof NotificationsRoute
   PlansRoute: typeof PlansRoute
   PrivacyRoute: typeof PrivacyRoute
@@ -286,6 +324,7 @@ export interface RootRouteChildren {
   SettingsRoute: typeof SettingsRoute
   TodayRoute: typeof TodayRoute
   WelcomeRoute: typeof WelcomeRoute
+  EnhancementsQuickstartRoute: typeof EnhancementsQuickstartRoute
   WorkspaceBusinessRoute: typeof WorkspaceBusinessRoute
   WorkspacePersonalRoute: typeof WorkspacePersonalRoute
 }
@@ -325,6 +364,13 @@ declare module '@tanstack/react-router' {
       path: '/capabilities'
       fullPath: '/capabilities'
       preLoaderRoute: typeof CapabilitiesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/checkout': {
+      id: '/checkout'
+      path: '/checkout'
+      fullPath: '/checkout'
+      preLoaderRoute: typeof CheckoutRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/commands': {
@@ -367,6 +413,13 @@ declare module '@tanstack/react-router' {
       path: '/journey'
       fullPath: '/journey'
       preLoaderRoute: typeof JourneyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/license': {
+      id: '/license'
+      path: '/license'
+      fullPath: '/license'
+      preLoaderRoute: typeof LicenseRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/notifications': {
@@ -418,6 +471,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof WelcomeRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/enhancements/quickstart': {
+      id: '/enhancements/quickstart'
+      path: '/enhancements/quickstart'
+      fullPath: '/enhancements/quickstart'
+      preLoaderRoute: typeof EnhancementsQuickstartRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/workspace/business': {
       id: '/workspace/business'
       path: '/workspace/business'
@@ -441,12 +501,14 @@ const rootRouteChildren: RootRouteChildren = {
   ActivityRoute: ActivityRoute,
   BrainRoute: BrainRoute,
   CapabilitiesRoute: CapabilitiesRoute,
+  CheckoutRoute: CheckoutRoute,
   CommandsRoute: CommandsRoute,
   ConnectionsRoute: ConnectionsRoute,
   HealthRoute: HealthRoute,
   HelpRoute: HelpRoute,
   InstallRoute: InstallRoute,
   JourneyRoute: JourneyRoute,
+  LicenseRoute: LicenseRoute,
   NotificationsRoute: NotificationsRoute,
   PlansRoute: PlansRoute,
   PrivacyRoute: PrivacyRoute,
@@ -454,6 +516,7 @@ const rootRouteChildren: RootRouteChildren = {
   SettingsRoute: SettingsRoute,
   TodayRoute: TodayRoute,
   WelcomeRoute: WelcomeRoute,
+  EnhancementsQuickstartRoute: EnhancementsQuickstartRoute,
   WorkspaceBusinessRoute: WorkspaceBusinessRoute,
   WorkspacePersonalRoute: WorkspacePersonalRoute,
 }

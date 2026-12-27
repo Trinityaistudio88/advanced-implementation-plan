@@ -3,6 +3,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DemoTag, PageHeader, ProgressBar, Section, StateView, Surface } from "@/design-system/ui";
 import { activeScope, inScope } from "@/domain/context";
+import { deliverInsights, FREQUENCY_LIMIT } from "@/domain/insights";
 import type { WorkspaceItem } from "@/domain/types";
 import { formatDate, useI18n } from "@/i18n";
 import { Gate, useEntitlement } from "@/licensing/Gate";
@@ -62,6 +63,8 @@ function Today() {
   const allExecutions = useApp((s) => s.executions);
   const allAutomations = useApp((s) => s.automations);
   const allApprovals = useApp((s) => s.approvals);
+  const notifications = useApp((s) => s.preferences.notifications);
+  const calibration = useApp((s) => s.assistant.calibration);
   const [now, setNow] = useState<number | null>(null);
   useEffect(() => setNow(Date.now()), []);
 
@@ -80,7 +83,11 @@ function Today() {
   const activeAutomations = inScope(allAutomations, scope).filter((a) => a.enabled);
   const projects = open.filter((i) => i.category === "projects");
   const opportunities = open.filter((i) => i.category === "opportunities");
-  const insights = inScope(allInsights, scope).filter((i) => i.status === "new" || i.status === "postponed");
+  // The customer's quiet hours, limits and switches decide what is shown, most urgent first.
+  const delivered = now === null ? [] : deliverInsights(inScope(allInsights, scope), notifications, new Date(now));
+  const insights = delivered.filter((d) => d.delivery === "show").map((d) => d.insight);
+  const heldCount = (kind: "held_quiet" | "held_limit" | "snoozed") => delivered.filter((d) => d.delivery === kind).length;
+  const off = delivered.some((d) => d.delivery === "off");
   const doneForYou = inScope(allExecutions, scope).filter((e) => e.status === "completed").slice(0, 4);
   const pending = inScope(allApprovals, scope).filter((a) => a.status === "pending").length;
 
@@ -97,6 +104,9 @@ function Today() {
         <p className="eyebrow mb-3">{business ? t("Business briefing") : t("Morning briefing")}</p>
         <p className="font-editorial text-2xl leading-snug sm:text-3xl">
           {customer ? t("{name}, here is where things stand.", { name: customer }) : t("Here is where things stand.")}
+        </p>
+        <p className="mt-3 text-sm text-muted-foreground">
+          {t("Briefing prepared at {time} · Working hours {start}–{end}", { time: calibration.briefingTime, start: calibration.workingHours.start, end: calibration.workingHours.end })}
         </p>
         <dl className="mt-6 grid grid-cols-3 gap-4">
           {(
@@ -116,8 +126,10 @@ function Today() {
 
       <Section title={t("Proactive suggestions")} {...(proactive ? { action: <DemoTag>{t("Sample data")}</DemoTag> } : {})}>
         <Gate feature="insights.proactive">
-          {insights.length === 0 ? (
-            <StateView kind="empty" title={t("No suggestions right now")} description={t("When something is worth your attention, it appears here with the reasoning behind it.")} />
+          {off ? (
+            <StateView kind="empty" title={t("Proactive suggestions are turned off")} description={t("Trinity will not suggest anything until you turn them back on.")} action={<Link to="/notifications" className="inline-flex min-h-9 items-center text-sm text-primary-text">{t("Change suggestion settings")}</Link>} />
+          ) : insights.length === 0 ? (
+            <StateView kind="empty" title={heldCount("held_quiet") > 0 ? t("Quiet hours are on") : t("No suggestions right now")} description={heldCount("held_quiet") > 0 ? t("{n} suggestions are waiting until your quiet hours end.", { n: heldCount("held_quiet") }) : t("When something is worth your attention, it appears here with the reasoning behind it.")} />
           ) : (
             <div className="grid gap-3 lg:grid-cols-2">
               {insights.map((i) => (
@@ -125,6 +137,12 @@ function Today() {
               ))}
             </div>
           )}
+          {!off && (heldCount("held_limit") > 0 || heldCount("snoozed") > 0) ? (
+            <p role="status" className="mt-4 text-sm text-muted-foreground">
+              {heldCount("held_limit") > 0 ? t("{n} more are waiting. Your setting shows up to {limit} at a time.", { n: heldCount("held_limit"), limit: FREQUENCY_LIMIT[notifications.frequency] }) : null}{" "}
+              {heldCount("snoozed") > 0 ? t("{n} snoozed.", { n: heldCount("snoozed") }) : null}
+            </p>
+          ) : null}
         </Gate>
       </Section>
 

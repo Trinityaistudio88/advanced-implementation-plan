@@ -19,6 +19,8 @@ export function DemoPanel() {
   const tier = useApp((s) => s.license.tier);
   const pulse = useApp((s) => s.pulse);
   const lang = useApp((s) => s.preferences.language);
+  const packOwned = useApp((s) => s.ownedPacks.includes("quickstart"));
+  const events = useApp((s) => s.events.length);
   const navigate = useNavigate();
 
   return (
@@ -42,6 +44,17 @@ export function DemoPanel() {
             </div>
           </div>
           <div>
+            <p className="eyebrow mb-3">{t("QuickStart pack")}</p>
+            <div className="flex flex-wrap gap-2">
+              <ChoiceChip selected={!packOwned} onClick={() => services.enhancements.setOwned("quickstart", false)}>
+                {t("Not owned")}
+              </ChoiceChip>
+              <ChoiceChip selected={packOwned} onClick={() => services.enhancements.setOwned("quickstart", true)}>
+                {t("Owned")}
+              </ChoiceChip>
+            </div>
+          </div>
+          <div>
             <p className="eyebrow mb-3">{t("Pulse state")}</p>
             <div className="flex flex-wrap gap-2">
               {PULSE_STATES.map((x) => (
@@ -61,6 +74,13 @@ export function DemoPanel() {
                 Español
               </ChoiceChip>
             </div>
+          </div>
+          <div>
+            <p className="eyebrow mb-2">{t("Product events")}</p>
+            <p className="text-sm text-muted-foreground">{t("{n} simulation events recorded in this browser. They never include conversations or memories.", { n: events })}</p>
+            <Button variant="ghost" size="sm" className="-ml-3 mt-1" disabled={events === 0} onClick={() => services.analytics.clear()}>
+              {t("Clear events")}
+            </Button>
           </div>
           <div className="grid gap-2">
             <p className="eyebrow mb-1">{t("Start over")}</p>

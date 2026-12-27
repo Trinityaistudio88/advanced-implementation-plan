@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { Download, Lock, Plus } from "lucide-react";
+import { Download, Lock, Plus, Search } from "lucide-react";
 import { toast } from "sonner";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
@@ -8,10 +8,11 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { CATEGORY_META, CYCLE, downloadText } from "@/brain/meta";
 import { MemoryCard } from "@/brain/MemoryCard";
+import { MemoryDrawer } from "@/brain/MemoryDrawer";
 import { DemoTag, PageHeader, Pill, ProgressBar, Section, SettingRow, StateView, Surface, TabStrip } from "@/design-system/ui";
 import { activeScope, inScope } from "@/domain/context";
 import { canUseMemoryCategory } from "@/domain/entitlements";
-import { splitByStatus } from "@/domain/memory";
+import { memoryOrigin, ORIGIN_LABEL, searchMemories, splitByStatus, type MemoryOrigin } from "@/domain/memory";
 import { MEMORY_CATEGORIES, type MemoryCategory } from "@/domain/types";
 import { formatDate, formatRelative, useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
@@ -76,27 +77,42 @@ function Brain() {
   );
 }
 
+const ORIGIN_FILTERS: (MemoryOrigin | "all")[] = ["all", "confirmed_fact", "user_supplied", "authorized_source", "inferred", "outdated"];
+
 function Memories() {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const scope = useApp((s) => activeScope(s.context));
   const all = useApp((s) => s.memories);
   const tier = useApp((s) => s.license.tier);
-  const [category, setCategory] = useState<MemoryCategory>("identity");
-  const [showArchived, setShowArchived] = useState(false);
+  const [category, setCategory] = useState<MemoryCategory | "all">("all");
+  const [origin, setOrigin] = useState<MemoryOrigin | "all">("all");
+  const [view, setView] = useState<"active" | "recent" | "archived">("active");
+  const [query, setQuery] = useState("");
   const [draft, setDraft] = useState("");
+  const [details, setDetails] = useState<string | null>(null);
+  const [now, setNow] = useState(0);
+  useEffect(() => setNow(Date.now()), []);
+
   const scoped = inScope(all, scope);
-  const inCategory = scoped.filter((m) => m.category === category);
-  const { confirmed, inferred } = splitByStatus(inCategory);
-  const archived = inCategory.filter((m) => m.archived);
-  const meta = CATEGORY_META[category];
-  const allowed = canUseMemoryCategory(tier, category);
+  const week = now - 7 * 24 * 3600000;
+  const list = searchMemories(scoped, query, lang)
+    .filter((m) => category === "all" || m.category === category)
+    .filter((m) => (view === "archived" ? m.archived : !m.archived))
+    .filter((m) => view !== "recent" || new Date(m.updatedAt).getTime() >= week)
+    .filter((m) => origin === "all" || memoryOrigin(m, now) === origin)
+    .sort((a, c) => c.updatedAt.localeCompare(a.updatedAt));
+  const { confirmed, inferred } = splitByStatus(list);
+  const meta = category === "all" ? null : CATEGORY_META[category];
+  const allowed = category === "all" || canUseMemoryCategory(tier, category);
+  const filtered = query.trim() !== "" || origin !== "all" || view !== "active";
+  const cards = (items: typeof list) => <div className="grid gap-3">{items.map((m) => <MemoryCard key={m.id} memory={m} onDetails={setDetails} />)}</div>;
 
   return (
     <div className="grid gap-8 lg:grid-cols-[15rem_minmax(0,1fr)]">
       <nav aria-label={t("Memory categories")} className="no-scrollbar -mx-5 flex gap-1.5 overflow-x-auto px-5 lg:mx-0 lg:grid lg:content-start lg:gap-0.5 lg:px-0">
-        {MEMORY_CATEGORIES.map((c) => {
-          const count = scoped.filter((m) => m.category === c && !m.archived).length;
-          const locked = !canUseMemoryCategory(tier, c);
+        {(["all", ...MEMORY_CATEGORIES] as const).map((c) => {
+          const count = scoped.filter((m) => (c === "all" || m.category === c) && !m.archived).length;
+          const locked = c !== "all" && !canUseMemoryCategory(tier, c);
           return (
             <button
               key={c}
@@ -105,7 +121,7 @@ function Memories() {
               onClick={() => setCategory(c)}
               className={cn("grid min-h-11 shrink-0 cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-xl px-3 text-left text-sm transition-colors", category === c ? "bg-secondary text-foreground" : "text-muted-foreground hover:text-foreground")}
             >
-              {t(CATEGORY_META[c].label)}
+              {c === "all" ? t("Everything") : t(CATEGORY_META[c].label)}
               {locked ? <Lock className="size-3.5" aria-label={t("Locked")} /> : <span className="text-xs">{count}</span>}
             </button>
           );
@@ -113,10 +129,39 @@ function Memories() {
       </nav>
 
       <div className="min-w-0">
-        <h2 className="text-lg font-semibold">{t(meta.label)}</h2>
-        <p className="mt-1 text-sm text-muted-foreground">{t(meta.description)}</p>
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+          <Input type="search" aria-label={t("Search memories")} value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("Search memories")} className="h-11 pl-11" />
+        </div>
+        <div role="group" aria-label={t("Show")} className="mt-3 flex flex-wrap gap-1.5">
+          {(
+            [
+              ["active", "Current"],
+              ["recent", "Recently updated"],
+              ["archived", "Archived"],
+            ] as const
+          ).map(([id, label]) => (
+            <button key={id} type="button" aria-pressed={view === id} onClick={() => setView(id)} className={cn("min-h-9 cursor-pointer rounded-full border px-3 text-sm transition-colors", view === id ? "border-primary bg-primary/10" : "border-border text-muted-foreground")}>
+              {t(label)}
+            </button>
+          ))}
+        </div>
+        <div role="group" aria-label={t("Where it came from")} className="mt-2 flex flex-wrap gap-1.5">
+          {ORIGIN_FILTERS.map((o) => (
+            <button key={o} type="button" aria-pressed={origin === o} onClick={() => setOrigin(o)} className={cn("min-h-9 cursor-pointer rounded-full border px-3 text-sm transition-colors", origin === o ? "border-primary bg-primary/10" : "border-border text-muted-foreground")}>
+              {o === "all" ? t("Any origin") : t(ORIGIN_LABEL[o])}
+            </button>
+          ))}
+        </div>
 
-        {!allowed ? (
+        {meta ? (
+          <>
+            <h2 className="mt-8 text-lg font-semibold">{t(meta.label)}</h2>
+            <p className="mt-1 text-sm text-muted-foreground">{t(meta.description)}</p>
+          </>
+        ) : null}
+
+        {category === "all" ? null : !allowed ? (
           <div className="mt-6 surface p-6">
             <p className="text-sm font-medium">{t("Advanced memory is part of TRINITY ONE PRO")}</p>
             <p className="mt-1 text-sm text-muted-foreground">{t("Existing memories in this category are kept and stay yours. Adding new ones needs PRO.")}</p>
@@ -143,27 +188,30 @@ function Memories() {
         )}
 
         <div className="mt-8 grid gap-8">
-          <div>
-            <h3 className="eyebrow mb-3">{t("Confirmed by you")}</h3>
-            {confirmed.length === 0 ? <StateView kind="empty" title={t("Nothing confirmed here yet")} description={t("Facts you state or approve appear here.")} /> : <div className="grid gap-3">{confirmed.map((m) => <MemoryCard key={m.id} memory={m} />)}</div>}
-          </div>
-          {inferred.length > 0 ? (
-            <div>
-              <h3 className="eyebrow mb-1">{t("Inferred by Trinity")}</h3>
-              <p className="mb-3 text-sm text-muted-foreground">{t("Unverified guesses. Confirm them to make them facts, or reject them to remove them.")}</p>
-              <div className="grid gap-3">{inferred.map((m) => <MemoryCard key={m.id} memory={m} />)}</div>
-            </div>
-          ) : null}
-          {archived.length > 0 ? (
-            <div>
-              <Button variant="ghost" size="sm" aria-expanded={showArchived} onClick={() => setShowArchived((v) => !v)}>
-                {showArchived ? t("Hide archived") : t("Show archived ({n})", { n: archived.length })}
-              </Button>
-              {showArchived ? <div className="mt-3 grid gap-3">{archived.map((m) => <MemoryCard key={m.id} memory={m} />)}</div> : null}
-            </div>
-          ) : null}
+          {list.length === 0 ? (
+            <StateView kind="empty" title={filtered ? t("Nothing matches") : t("Nothing stored here yet")} description={filtered ? t("Try another word or remove a filter.") : t("Facts you state or approve appear here.")} />
+          ) : view === "archived" ? (
+            cards(list)
+          ) : (
+            <>
+              {confirmed.length > 0 ? (
+                <div>
+                  <h3 className="eyebrow mb-3">{t("Facts")}</h3>
+                  {cards(confirmed)}
+                </div>
+              ) : null}
+              {inferred.length > 0 ? (
+                <div>
+                  <h3 className="eyebrow mb-1">{t("Inferred by Trinity")}</h3>
+                  <p className="mb-3 text-sm text-muted-foreground">{t("Unverified guesses. Confirm them to make them facts, or reject them to remove them.")}</p>
+                  {cards(inferred)}
+                </div>
+              ) : null}
+            </>
+          )}
         </div>
       </div>
+      <MemoryDrawer memoryId={details} onClose={() => setDetails(null)} />
     </div>
   );
 }
@@ -186,7 +234,8 @@ function Suggestions() {
       {suggestions.map((s) => (
         <article key={s.id} className="surface p-5">
           <div className="mb-3 flex flex-wrap items-center gap-2">
-            <Pill tone="primary">{t(CATEGORY_META[s.category].label)}</Pill>
+            <Pill tone="warning">{t(ORIGIN_LABEL.suggestion)}</Pill>
+            <Pill>{t(CATEGORY_META[s.category].label)}</Pill>
             <span className="text-xs text-muted-foreground">{formatRelative(s.createdAt, lang)}</span>
           </div>
           <p className="text-[0.9375rem] leading-relaxed">{tx(s.content)}</p>

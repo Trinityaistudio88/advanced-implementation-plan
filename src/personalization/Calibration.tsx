@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,12 +11,12 @@ import { restoreFocus, setCalibration, useUi } from "@/shell/ui-store";
 import { useApp } from "@/store/store";
 import { ObjectivePicker } from "./pickers";
 
-const RESPONSIBILITIES = ["Work", "Family", "Health", "Home", "Studies", "Money", "A business", "Community"] as const;
+const RESPONSIBILITIES = ["Work", "Family", "Health", "Household", "Studies", "Money", "A business", "Community"] as const;
 const STYLES: [Calibration["informationStyle"], string][] = [["brief", "Short and direct"], ["balanced", "Balanced"], ["detailed", "Detailed"]];
 const INITIATIVE: [number, string, "minimal" | "balanced" | "frequent"][] = [[20, "Wait for me to ask", "minimal"], [50, "Suggest sometimes", "balanced"], [80, "Suggest often", "frequent"]];
 const ASK_FIRST: [ActionKind, string][] = [["organize", "Reorganize my tasks"], ["draft", "Write drafts for me"], ["reminder", "Create reminders"]];
 
-function Question({ n, title, hint, children }: { n: number; title: string; hint?: string; children: React.ReactNode }) {
+function Question({ n, title, hint, children }: { n: number; title: string; hint?: string; children: ReactNode }) {
   return (
     <fieldset className="grid gap-3 border-b border-hairline pb-6 last:border-b-0">
       <legend className="mb-1 text-sm font-semibold">

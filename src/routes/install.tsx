@@ -1,4 +1,5 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { ShieldCheck } from "lucide-react";
 import { PageHeader, Pill, Section } from "@/design-system/ui";
 import { useI18n } from "@/i18n";
 import { Devices } from "@/security/Devices";
@@ -7,9 +8,9 @@ export const Route = createFileRoute("/install")({
   head: () => ({
     meta: [
       { title: "Install & devices — TRINITY ONE" },
-      { name: "description", content: "How to use TRINITY ONE on the web, on your home screen and, later, as a native Android or iPhone app." },
+      { name: "description", content: "How to use TRINITY ONE on Android, iPhone and the web, what each option needs, and how updates stay secure." },
       { property: "og:title", content: "Install & devices — TRINITY ONE" },
-      { property: "og:description", content: "How to use TRINITY ONE on the web, on your home screen and, later, as a native Android or iPhone app." },
+      { property: "og:description", content: "Using TRINITY ONE on Android, iPhone and the web." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -17,11 +18,32 @@ export const Route = createFileRoute("/install")({
   component: Install,
 });
 
-const OPTIONS: [string, string, "Available" | "Planned"][] = [
-  ["Web access", "Open TRINITY ONE in any modern browser. Nothing to install.", "Available"],
-  ["Add to home screen", "In your browser menu choose “Add to Home Screen” or “Install app” to launch it from an icon. It still needs an internet connection.", "Available"],
-  ["Android app", "A signed native app is planned. It will never ask you to turn off Play Protect or bypass device security.", "Planned"],
-  ["iPhone app", "Planned through Apple's official distribution only. Installing outside it is not promised.", "Planned"],
+type Status = "Available" | "Planned";
+const PLATFORMS: { name: string; options: [string, string, Status][] }[] = [
+  {
+    name: "Android",
+    options: [
+      ["Add to home screen", "In Chrome, open the menu and choose “Install app” or “Add to Home screen”. It needs a current browser and an internet connection.", "Available"],
+      ["Signed Android app", "Planned for official distribution. It will be signed by Trinity and updated through the same official channel.", "Planned"],
+    ],
+  },
+  {
+    name: "iPhone",
+    options: [
+      ["Add to home screen", "In Safari, tap Share and then “Add to Home Screen”. It needs a current version of iOS and an internet connection.", "Available"],
+      ["iPhone app", "Planned through Apple's official distribution only. iPhones do not accept apps installed from outside it, and we do not promise otherwise.", "Planned"],
+    ],
+  },
+  {
+    name: "Web",
+    options: [["Web access", "Open TRINITY ONE in any modern browser. Nothing to install.", "Available"]],
+  },
+];
+
+const SAFETY = [
+  "Trinity never asks you to turn off Play Protect or any other device protection.",
+  "Updates arrive only through the browser or the official app store, never through a link in a message.",
+  "The app contains no license or personal data. Your plan follows your account after you sign in.",
 ];
 
 function Install() {
@@ -29,20 +51,33 @@ function Install() {
   return (
     <>
       <PageHeader eyebrow={t("Install & devices")} title={t("Use it everywhere")} description={t("Capabilities are described as available only once they are built and verified on that kind of device.")} />
-      <Section>
-        <ul className="grid gap-3 sm:grid-cols-2">
-          {OPTIONS.map(([name, description, status]) => (
-            <li key={name} className="surface p-5">
-              <div className="flex items-center justify-between gap-3">
-                <h2 className="text-base font-semibold">{t(name)}</h2>
-                <Pill tone={status === "Available" ? "success" : "neutral"}>{t(status)}</Pill>
-              </div>
-              <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{t(description)}</p>
+      {PLATFORMS.map((platform) => (
+        <Section key={platform.name} title={t(platform.name)}>
+          <ul className="grid gap-3 sm:grid-cols-2">
+            {platform.options.map(([name, description, status]) => (
+              <li key={name} className="surface p-5">
+                <div className="flex items-center justify-between gap-3">
+                  <h3 className="text-base font-semibold">{t(name)}</h3>
+                  <Pill tone={status === "Available" ? "success" : "neutral"}>{t(status)}</Pill>
+                </div>
+                <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{t(description)}</p>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      ))}
+      <Section title={t("Staying safe")}>
+        <ul className="grid gap-2">
+          {SAFETY.map((line) => (
+            <li key={line} className="flex items-start gap-2.5 text-sm leading-relaxed text-muted-foreground">
+              <ShieldCheck className="mt-0.5 size-4 shrink-0 text-primary-text" aria-hidden />
+              {t(line)}
             </li>
           ))}
         </ul>
+        <p className="mt-4 text-xs text-muted-foreground">{t("Version: web demonstration, release 2.")}</p>
       </Section>
-      <Section title={t("Devices")} description={t("Sample devices, apart from this browser.")}>
+      <Section title={t("Devices")} description={t("Sample devices, apart from this browser.")} action={<Link to="/license" className="inline-flex min-h-6 items-center text-sm text-primary-text">{t("License center")}</Link>}>
         <Devices />
       </Section>
     </>

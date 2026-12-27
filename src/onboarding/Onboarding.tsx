@@ -6,12 +6,14 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { ChoiceChip, DemoTag, RadioCard, RovingGroup } from "@/design-system/ui";
-import { featuresIntroducedBy, TIER_ORDER, TIER_PRICE } from "@/domain/entitlements";
+import { commandById } from "@/domain/commands";
+import { featuresIntroducedBy, TIER_ORDER, TIER_PRICE, tierRank } from "@/domain/entitlements";
+import { personalize } from "@/domain/personalization";
 import { useI18n } from "@/i18n";
 import { ProviderCards } from "@/integrations/ProviderCards";
 import { TIER_NAME } from "@/licensing/Gate";
 import { cn } from "@/lib/utils";
-import { AutonomyPicker, InterestPicker, PersonalityPicker, TuningControls } from "@/personalization/pickers";
+import { AutonomyPicker, ObjectivePicker, PersonalityPicker, TuningControls } from "@/personalization/pickers";
 import { TrinityPulse } from "@/pulse/TrinityPulse";
 import { services } from "@/services";
 import { Wordmark } from "@/shell/AppShell";
@@ -240,6 +242,7 @@ export function Onboarding({ step, onStep }: { step: number; onStep: (step: numb
   const customer = useApp((s) => s.customer);
   const assistant = useApp((s) => s.assistant);
   const prefs = useApp((s) => s.preferences);
+  const tier = useApp((s) => s.license.tier);
   const accountReady = customer.name.trim().length > 0 && EMAIL.test(customer.email);
   const [showTuning, setShowTuning] = useState(false);
   const name = assistant.name.trim() || "Trinity";
@@ -273,7 +276,7 @@ export function Onboarding({ step, onStep }: { step: number; onStep: (step: numb
             {t("A personal intelligence that learns how you live and work, keeps your priorities in order and acts only with your authorization.")}
           </p>
           <div className="mt-10 grid w-full max-w-xs gap-3">
-            <Button size="lg" onClick={() => onStep(2)}>
+            <Button size="lg" onClick={() => { services.analytics.track("onboarding_started"); onStep(2); }}>
               {t("Create my assistant")}
             </Button>
             <Button size="lg" variant="ghost" onClick={() => onStep(2)}>
@@ -356,7 +359,7 @@ export function Onboarding({ step, onStep }: { step: number; onStep: (step: numb
   if (current === 6) {
     return (
       <StepFrame step={6} title={t("What should {name} help with?", { name })} lead={t("Pick as many as you like. This shapes your home screen and first suggestions.")} onBack={back} onNext={next}>
-        <InterestPicker />
+        <ObjectivePicker />
       </StepFrame>
     );
   }
@@ -369,8 +372,11 @@ export function Onboarding({ step, onStep }: { step: number; onStep: (step: numb
     );
   }
 
-  const wantsBusiness = prefs.interests.includes("Business");
-  const actions = FIRST_ACTIONS.filter((a) => a !== "Prepare my weekly business priorities" || wantsBusiness || prefs.interests.length === 0);
+  // First requests and the plan note both come from the objectives chosen two steps earlier.
+  const fit = personalize(prefs.objectives, tier, (id) => commandById(id)?.feature);
+  const personal = fit.commands.map((id) => commandById(id)?.label).filter((label): label is string => Boolean(label)).slice(0, 4);
+  const actions = personal.length ? personal : [...FIRST_ACTIONS];
+  const suggestHigher = prefs.objectives.length > 0 && tierRank(fit.recommendedTier) > tierRank(tier);
   return (
     <StepFrame step={8} title={t("{name} is ready, {customer}", { name, customer: customer.name.trim() })} lead={t("Choose a first request to see how {name} works, or go straight in.", { name })} onBack={back} onNext={() => finish()} nextLabel={t("Enter TRINITY ONE")}>
       <div className="flex flex-col items-center">
@@ -384,6 +390,11 @@ export function Onboarding({ step, onStep }: { step: number; onStep: (step: numb
           </button>
         ))}
       </div>
+      {suggestHigher ? (
+        <p className="mt-5 rounded-2xl border border-border p-4 text-sm leading-relaxed text-muted-foreground">
+          {t("For what you chose, {recommended} fits best. You are exploring {current}, and you can compare plans at any time under Plans.", { recommended: TIER_NAME[fit.recommendedTier], current: TIER_NAME[tier] })}
+        </p>
+      ) : null}
       <p className="mt-5 text-xs leading-relaxed text-muted-foreground">{t("Replies are scripted demonstrations until an AI provider is connected.")}</p>
     </StepFrame>
   );

@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { Pause, Play, RotateCcw, Wand2 } from "lucide-react";
 import { toast } from "sonner";
+import { ActionTimeline } from "@/actions/ActionTimeline";
 import { AutomationCard } from "@/automations/AutomationCard";
 import { AutomationPreview } from "@/automations/AutomationPreview";
 import { Button } from "@/components/ui/button";
@@ -9,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { DemoTag, PageHeader, Pill, Section, StateView, Surface, TabStrip } from "@/design-system/ui";
+import { ACTION_STATE_LABEL, actionTone, type TrinityAction } from "@/domain/actions";
 import type { AutomationDraft } from "@/domain/automation-parser";
 import { activeScope, inScope } from "@/domain/context";
 import { ESSENTIAL_ROUTINE_LIMIT, hasFeature } from "@/domain/entitlements";
@@ -20,7 +22,7 @@ import { services } from "@/services";
 import { AUTOMATION_TEMPLATES } from "@/store/seed";
 import { useApp } from "@/store/store";
 
-const TABS = ["approvals", "active", "scheduled", "completed", "failed", "paused", "routines", "templates", "builder", "history"] as const;
+const TABS = ["approvals", "timeline", "active", "scheduled", "completed", "failed", "paused", "routines", "templates", "builder", "history"] as const;
 type Tab = (typeof TABS)[number];
 
 export const Route = createFileRoute("/actions")({
@@ -83,6 +85,59 @@ function ExecutionRow({ execution, showStatus }: { execution: WorkflowExecution;
           </Button>
         ) : null}
       </div>
+    </li>
+  );
+}
+
+/** One action on the shared lifecycle: intent, current step, evidence or error, and what can be done next. */
+function ActionCard({ action }: { action: TrinityAction }) {
+  const { t, tx } = useI18n();
+  const [busy, setBusy] = useState(false);
+  const run = async (fn: () => Promise<{ ok: boolean; error?: string }>) => {
+    setBusy(true);
+    const result = await fn();
+    setBusy(false);
+    if (!result.ok && result.error === "paused") toast.error(t("Emergency pause is on"), { description: t("Resume the assistant first.") });
+    if (!result.ok && result.error === "retry_limit") toast.error(t("Retry limit reached"), { description: t("Change it under System health.") });
+  };
+  return (
+    <li className="surface grid gap-4 p-5 lg:grid-cols-[minmax(0,1fr)_16rem]">
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="text-sm font-semibold">{t(action.title)}</h3>
+          <Pill tone={actionTone(action.status)}>{t(ACTION_STATE_LABEL[action.status])}</Pill>
+        </div>
+        <p className="mt-1 text-sm text-muted-foreground">{t(action.intent)}</p>
+        <p className="mt-2 text-xs text-muted-foreground">
+          {t(action.capability)} · {action.id}
+        </p>
+        {action.evidence ? (
+          <p className="mt-3 rounded-xl border border-success/40 bg-success/8 p-3 text-sm">
+            {tx(action.evidence)} <span className="text-muted-foreground">{t("Demonstration: inside this app only.")}</span>
+          </p>
+        ) : null}
+        {action.error && action.status === "failed" ? <p className="mt-3 rounded-xl border border-destructive/40 bg-destructive/8 p-3 text-sm">{tx(action.error)}</p> : null}
+        {action.recovery && action.status !== "completed_verified" ? <p className="mt-2 text-xs text-muted-foreground">{tx(action.recovery)}</p> : null}
+        <div className="mt-4 flex flex-wrap gap-2">
+          {action.status === "awaiting_approval" ? (
+            <Button size="sm" disabled={busy} onClick={() => void run(() => services.execution.approve(action.id))}>
+              {t("Approve")}
+            </Button>
+          ) : null}
+          {action.status === "failed" || action.status === "paused" ? (
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => void run(() => services.execution.retry(action.id))}>
+              <RotateCcw aria-hidden />
+              {action.status === "paused" ? t("Resume") : t("Retry")}
+            </Button>
+          ) : null}
+          {action.status === "awaiting_approval" || action.status === "failed" || action.status === "paused" ? (
+            <Button size="sm" variant="ghost" disabled={busy} onClick={() => services.execution.cancel(action.id)}>
+              {t("Cancel")}
+            </Button>
+          ) : null}
+        </div>
+      </div>
+      <ActionTimeline action={action} compact />
     </li>
   );
 }
@@ -172,6 +227,7 @@ function Actions() {
   const executions = inScope(useApp((s) => s.executions), scope).sort((a, c) => c.at.localeCompare(a.at));
   const approvals = inScope(useApp((s) => s.approvals), scope);
   const automations = inScope(useApp((s) => s.automations), scope);
+  const timeline = inScope(useApp((s) => s.actions), scope);
   const pending = approvals.filter((a) => a.status === "pending");
   const decided = approvals.filter((a) => a.status !== "pending");
   const count = (s: ExecutionStatus) => executions.filter((e) => e.status === s).length;
@@ -186,6 +242,7 @@ function Actions() {
         onChange={(id) => go(id)}
         tabs={[
           { id: "approvals", label: t("Pending approvals"), count: pending.length },
+          { id: "timeline", label: t("Timeline"), count: timeline.filter((a) => a.status === "awaiting_approval" || a.status === "failed").length },
           { id: "active", label: t("Active"), count: count("active") },
           { id: "scheduled", label: t("Scheduled") },
           { id: "completed", label: t("Completed") },
@@ -207,6 +264,14 @@ function Actions() {
             </Section>
           ) : null}
         </>
+      ) : null}
+
+      {tab === "timeline" ? (
+        timeline.length === 0 ? (
+          <StateView kind="empty" title={t("Nothing has run yet")} description={t("Run a command and every step appears here: what Trinity intends, what needs you, what finished and what failed.")} action={<Button asChild variant="secondary"><Link to="/commands">{t("Open commands")}</Link></Button>} />
+        ) : (
+          <ul className="grid gap-3">{timeline.map((a) => <ActionCard key={a.id} action={a} />)}</ul>
+        )
       ) : null}
 
       {statusTab ? (

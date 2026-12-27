@@ -1,27 +1,33 @@
-import { useState } from "react";
-import { Archive, ArchiveRestore, Check, Pencil, Trash2, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Archive, ArchiveRestore, Check, Info, Pencil, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { ConfidenceTag, Pill } from "@/design-system/ui";
+import { memoryOrigin, ORIGIN_LABEL } from "@/domain/memory";
 import { PERSONAL_SCOPE, type MemoryRecord } from "@/domain/types";
 import { formatDate, useI18n } from "@/i18n";
 import { services } from "@/services";
 import { useApp } from "@/store/store";
 
 /** One memory, with everything the customer needs to judge and control it. */
-export function MemoryCard({ memory }: { memory: MemoryRecord }) {
+export function MemoryCard({ memory, onDetails }: { memory: MemoryRecord; onDetails?: (id: string) => void }) {
   const { t, tx, lang } = useI18n();
   const businesses = useApp((s) => s.businesses);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const confirmed = memory.status === "confirmed";
+  const [now, setNow] = useState(0);
+  useEffect(() => setNow(Date.now()), []);
+  // Before the browser clock is known, a fact is shown as it was stored, never as outdated.
+  const origin = now ? memoryOrigin(memory, now) : memory.provenance;
   const scopeLabel = memory.scope === PERSONAL_SCOPE ? t("Personal") : (businesses.find((b) => b.id === memory.scope)?.name ?? t("Business"));
 
   return (
     <article className="surface p-5" aria-label={tx(memory.content)}>
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        <Pill tone={confirmed ? "success" : "warning"}>{confirmed ? t("Confirmed fact") : t("Inferred — not confirmed")}</Pill>
+        <Pill tone={origin === "inferred" || origin === "outdated" ? "warning" : "success"}>{t(ORIGIN_LABEL[origin])}</Pill>
         <Pill>{scopeLabel}</Pill>
+        {memory.sensitive ? <Pill tone="primary">{t("Sensitive")}</Pill> : null}
         {memory.archived ? <Pill>{t("Archived")}</Pill> : null}
       </div>
       {editing ? (
@@ -72,6 +78,12 @@ export function MemoryCard({ memory }: { memory: MemoryRecord }) {
               </Button>
             </>
           ) : null}
+          {onDetails ? (
+            <Button size="sm" variant="ghost" onClick={() => onDetails(memory.id)}>
+              <Info aria-hidden />
+              {t("Details")}
+            </Button>
+          ) : null}
           <Button
             size="sm"
             variant="ghost"
@@ -81,7 +93,7 @@ export function MemoryCard({ memory }: { memory: MemoryRecord }) {
             }}
           >
             <Pencil aria-hidden />
-            {t("Edit")}
+            {t("Correct")}
           </Button>
           <Button size="sm" variant="ghost" onClick={() => services.memory.archive(memory.id, !memory.archived)}>
             {memory.archived ? <ArchiveRestore aria-hidden /> : <Archive aria-hidden />}
@@ -89,7 +101,7 @@ export function MemoryCard({ memory }: { memory: MemoryRecord }) {
           </Button>
           <Button size="sm" variant="ghost" onClick={() => services.memory.remove(memory.id)}>
             <Trash2 aria-hidden />
-            {t("Delete")}
+            {t("Forget")}
           </Button>
         </div>
       ) : null}

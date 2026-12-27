@@ -4,7 +4,11 @@ import {
   Bell,
   Brain,
   Briefcase,
+  Command,
   Gem,
+  KeyRound,
+  Milestone,
+  PackagePlus,
   HeartPulse,
   LifeBuoy,
   Orbit,
@@ -37,7 +41,11 @@ export interface NavItem {
     | "/health"
     | "/install"
     | "/pulse"
-    | "/help";
+    | "/help"
+    | "/commands"
+    | "/journey"
+    | "/license"
+    | "/enhancements/quickstart";
   label: string;
   icon: LucideIcon;
 }
@@ -62,6 +70,8 @@ export const SECONDARY_NAV: { group: string; items: NavItem[] }[] = [
   {
     group: "Intelligence",
     items: [
+      { to: "/commands", label: "Commands", icon: Command },
+      { to: "/journey", label: "Learning journey", icon: Milestone },
       { to: "/capabilities", label: "Capabilities", icon: Sparkles },
       { to: "/connections", label: "Connections", icon: Plug },
       { to: "/pulse", label: "Pulse lab", icon: Aperture },
@@ -79,7 +89,9 @@ export const SECONDARY_NAV: { group: string; items: NavItem[] }[] = [
   {
     group: "Account",
     items: [
-      { to: "/plans", label: "Plan & license", icon: Gem },
+      { to: "/plans", label: "Plans", icon: Gem },
+      { to: "/license", label: "License center", icon: KeyRound },
+      { to: "/enhancements/quickstart", label: "QuickStart pack", icon: PackagePlus },
       { to: "/install", label: "Install & devices", icon: Smartphone },
       { to: "/help", label: "Help", icon: LifeBuoy },
     ],
