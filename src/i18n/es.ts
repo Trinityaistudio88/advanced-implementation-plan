@@ -1938,4 +1938,14 @@ export const es: Record<string, string> = {
   "Running on its own until": "Funcionando solo hasta",
   "runs a day at most": "ejecuciones al día como máximo",
   "Run on its own for 7 days, 4 times a day": "Funcionar solo durante 7 días, 4 veces al día",
+  "Push notifications are not set up yet.": "Las notificaciones push aún no están configuradas.",
+  "This browser cannot receive push. On iPhone, add the app to your Home Screen first.":
+    "Este navegador no puede recibir notificaciones push. En iPhone, primero agrega la app a tu pantalla de inicio.",
+  "Your browser blocked notifications for this site.":
+    "Tu navegador bloqueó las notificaciones de este sitio.",
+  "Notifications could not be turned on.": "No se pudieron activar las notificaciones.",
+  "Turn off notifications on this device": "Desactivar notificaciones en este dispositivo",
+  "Notify me on this device": "Notificarme en este dispositivo",
+  "Only the title is shown, and it may appear on your lock screen.":
+    "Solo se muestra el título, y puede aparecer en tu pantalla de bloqueo.",
 };

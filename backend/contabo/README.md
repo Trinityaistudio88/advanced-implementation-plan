@@ -12,3 +12,9 @@ This is a new GHL-sold digital-product service. It does not reuse any prior Trin
 - Current implementation includes email challenge + one-time session, one workspace, server-controlled test checkout, signed webhook fulfillment, refund reconciliation and elementary private memory with explicit consent. Frontend must be adapted to these API routes via same-origin reverse proxy; there is no claim that GHL delivery, real Stripe checkout, or AI gateway is commissioned. Prompt 05 router domain remains separate until an authorized inference gateway + durable reservation ledger are integrated.
 - The checkout failure recovery and cancellation path needs a reconciliation worker before accepting payments: a failed external checkout creation leaves a pending order locked (fail-closed); do not manually clear without confirming processor status.
 - Do not deploy until this branch's integration tests pass and an owner-approved public domain/delivery and sandbox config are supplied.
+
+## Push notifications (optional)
+
+Run `docker compose run --rm api bun backend/contabo/push-keys.ts` once, copy the three lines into
+`.env`, set `TRINITY_PUSH_SUBJECT` to a contact address you read, and restart. Keep the private key
+secret. Replacing the keys means every device has to turn notifications on again.

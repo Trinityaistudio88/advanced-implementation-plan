@@ -1,0 +1,156 @@
+import { expect, test } from "bun:test";
+import type { PushSubscriptionData } from "../../src/domain/push";
+import { scoped } from "./gateway";
+import { saveInboxPreferences } from "./inbox-preferences";
+import { pushPending, subscribe, unsubscribe } from "./push";
+import { db, fixture, later, type Who } from "./studio-testkit";
+import { encrypt, vapidHeader, type VapidKeys } from "./web-push";
+
+const b64 = (v: ArrayBuffer) => Buffer.from(v).toString("base64url");
+async function keys(name: "ECDH" | "ECDSA") {
+  const pair = await crypto.subtle.generateKey({ name, namedCurve: "P-256" }, true, [
+    ...(name === "ECDH" ? (["deriveBits"] as const) : (["sign", "verify"] as const)),
+  ]);
+  const jwk = await crypto.subtle.exportKey("jwk", pair.privateKey);
+  return { pair, publicKey: b64(await crypto.subtle.exportKey("raw", pair.publicKey)), d: jwk.d! };
+}
+
+// RFC 8291 section 5. The body matches the independent http_ece implementation.
+const RFC_BODY =
+  "DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN";
+const RFC = {
+  message: "When I grow up, I want to be a watermelon",
+  to: {
+    endpoint: "https://fcm.googleapis.com/x",
+    p256dh:
+      "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4",
+    auth: "BTBZMqHH6r4Tts7J_aSIgg",
+  },
+  fixed: {
+    salt: "DGv6ra1nlYgDCS1FRnbzlw",
+    publicKey:
+      "BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8",
+    privateKey: "yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw",
+  },
+};
+
+test("encryption reproduces the published Web Push example", async () => {
+  const body = Buffer.from(await encrypt(RFC.to, RFC.message, RFC.fixed)).toString("base64url");
+  expect(body).toStartWith("DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27ml");
+  expect(body).toBe(RFC_BODY);
+});
+
+test("the sender identifies itself with a signature the public key verifies", async () => {
+  const k = await keys("ECDSA");
+  const vapid = { publicKey: k.publicKey, privateKey: k.d, subject: "mailto:a@example.com" };
+  const header = await vapidHeader("https://fcm.googleapis.com/fcm/send/1", vapid, 0);
+  const [, token = ""] = /^vapid t=([^,]+), k=/.exec(header)!;
+  const [h, p, s] = token.split(".");
+  expect(JSON.parse(Buffer.from(p!, "base64url").toString())).toEqual({
+    aud: "https://fcm.googleapis.com",
+    exp: 43200,
+    sub: "mailto:a@example.com",
+  });
+  const verified = await crypto.subtle.verify(
+    { name: "ECDSA", hash: "SHA-256" },
+    k.pair.publicKey,
+    Buffer.from(s!, "base64url"),
+    new TextEncoder().encode(`${h}.${p}`),
+  );
+  expect(verified).toBe(true);
+});
+
+async function setup() {
+  const who = await fixture();
+  const k = await keys("ECDSA");
+  const vapid: VapidKeys = {
+    publicKey: k.publicKey,
+    privateKey: k.d,
+    subject: "mailto:a@example.com",
+  };
+  const device = await keys("ECDH");
+  const subscription = {
+    endpoint: "https://fcm.googleapis.com/fcm/send/" + crypto.randomUUID(),
+    keys: {
+      p256dh: device.publicKey,
+      auth: b64(crypto.getRandomValues(new Uint8Array(16)).buffer),
+    },
+  };
+  const sent: { to: PushSubscriptionData; message: { title: string; body?: string } }[] = [];
+  let status = 201;
+  const push = (at?: Date) =>
+    pushPending(
+      db,
+      who,
+      vapid,
+      async (to, message) => (sent.push({ to, message: JSON.parse(message) }), status),
+      at,
+    );
+  const join = () => scoped(db, who, async (tx) => subscribe(tx, who, vapid, subscription));
+  return { who, vapid, subscription, sent, push, join, answer: (n: number) => (status = n) };
+}
+const notify = (who: Who, title: string) =>
+  scoped(
+    db,
+    who,
+    async (
+      tx,
+    ) => tx`INSERT INTO workspace_notifications(customer_id,workspace_id,scope,source_key,title,body)
+      VALUES(${who.customer_id},${who.workspace_id},'personal',${crypto.randomUUID()},${title},'private text')`,
+  );
+const devices = (who: Who) =>
+  scoped(db, who, async (tx) => tx`SELECT ciphertext FROM push_subscriptions`);
+
+test("a notice reaches the device once, without its text, and nothing older floods it", async () => {
+  const s = await setup();
+  await notify(s.who, "Before subscribing");
+  await Bun.sleep(5);
+  expect((await s.join()).code).toBe("subscribed");
+  expect((await s.join()).code).toBe("subscribed");
+  expect(await devices(s.who)).toHaveLength(1);
+  expect((await devices(s.who))[0].ciphertext).not.toContain("fcm");
+  await notify(s.who, "Approval waiting");
+  expect(await s.push()).toBe(1);
+  expect(await s.push()).toBe(0);
+  expect(s.sent.map((m) => m.message)).toEqual([{ title: "Approval waiting" }]);
+  expect(s.sent[0]!.to.endpoint).toBe(s.subscription.endpoint);
+  for (let i = 0; i < 5; i++) await notify(s.who, "n" + i);
+  await s.push();
+  expect(s.sent.at(-1)!.message).toEqual({ title: "TRINITY", body: "5 new notifications" });
+});
+
+test("quiet hours hold the push until they end", async () => {
+  const s = await setup();
+  await s.join();
+  const now = new Date();
+  const clock = (ms: number) => new Date(now.getTime() + ms).toISOString().slice(11, 16);
+  await scoped(db, s.who, async (tx) =>
+    saveInboxPreferences(tx, s.who, {
+      timezone: "UTC",
+      quietStart: clock(-3_600_000),
+      quietEnd: clock(3_600_000),
+      digestAt: null,
+    }),
+  );
+  await notify(s.who, "At night");
+  expect(await s.push(now)).toBe(0);
+  expect(await s.push(later(2 * 3_600_000))).toBe(1);
+});
+
+test("a device the service no longer knows is removed, and so is one turned off", async () => {
+  const s = await setup();
+  await s.join();
+  s.answer(410);
+  await notify(s.who, "a");
+  await s.push();
+  expect(await devices(s.who)).toHaveLength(0);
+  await s.join();
+  await scoped(db, s.who, async (tx) => unsubscribe(tx, s.subscription.endpoint));
+  expect(await devices(s.who)).toHaveLength(0);
+});
+
+test("another workspace never sees a subscription", async () => {
+  const s = await setup();
+  await s.join();
+  expect(await devices(await fixture())).toHaveLength(0);
+});

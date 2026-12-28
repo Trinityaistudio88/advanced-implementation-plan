@@ -34,10 +34,18 @@ CREATE TABLE IF NOT EXISTS inbox_preferences (
  timezone text NOT NULL, quiet_start text, quiet_end text, digest_at text,
  FOREIGN KEY(customer_id,workspace_id) REFERENCES workspaces(customer_id,id) ON DELETE CASCADE
 );
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+ id uuid PRIMARY KEY, customer_id uuid NOT NULL, workspace_id uuid NOT NULL,
+ endpoint_hash text NOT NULL, nonce text NOT NULL, ciphertext text NOT NULL,
+ failures integer NOT NULL DEFAULT 0, created_at timestamptz NOT NULL DEFAULT now(),
+ UNIQUE(workspace_id,endpoint_hash),
+ FOREIGN KEY(customer_id,workspace_id) REFERENCES workspaces(customer_id,id) ON DELETE CASCADE
+);
+ALTER TABLE workspace_notifications ADD COLUMN IF NOT EXISTS pushed_at timestamptz;
 CREATE INDEX IF NOT EXISTS automation_due ON automation_schedules(workspace_id,next_at) WHERE enabled;
 CREATE INDEX IF NOT EXISTS notification_unread ON workspace_notifications(workspace_id,created_at) WHERE read_at IS NULL;
 DO $$ DECLARE tbl text; BEGIN
- FOREACH tbl IN ARRAY ARRAY['automation_schedules','automation_runs','workspace_notifications','inbox_preferences'] LOOP
+ FOREACH tbl IN ARRAY ARRAY['automation_schedules','automation_runs','workspace_notifications','inbox_preferences','push_subscriptions'] LOOP
  EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY',tbl);
  EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY',tbl);
  EXECUTE format('DROP POLICY IF EXISTS tenant_scope ON %I',tbl);
@@ -45,5 +53,6 @@ DO $$ DECLARE tbl text; BEGIN
  END LOOP;
 END $$;
 GRANT SELECT,INSERT,UPDATE ON automation_schedules,workspace_notifications,inbox_preferences TO trinity_one_app;
+GRANT SELECT,INSERT,UPDATE,DELETE ON push_subscriptions TO trinity_one_app;
 GRANT SELECT,INSERT ON automation_runs TO trinity_one_app;
 COMMIT;
