@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useI18n } from "@/i18n";
+import { LiveAutomation } from "./LiveAutomation";
 
 type Plan = { id: string; title: string; status: string; scope: string; specialist: string };
 type Item = { id: string; title: string; completed_at: string | null; due_at: string | null };
@@ -86,6 +87,7 @@ export function LiveWorkspace() {
         {snapshot.due.length > 0 && <div role="status"><h3 className="font-semibold">{t("Due now")}</h3>{snapshot.due.map(item => <p key={item.id}>{item.title}</p>)}</div>}
         <h3 className="font-semibold">{t("Saved tasks and goals")}</h3>
         {snapshot.items.map(item => <div key={item.id} className="flex items-center justify-between gap-3 border-b py-2"><p>{item.title}</p>{item.completed_at ? <span className="text-xs">{t("Completed")}</span> : <Button size="sm" variant="outline" disabled={busy} onClick={() => void run(async () => { await call("operations/complete", { id: item.id }); await refresh(); })}>{t("Mark complete")}</Button>}</div>)}
+        <LiveAutomation />
         <h3 className="font-semibold">{t("Live intelligence")}</h3>
         {model ? <><p className="text-sm text-muted-foreground">{model}</p><Input aria-label={t("Ask a question")} value={question} onChange={e => setQuestion(e.target.value)} maxLength={6000} />
           <Button disabled={busy || !question.trim()} onClick={() => void run(async () => { const r = await call("intelligence/chat", { requestId: crypto.randomUUID(), prompt: question }); setAnswer(r.text); })}>{t("Send")}</Button>

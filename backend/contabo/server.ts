@@ -1,5 +1,6 @@
 import { SQL } from "bun";
 import { operations } from "./operations";
+import { automation } from "./automation";
 import { intelligence } from "./intelligence";
 import { buildOrder, type PackId, type Sku } from "../../src/domain/pricing";
 import { projectFulfillment, type VerifiedOrder } from "../../src/domain/fulfillment";
@@ -161,7 +162,7 @@ async function handle(req:Request){
     await db`UPDATE sessions SET revoked_at=now() WHERE hash=${hash} AND customer_id=${who.customer_id}`;
     return new Response(JSON.stringify({code:"signed_out"}),{headers:{"content-type":"application/json","cache-control":"no-store","set-cookie":"trinity_one_session=; Max-Age=0; Path=/v1; Secure; HttpOnly; SameSite=Strict"}});
   }
-  const runtime=await operations(db,req,who,path) ?? await intelligence(db,req,who,path);
+  const runtime=await operations(db,req,who,path) ?? await automation(db,req,who,path) ?? await intelligence(db,req,who,path);
   if(runtime)return runtime;
   if(path==="/v1/me"&&req.method==="GET")return json("ok",200,{workspaceId:who.workspace_id,tier:who.tier,packs:who.packs,paused:who.paused});
   if(path==="/v1/checkout"&&req.method==="POST"){

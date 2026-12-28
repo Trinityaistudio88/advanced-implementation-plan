@@ -14,6 +14,7 @@ services:
       - ./schema.sql:/opt/trinity-one/schema.sql:ro
       - ./operations-schema.sql:/opt/trinity-one/operations-schema.sql:ro
       - ./intelligence-schema.sql:/opt/trinity-one/intelligence-schema.sql:ro
+      - ./automation-schema.sql:/opt/trinity-one/automation-schema.sql:ro
     networks: [private]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U trinity_one_owner -d trinity_one"]
@@ -54,6 +55,24 @@ services:
       timeout: 5s
       retries: 5
     mem_limit: 384m
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+  worker:
+    build:
+      context: ../..
+      dockerfile: backend/contabo/Dockerfile
+    command: ["bun","backend/contabo/worker.ts"]
+    restart: unless-stopped
+    environment:
+      DB_HOST: database
+      DB_NAME: trinity_one
+      DB_USER: trinity_one_app
+      DB_PASSWORD: ${TRINITY_ONE_DB_APP_PASSWORD:?required}
+    depends_on:
+      database:
+        condition: service_healthy
+    networks: [private]
+    mem_limit: 192m
     security_opt: ["no-new-privileges:true"]
     cap_drop: ["ALL"]
 volumes:
