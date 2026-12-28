@@ -17,6 +17,7 @@ import { randomSecret } from "./google-oauth";
 import type { OperationIdentity } from "./operations";
 import { cascade, event, startRun, withdraw } from "./studio-lifecycle";
 import { listSkills, studioSkills } from "./studio-skills";
+import { trace } from "./studio-trace";
 
 const json = (code: string, status = 200, extra: object = {}) =>
   Response.json(
@@ -419,6 +420,10 @@ export async function studio(
     if (req.method === "GET") {
       if (path === "/v1/studio") return overview(tx, canExecuteStudio(w));
       if (path === "/v1/studio/suggestions") return suggestions(tx);
+      if ((m = route(path, "/runs/:id/trace"))) {
+        const found = await trace(tx, m[1]!);
+        return found ? json("ok", 200, found) : json("not_found", 404);
+      }
       if ((m = route(path, "/runs/:id"))) {
         const [run] =
           await tx`SELECT id,workflow_id,version,status,state,created_at FROM workflow_runs WHERE id=${m[1]!}`;

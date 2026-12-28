@@ -5,17 +5,27 @@ import { useI18n } from "@/i18n";
 import { callApi } from "./api";
 
 interface Budget {
-  limits: { daily: number | null; monthly: number | null };
-  used: { day: number; month: number };
+  limits: {
+    daily: number | null;
+    monthly: number | null;
+    dailyCents: number | null;
+    monthlyCents: number | null;
+  };
+  used: { day: number; month: number; dayCents: number; monthCents: number };
 }
 
 const asLimit = (text: string) => (text.trim() ? Number(text) : null);
+
+const asDollars = (cents: number | null) => (cents === null ? "" : String(cents / 100));
+const asCents = (text: string) => (text.trim() ? Math.round(Number(text) * 100) : null);
 
 export function LiveBudget() {
   const { t } = useI18n();
   const [data, setData] = useState<Budget | null>(null);
   const [daily, setDaily] = useState("");
   const [monthly, setMonthly] = useState("");
+  const [dailyUsd, setDailyUsd] = useState("");
+  const [monthlyUsd, setMonthlyUsd] = useState("");
   const [notice, setNotice] = useState("");
   const load = useCallback(async (body?: object) => {
     try {
@@ -23,6 +33,8 @@ export function LiveBudget() {
       setData(next);
       setDaily(String(next.limits.daily ?? ""));
       setMonthly(String(next.limits.monthly ?? ""));
+      setDailyUsd(asDollars(next.limits.dailyCents));
+      setMonthlyUsd(asDollars(next.limits.monthlyCents));
       setNotice("");
     } catch (e) {
       setNotice(e instanceof Error ? e.message : "request_failed");
@@ -52,6 +64,30 @@ export function LiveBudget() {
       <p>
         {t("Used this month")}: {data.used.month}
       </p>
+      <label className="grid gap-1">
+        {t("Daily spending limit (USD)")}
+        <Input
+          type="number"
+          min={0}
+          value={dailyUsd}
+          onChange={(e) => setDailyUsd(e.target.value)}
+        />
+      </label>
+      <p>
+        {t("Used today")}: ${(data.used.dayCents / 100).toFixed(2)}
+      </p>
+      <label className="grid gap-1">
+        {t("Monthly spending limit (USD)")}
+        <Input
+          type="number"
+          min={0}
+          value={monthlyUsd}
+          onChange={(e) => setMonthlyUsd(e.target.value)}
+        />
+      </label>
+      <p>
+        {t("Used this month")}: ${(data.used.monthCents / 100).toFixed(2)}
+      </p>
       {notice && (
         <p role="status" className="text-destructive">
           {notice}
@@ -59,7 +95,14 @@ export function LiveBudget() {
       )}
       <Button
         size="sm"
-        onClick={() => void load({ daily: asLimit(daily), monthly: asLimit(monthly) })}
+        onClick={() =>
+          void load({
+            daily: asLimit(daily),
+            monthly: asLimit(monthly),
+            dailyCents: asCents(dailyUsd),
+            monthlyCents: asCents(monthlyUsd),
+          })
+        }
       >
         {t("Save limits")}
       </Button>

@@ -121,7 +121,7 @@ test("a spending ceiling blocks the model call before the provider is reached", 
   await runWorkflows(db, who, "w", complete, later(1000));
   expect((await getRun(who, run)).run.status).toBe("completed");
   expect(providerCalls).toBe(1);
-  expect((await call(budget, who, "/v1/budget")).body.used).toEqual({ day: 60, month: 60 });
+  expect((await call(budget, who, "/v1/budget")).body.used).toMatchObject({ day: 60, month: 60 });
   expect((await call(budget, await fixture(), "/v1/budget")).body.used.day).toBe(0);
 });
 
@@ -506,4 +506,57 @@ test("the emergency stop revokes every standing authorization", async () => {
   await act(who, "/v1/actions/stop", { stopped: false });
   expect((await read(who)).body.code).toBe("awaiting_approval");
   expect((await act(who, "/v1/actions/authorizations")).body.authorizations).toEqual([]);
+});
+
+test("a money ceiling refuses unpriced models and counts the metered cost", async () => {
+  const who = await fixture();
+  provider();
+  await call(budget, who, "/v1/budget", { daily: null, monthly: null, dailyCents: 100 });
+  const { id } = await publish(who, flow(think));
+  const first = (await runIt(who, id)).body.id;
+  await runWorkflows(db, who, "w", complete);
+  expect((await getRun(who, first)).run.state.think.error).toBe("budget_exceeded");
+  expect(providerCalls).toBe(0);
+  Bun.env["TRINITY_MODEL_PRICES_JSON"] = JSON.stringify({ m: { input: 100, output: 200 } });
+  const second = (await runIt(who, id)).body.id;
+  await runWorkflows(db, who, "w", complete, later(1000));
+  expect((await getRun(who, second)).run.status).toBe("completed");
+  // 50 input at 100 plus 10 output at 200 micro-dollars is 0.7 cents, shown rounded up.
+  expect((await call(budget, who, "/v1/budget")).body.used).toMatchObject({ dayCents: 1 });
+  const { body } = await api(who, `/runs/${second}/trace`);
+  expect(body.traceId).toBe(second);
+  expect(body.spans.map((s: { source: string }) => s.source)).toContain("model");
+  delete Bun.env["TRINITY_MODEL_PRICES_JSON"];
+});
+
+test("a refused model falls back to the next one, an unknown outcome never does", async () => {
+  Bun.env["TRINITY_INFERENCE_URL"] = "https://model.test/v1";
+  Bun.env["TRINITY_INFERENCE_TOKEN"] = "t";
+  Bun.env["TRINITY_INFERENCE_MODELS_JSON"] = JSON.stringify(["first", "second"]);
+  const asked: string[] = [];
+  let status = 429;
+  globalThis.fetch = (async (_url: string, init: RequestInit) => {
+    const { model } = JSON.parse(String(init.body));
+    asked.push(model);
+    if (model === "first") return new Response("no", { status });
+    return Response.json({
+      choices: [{ message: { content: "ok" } }],
+      usage: { prompt_tokens: 5, completion_tokens: 1 },
+    });
+  }) as unknown as typeof fetch;
+  const request = () => ({
+    requestId: crypto.randomUUID(),
+    system: "s",
+    message: "m",
+    maxInputTokens: 100,
+    maxOutputTokens: 10,
+  });
+  const who = await fixture("omni");
+  expect(await complete(db, who, "omni", request())).toMatchObject({ modelId: "second" });
+  status = 500;
+  expect(await complete(db, who, "omni", request())).toMatchObject({
+    code: "reconciliation_required",
+  });
+  expect(asked).toEqual(["first", "second", "first"]);
+  delete Bun.env["TRINITY_INFERENCE_MODELS_JSON"];
 });

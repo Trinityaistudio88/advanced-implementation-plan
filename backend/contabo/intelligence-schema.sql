@@ -30,4 +30,7 @@ CREATE POLICY tenant_scope ON workspace_budgets TO trinity_one_app
  USING (customer_id::text=current_setting('trinity.customer_id',true) AND workspace_id::text=current_setting('trinity.workspace_id',true))
  WITH CHECK (customer_id::text=current_setting('trinity.customer_id',true) AND workspace_id::text=current_setting('trinity.workspace_id',true));
 GRANT SELECT,INSERT,UPDATE ON workspace_budgets TO trinity_one_app;
+ALTER TABLE workspace_budgets ADD COLUMN IF NOT EXISTS daily_cents integer CHECK(daily_cents>=0);
+ALTER TABLE workspace_budgets ADD COLUMN IF NOT EXISTS monthly_cents integer CHECK(monthly_cents>=0);
+ALTER TABLE inference_runs ADD COLUMN IF NOT EXISTS cost_micros bigint CHECK(cost_micros>=0);
 COMMIT;

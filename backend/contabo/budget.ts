@@ -6,6 +6,7 @@ import type { OperationIdentity } from "./operations";
  * equal tokens x 1000 for self-hosted and customer-owned models. Unsettled calls count in full. */
 const UNIT = 1000;
 const MAX = 1_000_000_000;
+const MICROS_PER_CENT = 10_000;
 
 const json = (code: string, status = 200, extra: object = {}) =>
   Response.json(
@@ -15,35 +16,75 @@ const json = (code: string, status = 200, extra: object = {}) =>
 
 async function usage(tx: SQL) {
   const [u] = await tx`SELECT
-    COALESCE(sum(CASE WHEN status='settled' THEN actual ELSE maximum END)
-      FILTER (WHERE created_at>=date_trunc('day',now())),0)::float8 AS day,
-    COALESCE(sum(CASE WHEN status='settled' THEN actual ELSE maximum END),0)::float8 AS month
-    FROM inference_runs WHERE status<>'released' AND created_at>=date_trunc('month',now())`;
-  return { day: Math.ceil(u.day / UNIT), month: Math.ceil(u.month / UNIT) };
-}
-
-async function limits(tx: SQL) {
-  const [b] = await tx`SELECT daily_tokens,monthly_tokens FROM workspace_budgets`;
+    COALESCE(sum(tokens) FILTER (WHERE today),0)::float8 AS day, COALESCE(sum(tokens),0)::float8 AS month,
+    COALESCE(sum(cost_micros) FILTER (WHERE today),0)::float8 AS day_cost,
+    COALESCE(sum(cost_micros),0)::float8 AS month_cost
+    FROM (SELECT CASE WHEN status='settled' THEN actual ELSE maximum END AS tokens, cost_micros,
+      created_at>=date_trunc('day',now()) AS today FROM inference_runs
+      WHERE status<>'released' AND created_at>=date_trunc('month',now())) r`;
   return {
-    daily: (b?.daily_tokens ?? null) as number | null,
-    monthly: (b?.monthly_tokens ?? null) as number | null,
+    day: Math.ceil(u.day / UNIT),
+    month: Math.ceil(u.month / UNIT),
+    dayCents: Math.ceil(u.day_cost / MICROS_PER_CENT),
+    monthCents: Math.ceil(u.month_cost / MICROS_PER_CENT),
+    dayCost: u.day_cost as number,
+    monthCost: u.month_cost as number,
   };
 }
 
-/** Call inside the tenant scope with the workspace row locked, so admissions cannot race. */
-export async function withinBudget(tx: SQL, milliunits: number) {
-  const budget = await limits(tx);
-  if (budget.daily === null && budget.monthly === null) return true;
+async function limits(tx: SQL) {
+  const [b] =
+    await tx`SELECT daily_tokens,monthly_tokens,daily_cents,monthly_cents FROM workspace_budgets`;
+  return {
+    daily: (b?.daily_tokens ?? null) as number | null,
+    monthly: (b?.monthly_tokens ?? null) as number | null,
+    dailyCents: (b?.daily_cents ?? null) as number | null,
+    monthlyCents: (b?.monthly_cents ?? null) as number | null,
+  };
+}
+
+/** USD per million tokens, which is also micro-USD per token. Set by the operator. */
+export function price(model: string): { input: number; output: number } | null {
+  try {
+    const p = JSON.parse(Bun.env["TRINITY_MODEL_PRICES_JSON"] ?? "{}")[model];
+    const ok = (v: unknown) => typeof v === "number" && Number.isFinite(v) && v >= 0;
+    return p && ok(p.input) && ok(p.output) ? { input: p.input, output: p.output } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The most a reservation could cost: every token at the dearer of the two prices. */
+export function costBound(model: string, milliunits: number) {
+  const p = price(model);
+  return p ? Math.ceil((milliunits / UNIT) * Math.max(p.input, p.output)) : null;
+}
+
+/** Call inside the tenant scope with the workspace row locked, so admissions cannot race.
+ * With a money limit, a model without a configured price is refused rather than assumed free. */
+export async function withinBudget(tx: SQL, milliunits: number, model: string) {
+  const limit = await limits(tx);
+  if (Object.values(limit).every((v) => v === null)) return true;
   const used = await usage(tx);
   const next = Math.ceil(milliunits / UNIT);
+  const cost = costBound(model, milliunits);
+  if ((limit.dailyCents !== null || limit.monthlyCents !== null) && cost === null) return false;
+  const under = (spent: number, add: number, max: number | null) =>
+    max === null || spent + add <= max;
   return (
-    (budget.daily === null || used.day + next <= budget.daily) &&
-    (budget.monthly === null || used.month + next <= budget.monthly)
+    under(used.day, next, limit.daily) &&
+    under(used.month, next, limit.monthly) &&
+    under(used.dayCost, cost ?? 0, scale(limit.dailyCents)) &&
+    under(used.monthCost, cost ?? 0, scale(limit.monthlyCents))
   );
 }
 
+const scale = (cents: number | null) => (cents === null ? null : cents * MICROS_PER_CENT);
+
 const amount = (v: unknown) =>
-  v === null || (Number.isSafeInteger(v) && (v as number) >= 0 && (v as number) <= MAX);
+  v === null ||
+  v === undefined ||
+  (Number.isSafeInteger(v) && (v as number) >= 0 && (v as number) <= MAX);
 
 export async function budget(
   db: SQL,
@@ -52,23 +93,28 @@ export async function budget(
   path: string,
 ): Promise<Response | null> {
   if (path !== "/v1/budget") return null;
-  if (req.method === "GET")
-    return scoped(db, who, async (tx) =>
-      json("ok", 200, { limits: await limits(tx), used: await usage(tx) }),
-    );
+  const report = async (tx: SQL, code: string) => {
+    const { dayCost: _d, monthCost: _m, ...used } = await usage(tx);
+    return json(code, 200, { limits: await limits(tx), used });
+  };
+  if (req.method === "GET") return scoped(db, who, (tx) => report(tx, "ok"));
   if (req.method !== "POST") return json("method_not_allowed", 405);
   const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
-  const daily = body?.["daily"];
-  const monthly = body?.["monthly"];
-  if (!amount(daily) || !amount(monthly)) return json("invalid_budget", 400);
+  const fields = ["daily", "monthly", "dailyCents", "monthlyCents"].map((k) => body?.[k]);
+  if (!body || !("daily" in body) || !("monthly" in body) || !fields.every(amount))
+    return json("invalid_budget", 400);
+  const [daily, monthly, dailyCents, monthlyCents] = fields.map(
+    (v) => (v ?? null) as number | null,
+  );
   return scoped(db, who, async (tx) => {
     await tx`SELECT id FROM workspaces WHERE id=${who.workspace_id} AND customer_id=${who.customer_id} FOR UPDATE`;
-    await tx`INSERT INTO workspace_budgets(workspace_id,customer_id,daily_tokens,monthly_tokens)
-      VALUES(${who.workspace_id},${who.customer_id},${daily as number | null},${monthly as number | null})
+    await tx`INSERT INTO workspace_budgets(workspace_id,customer_id,daily_tokens,monthly_tokens,daily_cents,monthly_cents)
+      VALUES(${who.workspace_id},${who.customer_id},${daily!},${monthly!},${dailyCents!},${monthlyCents!})
       ON CONFLICT(workspace_id) DO UPDATE SET daily_tokens=excluded.daily_tokens,
-        monthly_tokens=excluded.monthly_tokens,updated_at=now()`;
+        monthly_tokens=excluded.monthly_tokens,daily_cents=excluded.daily_cents,
+        monthly_cents=excluded.monthly_cents,updated_at=now()`;
     await tx`INSERT INTO audit_events(customer_id,workspace_id,kind)
       VALUES(${who.customer_id},${who.workspace_id},'budget_changed')`;
-    return json("saved", 200, { limits: await limits(tx), used: await usage(tx) });
+    return report(tx, "saved");
   });
 }
