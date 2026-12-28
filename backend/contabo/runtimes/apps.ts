@@ -1,0 +1,81 @@
+import {
+  buildRequest,
+  CONNECTORS,
+  type Connector,
+  type Provider,
+} from "../../../src/domain/actions/connectors";
+import type { ActionInput } from "../../../src/domain/actions/registry";
+import { googleAccessToken, type GoogleApp } from "../google-oauth";
+import { ActionError, type RuntimeAdapter } from "./contract";
+
+const MAX_RESULT = 20_000;
+
+export interface AppsOptions {
+  proxy: string;
+  google?: GoogleApp | null;
+  /** Tests point providers at a local fixture; production always uses the real HTTPS origin. */
+  rewrite?: (url: string) => string;
+}
+
+export function appRuntime(options: AppsOptions): RuntimeAdapter {
+  const rewrite = options.rewrite ?? ((url: string) => url);
+  const send = (url: string, init: RequestInit) =>
+    // A redirect could carry credentials to another host, so it is an error.
+    fetch(rewrite(url), { ...init, proxy: options.proxy, redirect: "error" });
+  return {
+    tools: ["app.call"],
+    async health() {
+      return true;
+    },
+    async execute(_tool, input: ActionInput, { signal, connection }) {
+      const call = input as { tool: string; arguments: Record<string, unknown> };
+      if (!connection?.secret) throw new ActionError("connection_unavailable", false);
+      const provider = connection.kind as Provider;
+      const connector: Connector = CONNECTORS[provider];
+      const request = buildRequest(provider, call.tool, call.arguments);
+      if (!request) throw new ActionError("invalid_arguments", false);
+      let token = connection.secret;
+      if (connector.auth === "google") {
+        const access = options.google
+          ? await googleAccessToken(options.google, token, (url, init) =>
+              send(url, { ...init, signal }),
+            ).catch(() => null)
+          : null;
+        if (!access) throw new ActionError("authorization_expired", false);
+        token = access;
+      }
+      let url = request.url;
+      if (connector.auth === "path") {
+        if (!/^\d+:[\w-]+$/.test(token)) throw new ActionError("authorization_expired", false);
+        url = url.replace(connector.origin + "/", `${connector.origin}/bot${token}/`);
+      }
+      let response: Response;
+      let text: string;
+      try {
+        response = await send(url, {
+          method: request.method,
+          signal,
+          headers: {
+            ...connector.headers,
+            ...(connector.auth === "path"
+              ? {}
+              : { authorization: `${connector.auth === "bot" ? "Bot" : "Bearer"} ${token}` }),
+            ...(request.body ? { "content-type": "application/json; charset=utf-8" } : {}),
+          },
+          ...(request.body ? { body: JSON.stringify(request.body) } : {}),
+        });
+        text = (await response.text()).slice(0, MAX_RESULT);
+      } catch {
+        // The request may have arrived. The message is withheld: a URL can contain the token.
+        throw new ActionError(signal.aborted ? "stopped" : "provider_unreachable", true);
+      }
+      const evidence = [{ kind: "result" as const, content: text || `HTTP ${response.status}` }];
+      // 4xx is a definite refusal; 5xx may have taken effect. Some providers report errors in 200.
+      if (!response.ok) throw new ActionError("provider_refused", response.status >= 500, evidence);
+      if (/^\s*\{\s*"ok"\s*:\s*false/.test(text))
+        throw new ActionError("provider_refused", false, evidence);
+      return evidence;
+    },
+    async close() {},
+  };
+}

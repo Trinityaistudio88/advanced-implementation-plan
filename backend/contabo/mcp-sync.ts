@@ -15,14 +15,20 @@ export async function syncConnections(
     db,
     who,
     async (tx) =>
-      tx`SELECT id,url,secret_nonce,secret_ciphertext,tools FROM mcp_connections WHERE status='pending'`,
+      tx`SELECT id,url,secret_nonce,secret_ciphertext,tools FROM mcp_connections WHERE status='pending' AND kind='mcp'`,
   );
   for (const c of pending) {
     let tools: StoredTool[] | null = null;
     try {
       const target = await openSecret(
         who,
-        { id: c.id, url: c.url, nonce: c.secret_nonce, ciphertext: c.secret_ciphertext },
+        {
+          id: c.id,
+          kind: "mcp",
+          url: c.url,
+          nonce: c.secret_nonce,
+          ciphertext: c.secret_ciphertext,
+        },
         vaultKey,
       );
       const found = await mcp.discover(target, AbortSignal.timeout(20_000));

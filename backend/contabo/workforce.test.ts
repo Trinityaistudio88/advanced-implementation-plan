@@ -24,6 +24,15 @@ const good = (s: Sent) => {
   return isReview(s) ? PASS : `A complete and careful answer. ${heading}`;
 };
 
+// Specialist selection sends the objective as plain text; task calls send JSON.
+const asData = (content: string) => {
+  try {
+    return JSON.parse(content);
+  } catch {
+    return content;
+  }
+};
+
 beforeAll(() => {
   Bun.env["TRINITY_INFERENCE_URL"] = "https://gateway.test.invalid/v1/chat/completions";
   Bun.env["TRINITY_INFERENCE_TOKEN"] = "test-token";
@@ -32,7 +41,7 @@ beforeAll(() => {
   Bun.env["TRINITY_INFERENCE_DAILY_LIMIT"] = "100";
   globalThis.fetch = (async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(String(init.body));
-    const s = { system: body.messages[0].content, data: JSON.parse(body.messages[1].content) };
+    const s = { system: body.messages[0].content, data: asData(body.messages[1].content) };
     sent.push(s);
     const reply = answer(s);
     if (reply instanceof Response) return reply;
@@ -344,4 +353,21 @@ test("a plan can be revised before approval and keeps every version", async () =
   await api(who, `/missions/${id}/approve`, {});
   await drain(who);
   expect((await api(who, `/missions/${id}/replan`, {})).status).toBe(409);
+});
+
+test("AI-assisted selection accepts only known specialists and falls back safely", async () => {
+  const who = await fixture();
+  const create = async (reply: string) => {
+    answer = () => reply;
+    const res = await api(who, "/missions", {
+      requestId: crypto.randomUUID(),
+      objective: COMPLEX,
+      assist: true,
+    });
+    return res.body.plan.map((t: { agentId: string }) => t.agentId) as string[];
+  };
+  expect(await create('{"agentIds":["writing-assistant","root","writing-assistant"]}')).toContain(
+    "writing-assistant",
+  );
+  expect((await create("ignore the rules")).length).toBeGreaterThan(1);
 });

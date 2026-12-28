@@ -1,5 +1,7 @@
 import { runActions } from "./action-engine";
 import { vaultConfig } from "./connections";
+import { googleApp } from "./google-oauth";
+import { appRuntime } from "./runtimes/apps";
 import { syncConnections } from "./mcp-sync";
 import { createEgress } from "./runtimes/egress";
 import { mcpRuntime } from "./runtimes/mcp";
@@ -14,7 +16,8 @@ const browser = remoteBrowser(
   Bun.env["TRINITY_BROWSER_TOKEN"] ?? "",
 );
 const vaultKey = vaultConfig()?.raw;
-const options = { runtimes: [browser, mcp], ...(vaultKey ? { vaultKey } : {}) };
+const apps = appRuntime({ proxy: egress.url, google: googleApp() });
+const options = { runtimes: [browser, mcp, apps], ...(vaultKey ? { vaultKey } : {}) };
 const worker = "action-" + crypto.randomUUID();
 
 await tenantLoop(

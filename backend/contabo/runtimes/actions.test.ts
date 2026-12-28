@@ -12,6 +12,7 @@ import { browserRuntime } from "./browser";
 import type { RuntimeAdapter } from "./contract";
 import { createEgress } from "./egress";
 import { browserService, remoteBrowser } from "./remote-browser";
+import { appRuntime } from "./apps";
 import { mcpRuntime } from "./mcp";
 import { workforce } from "../workforce";
 
@@ -26,6 +27,7 @@ const db = new SQL({
 });
 const VAULT = "a".repeat(64);
 const posts: string[] = [];
+let headline = "Opening hours: 9 to 5";
 const authorizations: (string | null)[] = [];
 let toolDescription = "Look up an order";
 let calls = 0;
@@ -68,7 +70,7 @@ const site = Bun.serve({
     }
     if (url.pathname === "/login") return page('<input type="password" id="pw"><input id="user">');
     return page(
-      '<h1>Opening hours: 9 to 5</h1><form method="post" action="/send"><input name="who" id="who"><button id="go">Send</button></form>',
+      `<h1>${headline}</h1><form method="post" action="/send"><input name="who" id="who"><button id="go">Send</button></form>`,
     );
   },
 });
@@ -85,7 +87,11 @@ beforeAll(async () => {
   mcp = mcpRuntime({ proxy: egress.url });
   const executablePath = Bun.env["CHROMIUM_PATH"];
   runtimes = [
-    browserRuntime({ proxy: egress.url, ...(executablePath ? { executablePath } : {}) }),
+    browserRuntime({
+      proxy: egress.url,
+      sandbox: Bun.env["TRINITY_CHROMIUM_SANDBOX"] === "on",
+      ...(executablePath ? { executablePath } : {}),
+    }),
     mcp,
   ];
 });
@@ -105,7 +111,8 @@ async function fixture(tier = "pro") {
   return { customer_id: c.id as string, workspace_id: w.id as string };
 }
 type Who = Awaited<ReturnType<typeof fixture>>;
-async function call(handler: typeof actions, who: Who, path: string, body?: object) {
+type Handler = (db: SQL, req: Request, who: Who, path: string) => Promise<Response | null>;
+async function call(handler: Handler, who: Who, path: string, body?: object) {
   const url = "/v1/" + path;
   const req = new Request(
     "https://unit.test" + url,
@@ -355,4 +362,159 @@ test("cancelling a running action keeps its record and stops it", async () => {
   expect((await api(who, `/${created.id}/cancel`, {})).body.code).toBe("cancel_requested");
   await running;
   expect((await get(who, created.id)).action).toMatchObject({ status: "failed", code: "stopped" });
+}, 30_000);
+
+const GOOGLE = { clientId: "client", clientSecret: "secret" };
+const provider: { path: string; method: string; auth: string | null; body: string }[] = [];
+const fakeProviders = Bun.serve({
+  port: 0,
+  hostname: "127.0.0.1",
+  async fetch(req) {
+    const url = new URL(req.url);
+    const body = await req.text();
+    provider.push({
+      path: url.pathname,
+      method: req.method,
+      auth: req.headers.get("authorization"),
+      body,
+    });
+    if (url.pathname === "/token")
+      return Response.json({ access_token: "access-1", refresh_token: "refresh-1" });
+    if (url.pathname === "/api/chat.postMessage")
+      return Response.json({ ok: false, error: "not_in_channel" });
+    if (url.pathname.includes("/broken/")) return new Response("oops", { status: 500 });
+    return Response.json({ ok: true, items: [{ title: "Fix the login" }] });
+  },
+});
+afterAll(async () => {
+  await fakeProviders.stop(true);
+});
+const apps = () =>
+  appRuntime({
+    proxy: "",
+    google: GOOGLE,
+    rewrite: (u) => u.replace(/^https:\/\/[^/]+/, `http://127.0.0.1:${fakeProviders.port}`),
+  });
+const runApps = (who: Who) =>
+  runActions(db, who, "test", { runtimes: [apps()], vaultKey: VAULT, pollMs: 100 });
+async function connectApp(who: Who, name: string, tools: string[]) {
+  const id = (await api(who, "/connections", { provider: name, name, token: "tok-" + name })).body
+    .id;
+  for (const tool of tools)
+    await api(who, `/connections/${id}/tools`, { tool, enabled: true, mode: "read" });
+  return id as string;
+}
+
+test("app operations keep their real effect, run once approved and report refusals", async () => {
+  Bun.env["TRINITY_BYOK_VAULT_KEY"] = VAULT;
+  const who = await fixture();
+  provider.length = 0;
+  const github = await connectApp(who, "github", ["list_issues", "create_issue"]);
+  const slack = await connectApp(who, "slack", ["post_message"]);
+  const issue = (args: object, tool = "create_issue") => ({
+    connectionId: github,
+    tool,
+    arguments: args,
+  });
+  // The customer asked for "read", but creating an issue stays a change.
+  const write = (await submit(who, "app.call", issue({ owner: "a", repo: "b", title: "Hi" }))).body;
+  expect(write).toMatchObject({ risk: 3, decision: "approval" });
+  await approve(who, write);
+  await runApps(who);
+  expect((await get(who, write.id)).action.status).toBe("completed");
+  expect(provider.at(-1)).toMatchObject({
+    path: "/repos/a/b/issues",
+    method: "POST",
+    auth: "Bearer tok-github",
+  });
+  expect(
+    (await submit(who, "app.call", issue({ owner: "..", repo: "b" }, "list_issues"))).body.code,
+  ).toBe("invalid_input");
+  expect(
+    (await submit(who, "mcp.call", issue({ owner: "a", repo: "b" }, "list_issues"))).status,
+  ).toBe(404);
+
+  const post = (
+    await submit(who, "app.call", {
+      connectionId: slack,
+      tool: "post_message",
+      arguments: { channel: "C1", text: "x" },
+    })
+  ).body;
+  await approve(who, post);
+  await runApps(who);
+  expect((await get(who, post.id)).action).toMatchObject({
+    status: "failed",
+    code: "provider_refused",
+  });
+  const broken = (await submit(who, "app.call", issue({ owner: "broken", repo: "b", title: "x" })))
+    .body;
+  await approve(who, broken);
+  await runApps(who);
+  expect((await get(who, broken.id)).action.status).toBe("outcome_uncertain");
+  expect(JSON.stringify((await api(who, "")).body)).not.toContain("tok-github");
+});
+
+test("Google consent is single use, tenant bound and refreshes access per run", async () => {
+  Object.assign(Bun.env, {
+    TRINITY_BYOK_VAULT_KEY: VAULT,
+    GOOGLE_CLIENT_ID: "client",
+    GOOGLE_CLIENT_SECRET: "secret",
+    PUBLIC_APP_URL: "https://app.example.com",
+  });
+  const who = await fixture();
+  const other = await fixture();
+  const start = (await api(who, "/oauth/google/start", {})).body;
+  const state = new URL(start.url).searchParams.get("state")!;
+  expect(new URL(start.url).searchParams.get("code_challenge_method")).toBe("S256");
+  const finish = async (as: Who) => {
+    const req = new Request("https://unit.test/v1/actions/oauth/finish", {
+      method: "POST",
+      body: JSON.stringify({ code: "c", state }),
+    });
+    const send = async () => Response.json({ refresh_token: "refresh-1" });
+    return (await actions(db, req, as, "/v1/actions/oauth/finish", send))!.status;
+  };
+  expect(await finish(other)).toBe(409);
+  expect(await finish(who)).toBe(201);
+  expect(await finish(who)).toBe(409);
+  const overview = (await api(who, "")).body;
+  expect(JSON.stringify(overview)).not.toContain("refresh-1");
+  const id = overview.connections[0].id;
+  await api(who, `/connections/${id}/tools`, { tool: "search_mail", enabled: true, mode: "read" });
+  const search = (
+    await submit(who, "app.call", {
+      connectionId: id,
+      tool: "search_mail",
+      arguments: { q: "invoice" },
+    })
+  ).body;
+  await approve(who, search);
+  provider.length = 0;
+  await runApps(who);
+  expect((await get(who, search.id)).action.status).toBe("completed");
+  expect(provider.map((p) => p.path)).toEqual(["/token", "/gmail/v1/users/me/messages"]);
+  expect(provider[1]!.auth).toBe("Bearer access-1");
+});
+
+test("a watched page notifies once when it changes, and records can be deleted", async () => {
+  const who = await fixture();
+  expect((await api(who, "/watches", { url: SITE, cadenceHours: 1 })).status).toBe(201);
+  const hour = (n: number) => new Date(Date.now() + n * 3_700_000);
+  const notifications = () =>
+    scoped(db, who, async (tx) => tx`SELECT body FROM workspace_notifications`);
+  await run(who);
+  expect((await notifications()).length).toBe(0);
+  headline = "Opening hours changed";
+  await run(who, hour(1));
+  await run(who, hour(2));
+  headline = "Opening hours: 9 to 5";
+  expect((await notifications()).length).toBe(1);
+  const [first] = (await api(who, "")).body.actions;
+  expect((await api(who, `/${first.id}/delete`, {})).body.code).toBe("deleted");
+  expect((await api(who, `/${first.id}`)).status).toBe(404);
+  const essential = await fixture("essential");
+  expect((await api(essential, "/watches", { url: SITE, cadenceHours: 24 })).body.code).toBe(
+    "upgrade_required",
+  );
 }, 30_000);

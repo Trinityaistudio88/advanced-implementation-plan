@@ -46,6 +46,8 @@ services:
       TRINITY_CREDIT_PACK_TEST_ENABLED: ${TRINITY_CREDIT_PACK_TEST_ENABLED:-false}
       TRINITY_INFERENCE_DAILY_LIMIT: ${TRINITY_INFERENCE_DAILY_LIMIT:-20}
       PUBLIC_APP_URL: ${PUBLIC_APP_URL:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       AUTH_DELIVERY_URL: ${AUTH_DELIVERY_URL:-}
       AUTH_DELIVERY_TOKEN: ${AUTH_DELIVERY_TOKEN:-}
       STRIPE_TEST_SECRET: ${STRIPE_TEST_SECRET:-}
@@ -127,6 +129,8 @@ services:
       DB_PASSWORD: ${TRINITY_ONE_DB_APP_PASSWORD:?required}
       TRINITY_BYOK_VAULT_KEY: ${TRINITY_BYOK_VAULT_KEY:-}
       TRINITY_BROWSER_TOKEN: ${TRINITY_BROWSER_TOKEN:?required}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
     depends_on:
       database:
         condition: service_healthy
@@ -146,7 +150,8 @@ services:
     networks: [browserlink, web]
     mem_limit: 1g
     shm_size: 256m
-    security_opt: ["no-new-privileges:true"]
+    # Allows the namespaces Chromium's sandbox needs (profile published by Playwright).
+    security_opt: ["no-new-privileges:true", "seccomp=./chromium-seccomp.json"]
     cap_drop: ["ALL"]
   # Only started by CI: `docker compose --profile test run --rm action-tests`.
   action-tests:
@@ -158,12 +163,15 @@ services:
     environment:
       DB_HOST: database
       DB_PASSWORD: ${TRINITY_ONE_DB_APP_PASSWORD:?required}
+      # Exercises the same sandbox configuration as the browser service.
+      TRINITY_CHROMIUM_SANDBOX: "on"
     depends_on:
       database:
         condition: service_healthy
     networks: [private]
     mem_limit: 1g
     shm_size: 256m
+    security_opt: ["no-new-privileges:true", "seccomp=./chromium-seccomp.json"]
 volumes:
   database:
 networks:
