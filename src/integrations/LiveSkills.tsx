@@ -1,7 +1,13 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { Definition } from "@/domain/workflow/graph";
-import { matchesSkill, SKILL_LIMITS, toBundle, type SkillManifest } from "@/domain/workflow/skill";
+import {
+  matchesSkill,
+  SKILL_LIMITS,
+  toBundle,
+  type SkillExample,
+  type SkillManifest,
+} from "@/domain/workflow/skill";
 import { useI18n } from "@/i18n";
 import { callApi } from "./api";
 
@@ -13,6 +19,7 @@ export interface SkillSummary {
   versions: number[];
   manifest: SkillManifest;
   provenTokens: number | null;
+  examples?: SkillExample[];
 }
 
 const field = "rounded-md border bg-background p-2 text-sm";
@@ -49,6 +56,7 @@ export function LiveSkills({
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [runId, setRunId] = useState("");
+  const [example, setExample] = useState({ name: "", input: "{}", contains: "" });
   const found = skills.filter((s) => matchesSkill(s, query));
   const skill = found.find((s) => s.id === skillId);
   const proven = runs.filter((r) => r.status === "completed");
@@ -71,7 +79,12 @@ export function LiveSkills({
     void run(async () => {
       const found = await callApi(`studio/skills/${skill!.id}/versions`);
       const chosen = found.versions.find((v: { version: number }) => v.version === version);
-      const bundle = toBundle(found.skill.name, found.skill.description, chosen.definition);
+      const bundle = toBundle(
+        found.skill.name,
+        found.skill.description,
+        chosen.definition,
+        chosen.examples,
+      );
       const link = document.createElement("a");
       link.href = URL.createObjectURL(
         new Blob([JSON.stringify(bundle, null, 2)], { type: "application/json" }),
@@ -80,6 +93,27 @@ export function LiveSkills({
       link.click();
       URL.revokeObjectURL(link.href);
     });
+  const saveExamples = (examples: SkillExample[]) =>
+    void run(async () => {
+      const saved = await callApi(`studio/skills/${skill!.id}/versions`, { examples });
+      setVersion(saved.version);
+      setExample({ name: "", input: "{}", contains: "" });
+    });
+  const addExample = () => {
+    let input: unknown;
+    try {
+      input = JSON.parse(example.input);
+    } catch {
+      void run(async () => {
+        throw new Error("invalid_examples");
+      });
+      return;
+    }
+    saveExamples([
+      ...(skill!.examples ?? []),
+      { name: example.name, input, ...(example.contains ? { contains: example.contains } : {}) },
+    ]);
+  };
   const importFile = (file: File) =>
     void run(async () => {
       if (file.size > 64_000) throw new Error("invalid_skill_file");
@@ -241,6 +275,60 @@ export function LiveSkills({
                 ))}
               </ul>
             )}
+            <fieldset className="grid gap-2 rounded-md border p-2">
+              <legend>{t("Tested examples")}</legend>
+              <p className="text-muted-foreground">
+                {t("A new version is saved only if every example still passes a dry run.")}
+              </p>
+              <ul className="grid gap-1">
+                {(skill.examples ?? []).map((e) => (
+                  <li key={e.name} className="flex flex-wrap items-center gap-2">
+                    <span className="break-all">
+                      {e.name}: {JSON.stringify(e.input)}
+                    </span>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={off}
+                      aria-label={`${t("Remove example")}: ${e.name}`}
+                      onClick={() => saveExamples(skill.examples!.filter((x) => x.name !== e.name))}
+                    >
+                      ×
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+              <input
+                className={field}
+                aria-label={t("Example name")}
+                placeholder={t("Example name")}
+                maxLength={SKILL_LIMITS.name}
+                value={example.name}
+                onChange={(e) => setExample({ ...example, name: e.target.value })}
+              />
+              <textarea
+                className={`${field} font-mono`}
+                aria-label={t("Example input (JSON)")}
+                value={example.input}
+                onChange={(e) => setExample({ ...example, input: e.target.value })}
+              />
+              <input
+                className={field}
+                aria-label={t("Result must contain")}
+                placeholder={t("Result must contain")}
+                maxLength={SKILL_LIMITS.expect}
+                value={example.contains}
+                onChange={(e) => setExample({ ...example, contains: e.target.value })}
+              />
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={off || !example.name.trim()}
+                onClick={addExample}
+              >
+                {t("Add tested example")}
+              </Button>
+            </fieldset>
             <div className="flex flex-wrap gap-2">
               {draft && (
                 <Button
