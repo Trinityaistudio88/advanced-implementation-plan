@@ -7,6 +7,7 @@ import { LiveAutomation } from "./LiveAutomation";
 type Plan = { id: string; title: string; status: string; scope: string; specialist: string };
 type Item = { id: string; title: string; completed_at: string | null; due_at: string | null };
 type Snapshot = { plans: Plan[]; items: Item[]; due: Item[] };
+type ProviderChoice = { provider: string; configured: boolean; models: string[] };
 type CreditBalance = { available: string; held: string; spent: string; shortfall: string };
 const referenceUnits = (value: string) => (BigInt(value) / 1000n).toLocaleString();
 async function call(path: string, data?: object, method = "POST") {
@@ -40,6 +41,10 @@ export function LiveWorkspace() {
   const [answer, setAnswer] = useState("");
   const [model, setModel] = useState<string | null>(null);
   const [models, setModels] = useState<string[]>([]);
+  const [providers, setProviders] = useState<ProviderChoice[]>([]);
+  const [provider, setProvider] = useState("openai");
+  const [apiKey, setApiKey] = useState("");
+  const [providerConsent, setProviderConsent] = useState(false);
   const [credits, setCredits] = useState<CreditBalance | null>(null);
   const [creditCheckout, setCreditCheckout] = useState(false);
   const [memories, setMemories] = useState<{ id: string; content: string }[]>([]);
@@ -55,12 +60,14 @@ export function LiveWorkspace() {
         setState("inactive");
         return;
       }
-      const [operations, intelligence, memory] = await Promise.all([
+      const [operations, intelligence, memory, connections] = await Promise.all([
         call("operations"),
         call("intelligence"),
         call("memory"),
+        call("connections"),
       ]);
       setSnapshot(operations);
+      setProviders(connections.providers ?? []);
       setModels(intelligence.models ?? []);
       setCredits(intelligence.credits ?? null);
       setCreditCheckout(intelligence.creditPackTestAvailable === true);
@@ -124,6 +131,8 @@ export function LiveWorkspace() {
                 await call("guardian/pause", { paused: !paused });
                 setAnswer("");
                 setMemoryIds([]);
+                setApiKey("");
+                setProviderConsent(false);
                 setMemories([]);
                 await refresh();
               })
@@ -141,6 +150,8 @@ export function LiveWorkspace() {
                 setQuestion("");
                 setMemories([]);
                 setMemoryIds([]);
+                setApiKey("");
+                setProviderConsent(false);
                 setMemoryText("");
                 setMemoryConsent(false);
                 setSnapshot({ plans: [], items: [], due: [] });
@@ -427,6 +438,93 @@ export function LiveWorkspace() {
               )}
             </section>
           )}
+          <section className="grid gap-3 rounded-xl border p-4">
+            <h3 className="font-semibold">{t("Connect your AI provider")}</h3>
+            <p className="text-sm text-muted-foreground">
+              {t("Use a provider API key, not a ChatGPT, Claude or Gemini subscription password.")}
+            </p>
+            <select
+              className="rounded-md border bg-background p-2"
+              aria-label={t("AI provider")}
+              value={provider}
+              onChange={(e) => {
+                setProvider(e.target.value);
+                setApiKey("");
+                setProviderConsent(false);
+              }}
+            >
+              {providers.map((p) => (
+                <option key={p.provider} value={p.provider}>
+                  {p.provider === "openai"
+                    ? "OpenAI"
+                    : p.provider === "anthropic"
+                      ? "Claude"
+                      : "Gemini"}
+                  {p.configured ? " · " + t("Key saved") : ""}
+                </option>
+              ))}
+            </select>
+            <Input
+              type="password"
+              autoComplete="off"
+              aria-label={t("Provider API key")}
+              value={apiKey}
+              maxLength={512}
+              onChange={(e) => setApiKey(e.target.value)}
+            />
+            <label className="flex gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={providerConsent}
+                onChange={(e) => setProviderConsent(e.target.checked)}
+              />
+              {t(
+                "I authorize requests to this provider and understand that it may charge my API account.",
+              )}
+            </label>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                disabled={
+                  busy ||
+                  !apiKey.trim() ||
+                  !providerConsent ||
+                  !providers.find((p) => p.provider === provider)?.models.length
+                }
+                onClick={() =>
+                  void run(async () => {
+                    const secret = apiKey;
+                    setApiKey("");
+                    setProviderConsent(false);
+                    await call("connections", { provider, secret, consent: true });
+                    setMessage(
+                      t("Key saved. Its validity is not verified until a successful request."),
+                    );
+                    await refresh();
+                  })
+                }
+              >
+                {t("Save encrypted key")}
+              </Button>
+              <Button
+                variant="outline"
+                disabled={busy || !providers.find((p) => p.provider === provider)?.configured}
+                onClick={() =>
+                  void run(async () => {
+                    await call("connections", { provider }, "DELETE");
+                    setApiKey("");
+                    setProviderConsent(false);
+                    setAnswer("");
+                    await refresh();
+                  })
+                }
+              >
+                {t("Disconnect provider")}
+              </Button>
+            </div>
+            {!providers.find((p) => p.provider === provider)?.models.length && (
+              <p className="text-sm text-muted-foreground">{t("Provider not yet available.")}</p>
+            )}
+          </section>
           <h3 className="font-semibold">{t("Live intelligence")}</h3>
           {model ? (
             <>
@@ -442,6 +540,13 @@ export function LiveWorkspace() {
                   </option>
                 ))}
               </select>
+              {model.startsWith("byok/") && (
+                <p className="text-sm text-muted-foreground">
+                  {t(
+                    "Your request and selected memories will be sent to the chosen provider. Provider charges may apply.",
+                  )}
+                </p>
+              )}
               <Input
                 aria-label={t("Ask a question")}
                 value={question}

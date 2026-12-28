@@ -1608,4 +1608,19 @@ export const es: Record<string, string> = {
   "Routine accountability": "Constancia en las rutinas",
   iPhone: "iPhone",
   Household: "Hogar",
+  "Connect your AI provider": "Conecta tu proveedor de IA",
+  "Use a provider API key, not a ChatGPT, Claude or Gemini subscription password.":
+    "Usa una clave API del proveedor, no la contraseña de ChatGPT, Claude o Gemini.",
+  "AI provider": "Proveedor de IA",
+  "Key saved": "Clave guardada",
+  "Provider API key": "Clave API del proveedor",
+  "I authorize requests to this provider and understand that it may charge my API account.":
+    "Autorizo solicitudes a este proveedor y entiendo que puede cobrar a mi cuenta API.",
+  "Key saved. Its validity is not verified until a successful request.":
+    "Clave guardada. Su validez no se verifica hasta una solicitud exitosa.",
+  "Save encrypted key": "Guardar clave cifrada",
+  "Disconnect provider": "Desconectar proveedor",
+  "Provider not yet available.": "Proveedor aún no disponible.",
+  "Your request and selected memories will be sent to the chosen provider. Provider charges may apply.":
+    "Tu solicitud y memorias seleccionadas se enviarán al proveedor elegido. Pueden aplicar cargos.",
 };

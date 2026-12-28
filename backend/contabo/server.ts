@@ -2,6 +2,7 @@ import { SQL } from "bun";
 import { operations } from "./operations";
 import { automation } from "./automation";
 import { intelligence } from "./intelligence";
+import { connections } from "./connections";
 import { decodePacks, decodeSkus, verifiedOrders } from "./orders";
 import { buildOrder, type PackId, type Sku } from "../../src/domain/pricing";
 import { projectFulfillment } from "../../src/domain/fulfillment";
@@ -285,6 +286,7 @@ async function handle(req: Request) {
   const runtime =
     (await operations(db, req, who, path)) ??
     (await automation(db, req, who, path)) ??
+    (await connections(db, req, who, path)) ??
     (await intelligence(db, req, who, path));
   if (runtime) return runtime;
   if (path === "/v1/me" && req.method === "GET")
