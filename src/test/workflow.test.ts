@@ -1,0 +1,93 @@
+import { describe, expect, it } from "vitest";
+import {
+  interpolate,
+  nextRun,
+  simulate,
+  validate,
+  type Definition,
+} from "../domain/workflow/graph";
+import { addNode, connect, emptyDefinition, layout, removeNode } from "../domain/workflow/edit";
+import { TEMPLATES } from "../domain/workflow/templates";
+
+const flow = (nodes: Definition["nodes"], edges: Definition["edges"] = []): Definition => ({
+  schema: 1,
+  trigger: { type: "manual" },
+  nodes,
+  edges,
+});
+const note = (id: string) => ({ id, type: "notify" as const, label: id, config: { message: id } });
+
+describe("workflow definitions", () => {
+  it("ships only valid templates", () => {
+    for (const t of TEMPLATES) expect(validate(t.definition), t.id).toEqual([]);
+  });
+  it("rejects loops, dangling links and templated destinations", () => {
+    const loop = flow(
+      [note("a"), note("b")],
+      [
+        { from: "a", to: "b" },
+        { from: "b", to: "a" },
+      ],
+    );
+    expect(validate(loop)).toContain("cycle");
+    expect(validate(flow([note("a")], [{ from: "a", to: "z" }]))).toContain("dangling_edge");
+    const exfiltrate = flow([
+      {
+        id: "a",
+        type: "action",
+        label: "a",
+        config: { tool: "browser.read", input: { url: "https://x.test/?q={{input.secret}}" } },
+      },
+    ]);
+    expect(validate(exfiltrate)).toContain("a:destination_must_be_fixed");
+  });
+  it("cannot read object internals through a template", () => {
+    expect(
+      interpolate("{{input.constructor.name}}{{input.__proto__}}", { input: {}, steps: {} }),
+    ).toBe("");
+  });
+  it("simulates parallel branches, joins and failure paths without doing anything", () => {
+    const d = flow(
+      [note("a"), note("b"), note("c"), note("join"), note("rescue")],
+      [
+        { from: "a", to: "b" },
+        { from: "a", to: "c" },
+        { from: "b", to: "join" },
+        { from: "c", to: "join" },
+        { from: "c", to: "rescue", when: "failure" },
+      ],
+    );
+    expect(simulate(d, {}).outcome).toBe("completed");
+    const broken = simulate(d, {}, {}, ["c"]);
+    expect(broken.simulated).toBe(true);
+    expect(broken.trace.find((s) => s.id === "rescue")?.status).toBe("completed");
+  });
+});
+
+describe("schedules", () => {
+  it("keeps the local hour across a daylight saving change", () => {
+    const daily = { at: "07:00", timezone: "America/New_York", days: [0, 1, 2, 3, 4, 5, 6] };
+    expect(nextRun(daily, new Date("2027-03-13T13:00:00Z")).toISOString()).toBe(
+      "2027-03-14T11:00:00.000Z",
+    );
+    expect(nextRun(daily, new Date("2027-03-12T13:00:00Z")).toISOString()).toBe(
+      "2027-03-13T12:00:00.000Z",
+    );
+  });
+  it("skips days that are not selected", () => {
+    const weekdays = { at: "09:30", timezone: "America/Bogota", days: [1, 2, 3, 4, 5] };
+    expect(nextRun(weekdays, new Date("2027-01-02T00:00:00Z")).toISOString()).toBe(
+      "2027-01-04T14:30:00.000Z",
+    );
+  });
+});
+
+describe("workflow editing", () => {
+  it("adds, connects and removes without ever creating a loop", () => {
+    let d = addNode(addNode(emptyDefinition(), "ai", "A"), "notify", "B");
+    d = connect(d, "ai_1", "notify_1");
+    expect(connect(d, "notify_1", "ai_1")).toBe(d);
+    expect(layout(d)["notify_1"]!.x).toBeGreaterThan(layout(d)["ai_1"]!.x);
+    expect(removeNode(d, "ai_1").edges).toEqual([]);
+  });
+});

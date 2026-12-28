@@ -4,6 +4,7 @@ import { automation } from "./automation";
 import { intelligence } from "./intelligence";
 import { workforce } from "./workforce";
 import { actions } from "./actions";
+import { isHook, studio, webhook } from "./studio";
 import { callbackPage } from "./google-oauth";
 import { connections } from "./connections";
 import { decodePacks, decodeSkus, verifiedOrders } from "./orders";
@@ -193,6 +194,8 @@ async function handle(req: Request) {
     return json("healthy", 200, { stripeTestConfigured: stripeEnabled });
   }
   if (path === "/v1/webhooks/stripe") return intake(req);
+  // Signed machine-to-machine events carry no browser origin.
+  if (isHook(path)) return webhook(db, req, path);
   // This API is designed for a same-origin HTTPS reverse proxy, not cross-origin browser calls.
   if (req.method !== "GET" && (!appUrl || req.headers.get("origin") !== new URL(appUrl).origin))
     return json("origin_denied", 403);
@@ -293,7 +296,8 @@ async function handle(req: Request) {
     (await connections(db, req, who, path)) ??
     (await intelligence(db, req, who, path)) ??
     (await workforce(db, req, who, path)) ??
-    (await actions(db, req, who, path));
+    (await actions(db, req, who, path)) ??
+    (await studio(db, req, who, path));
   if (runtime) return runtime;
   if (path === "/v1/me" && req.method === "GET")
     return json("ok", 200, {

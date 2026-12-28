@@ -19,6 +19,7 @@ services:
       - ./connections-schema.sql:/opt/trinity-one/connections-schema.sql:ro
       - ./workforce-schema.sql:/opt/trinity-one/workforce-schema.sql:ro
       - ./actions-schema.sql:/opt/trinity-one/actions-schema.sql:ro
+      - ./studio-schema.sql:/opt/trinity-one/studio-schema.sql:ro
     networks: [private]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U trinity_one_owner -d trinity_one"]

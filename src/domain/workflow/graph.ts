@@ -1,0 +1,337 @@
+/** Workflow definitions are data, never code. The runtime and the simulator share `advance`,
+ * so what a dry run shows is what the engine does. */
+export const NODE_TYPES = [
+  "condition",
+  "ai",
+  "action",
+  "agent",
+  "approval",
+  "notify",
+  "wait",
+] as const;
+export type NodeType = (typeof NODE_TYPES)[number];
+export type Branch = "success" | "failure" | "true" | "false";
+export const OPERATORS = ["eq", "neq", "gt", "lt", "contains", "exists"] as const;
+
+export interface Condition {
+  left: string;
+  op: (typeof OPERATORS)[number];
+  right?: string;
+}
+export interface WorkflowNode {
+  id: string;
+  type: NodeType;
+  label: string;
+  config: Record<string, unknown>;
+  position?: { x: number; y: number };
+}
+export interface WorkflowEdge {
+  from: string;
+  to: string;
+  when?: Branch;
+}
+export interface Schedule {
+  /** Local wall-clock time, so a daily run stays at the same hour across DST changes. */
+  at: string;
+  timezone: string;
+  days: number[];
+}
+export interface Trigger {
+  type: "manual" | "schedule" | "webhook";
+  schedule?: Schedule;
+}
+export interface Definition {
+  schema: 1;
+  trigger: Trigger;
+  nodes: WorkflowNode[];
+  edges: WorkflowEdge[];
+}
+
+export type NodeStatus = "running" | "waiting" | "completed" | "failed" | "skipped";
+export interface NodeState {
+  status: NodeStatus;
+  output?: unknown;
+  error?: string;
+  /** Identifier of the action or mission this node is waiting on. */
+  ref?: string;
+  attempt?: number;
+  startedAt?: string;
+  tokens?: number;
+}
+export type States = Record<string, NodeState>;
+export interface Context {
+  input: unknown;
+  steps: States;
+}
+
+export const LIMITS = { nodes: 30, edges: 60, text: 4000, waitMinutes: 7 * 24 * 60 };
+
+const ID = /^[a-z][a-z0-9_]{0,31}$/;
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  !!v && typeof v === "object" && !Array.isArray(v);
+const isText = (v: unknown, max = LIMITS.text): v is string =>
+  typeof v === "string" && !!v.trim() && v.length <= max;
+const REFERENCE = /\{\{\s*([a-zA-Z0-9_.]+)\s*\}\}/g;
+const hasTemplate = (v: unknown) => JSON.stringify(v ?? "").includes("{{");
+
+/** Own-property lookup only, so a template can never reach prototypes. */
+export function lookup(context: Context, path: string): unknown {
+  let value: unknown = context;
+  for (const key of path.split(".")) {
+    if (!isRecord(value) && !Array.isArray(value)) return undefined;
+    if (!Object.hasOwn(value, key)) return undefined;
+    value = (value as Record<string, unknown>)[key];
+  }
+  return value;
+}
+
+export function interpolate(template: string, context: Context): string {
+  return template
+    .replace(REFERENCE, (_, path: string) => {
+      const value = lookup(context, path);
+      if (value === undefined || value === null) return "";
+      return typeof value === "string" ? value : JSON.stringify(value);
+    })
+    .slice(0, LIMITS.text);
+}
+
+export function evaluate(condition: Condition, context: Context): boolean {
+  const left = lookup(context, condition.left);
+  if (condition.op === "exists") return left !== undefined && left !== null && left !== "";
+  const right = interpolate(condition.right ?? "", context);
+  const text = typeof left === "string" ? left : JSON.stringify(left ?? "");
+  if (condition.op === "contains") return text.toLowerCase().includes(right.toLowerCase());
+  if (condition.op === "eq") return text === right;
+  if (condition.op === "neq") return text !== right;
+  const [a, b] = [Number(text), Number(right)];
+  if (!text.trim() || !right.trim() || Number.isNaN(a) || Number.isNaN(b)) return false;
+  return condition.op === "gt" ? a > b : a < b;
+}
+
+function nodeError(node: WorkflowNode): string | null {
+  const c = node.config;
+  switch (node.type) {
+    case "condition":
+      return isText(c["left"], 200) &&
+        OPERATORS.includes(c["op"] as Condition["op"]) &&
+        (c["op"] === "exists" || typeof c["right"] === "string")
+        ? null
+        : "condition_incomplete";
+    case "ai":
+      return isText(c["instructions"]) ? null : "instructions_required";
+    case "agent":
+      return isText(c["objective"]) ? null : "objective_required";
+    case "approval":
+    case "notify":
+      return isText(c["message"]) ? null : "message_required";
+    case "wait": {
+      const minutes = c["minutes"];
+      return Number.isInteger(minutes) &&
+        (minutes as number) > 0 &&
+        (minutes as number) <= LIMITS.waitMinutes
+        ? null
+        : "invalid_wait";
+    }
+    case "action": {
+      const input = c["input"];
+      if (!isText(c["tool"], 40) || !isRecord(input)) return "action_incomplete";
+      // Destinations must be written by a person. Data from earlier steps may only fill the
+      // arguments of a connected-app call, so fetched content cannot redirect a request.
+      const { arguments: _args, ...fixed } = input;
+      return hasTemplate(c["tool"]) || hasTemplate(fixed) ? "destination_must_be_fixed" : null;
+    }
+  }
+}
+
+/** Returns every problem as `code` or `node:code`; an empty list means publishable. */
+export function validate(raw: unknown): string[] {
+  if (!isRecord(raw) || raw["schema"] !== 1) return ["unsupported_schema"];
+  const { trigger, nodes, edges } = raw as unknown as Definition;
+  if (!Array.isArray(nodes) || !Array.isArray(edges)) return ["graph_required"];
+  if (!nodes.length || nodes.length > LIMITS.nodes) return ["node_count"];
+  if (edges.length > LIMITS.edges) return ["edge_count"];
+  const errors: string[] = [];
+  if (!isRecord(trigger) || !["manual", "schedule", "webhook"].includes(trigger.type))
+    errors.push("invalid_trigger");
+  else if (trigger.type === "schedule" && !validSchedule(trigger.schedule))
+    errors.push("invalid_schedule");
+  const ids = new Set<string>();
+  for (const node of nodes) {
+    if (!isRecord(node) || typeof node.id !== "string" || !ID.test(node.id))
+      return ["invalid_node_id"];
+    if (ids.has(node.id)) errors.push(`${node.id}:duplicate_id`);
+    ids.add(node.id);
+    if (!NODE_TYPES.includes(node.type) || !isRecord(node.config) || !isText(node.label, 80))
+      errors.push(`${node.id}:invalid_node`);
+    else {
+      const error = nodeError(node);
+      if (error) errors.push(`${node.id}:${error}`);
+    }
+  }
+  const seen = new Set<string>();
+  for (const e of edges) {
+    if (!isRecord(e) || !ids.has(e.from) || !ids.has(e.to)) return [...errors, "dangling_edge"];
+    const key = `${e.from}>${e.to}`;
+    if (seen.has(key)) errors.push("duplicate_edge");
+    seen.add(key);
+    const source = nodes.find((n) => n.id === e.from)!;
+    const branch = e.when ?? "success";
+    const allowed: Branch[] =
+      source.type === "condition" ? ["true", "false", "failure"] : ["success", "failure"];
+    if (!allowed.includes(branch)) errors.push(`${e.from}:invalid_branch`);
+  }
+  if (!errors.length && !order(nodes, edges)) errors.push("cycle");
+  return errors;
+}
+
+/** Topological order, or null when the graph loops. Loops are not supported. */
+export function order(nodes: WorkflowNode[], edges: WorkflowEdge[]): string[] | null {
+  const pending = new Map(nodes.map((n) => [n.id, 0]));
+  for (const e of edges) pending.set(e.to, (pending.get(e.to) ?? 0) + 1);
+  const ready = nodes.filter((n) => !pending.get(n.id)).map((n) => n.id);
+  const result: string[] = [];
+  while (ready.length) {
+    const id = ready.shift()!;
+    result.push(id);
+    for (const e of edges.filter((x) => x.from === id)) {
+      const left = pending.get(e.to)! - 1;
+      pending.set(e.to, left);
+      if (!left) ready.push(e.to);
+    }
+  }
+  return result.length === nodes.length ? result : null;
+}
+
+const SETTLED: NodeStatus[] = ["completed", "failed", "skipped"];
+const taken = (edge: WorkflowEdge, source: WorkflowNode, state: NodeState) => {
+  if (state.status === "failed") return edge.when === "failure";
+  if (state.status !== "completed") return false;
+  if (source.type === "condition") return edge.when === String(state.output);
+  return (edge.when ?? "success") === "success";
+};
+
+/** A node runs once all its predecessors settled and at least one path leads to it. */
+export function advance(definition: Definition, states: States) {
+  const next: States = { ...states };
+  const ready: string[] = [];
+  const skipped: string[] = [];
+  for (const id of order(definition.nodes, definition.edges) ?? []) {
+    if (next[id]) continue;
+    const incoming = definition.edges.filter((e) => e.to === id);
+    if (!incoming.every((e) => next[e.from] && SETTLED.includes(next[e.from]!.status))) continue;
+    const reachable =
+      !incoming.length ||
+      incoming.some((e) =>
+        taken(
+          e,
+          definition.nodes.find((n) => n.id === e.from)!,
+          next[e.from]!,
+        ),
+      );
+    if (reachable) ready.push(id);
+    else {
+      next[id] = { status: "skipped" };
+      skipped.push(id);
+    }
+  }
+  const finished =
+    !ready.length &&
+    definition.nodes.every((n) => next[n.id] && SETTLED.includes(next[n.id]!.status));
+  const unhandled = definition.nodes.some(
+    (n) =>
+      next[n.id]?.status === "failed" &&
+      !definition.edges.some((e) => e.from === n.id && e.when === "failure"),
+  );
+  const outcome = finished ? (unhandled ? ("failed" as const) : ("completed" as const)) : null;
+  return { ready, skipped, outcome };
+}
+
+/** Dry run: no model, network or storage. Outputs come from the caller's samples. */
+export function simulate(
+  definition: Definition,
+  input: unknown,
+  samples: Record<string, unknown> = {},
+  failures: string[] = [],
+) {
+  const states: States = {};
+  const trace: { id: string; status: NodeStatus; output?: unknown }[] = [];
+  for (;;) {
+    const { ready, skipped, outcome } = advance(definition, states);
+    for (const id of skipped) {
+      states[id] = { status: "skipped" };
+      trace.push({ id, status: "skipped" });
+    }
+    if (outcome) return { simulated: true as const, outcome, trace };
+    if (!ready.length && !skipped.length)
+      return { simulated: true as const, outcome: "failed" as const, trace };
+    for (const id of ready) {
+      const node = definition.nodes.find((n) => n.id === id)!;
+      const context = { input, steps: states };
+      const output = failures.includes(id)
+        ? undefined
+        : node.type === "condition"
+          ? evaluate(node.config as unknown as Condition, context)
+          : node.type === "notify" || node.type === "approval"
+            ? interpolate(String(node.config["message"]), context)
+            : Object.hasOwn(samples, id)
+              ? samples[id]
+              : `sample output of ${id}`;
+      const status: NodeStatus = failures.includes(id) ? "failed" : "completed";
+      states[id] = { status, output };
+      trace.push({ id, status, output });
+    }
+  }
+}
+
+export function validSchedule(s: unknown): s is Schedule {
+  if (!isRecord(s) || typeof s["at"] !== "string" || !/^([01]\d|2[0-3]):[0-5]\d$/.test(s["at"]))
+    return false;
+  const days = s["days"];
+  if (
+    !Array.isArray(days) ||
+    !days.length ||
+    !days.every((d) => Number.isInteger(d) && d >= 0 && d <= 6)
+  )
+    return false;
+  if (typeof s["timezone"] !== "string") return false;
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: s["timezone"] });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Next instant after `after` whose local time matches. Missed runs coalesce into one. */
+export function nextRun(schedule: Schedule, after: Date): Date {
+  const format = new Intl.DateTimeFormat("en-CA", {
+    timeZone: schedule.timezone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  });
+  const local = (instant: number) => {
+    const p = Object.fromEntries(format.formatToParts(instant).map((x) => [x.type, x.value]));
+    return Date.UTC(+p["year"]!, +p["month"]! - 1, +p["day"]!, +p["hour"]!, +p["minute"]!);
+  };
+  const [hour, minute] = schedule.at.split(":").map(Number) as [number, number];
+  const today = new Date(local(after.getTime()));
+  for (let offset = 0; offset <= 8; offset++) {
+    const wall = Date.UTC(
+      today.getUTCFullYear(),
+      today.getUTCMonth(),
+      today.getUTCDate() + offset,
+      hour,
+      minute,
+    );
+    if (!schedule.days.includes(new Date(wall).getUTCDay())) continue;
+    // Two corrections converge on the zone offset, including DST boundaries.
+    let instant = wall - (local(wall) - wall);
+    instant -= local(instant) - wall;
+    if (instant > after.getTime()) return new Date(instant);
+  }
+  throw new Error("no_next_run");
+}

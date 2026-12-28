@@ -2592,5 +2592,6 @@ SOFTWARE.
 ```
 
 ## Chromium seccomp profile
+
 `backend/contabo/chromium-seccomp.json` is copied unchanged from Microsoft Playwright
 (`utils/docker/seccomp_profile.json`), Apache-2.0.

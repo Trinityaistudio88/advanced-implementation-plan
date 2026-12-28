@@ -3,7 +3,16 @@
  * WHY: the backend requires same-origin calls and a SameSite cookie, and the browser
  * must never learn the backend address or be able to choose an upstream.
  */
-const REQUEST_HEADERS = ["accept", "content-type", "cookie", "origin", "stripe-signature"];
+const REQUEST_HEADERS = [
+  "accept",
+  "content-type",
+  "cookie",
+  "origin",
+  "stripe-signature",
+  "x-trinity-event",
+  "x-trinity-signature",
+  "x-trinity-timestamp",
+];
 const RESPONSE_HEADERS = [
   "content-type",
   "cache-control",
