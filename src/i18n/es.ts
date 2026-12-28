@@ -2017,4 +2017,69 @@ export const es: Record<string, string> = {
   "Start voice conversation": "Iniciar conversación por voz",
   "End voice conversation": "Terminar conversación por voz",
   "Attach a document": "Adjuntar un documento",
+  "Setup and support": "Configuración y soporte",
+  "Setup steps left: {n}": "Pasos de configuración pendientes: {n}",
+  done: "hecho",
+  "not done": "pendiente",
+  "No problems found.": "No se encontraron problemas.",
+  "Check again": "Comprobar de nuevo",
+  "Ask support": "Preguntar a soporte",
+  "Send question": "Enviar pregunta",
+  "Support answer unavailable.": "Respuesta de soporte no disponible.",
+  "Support answers are written by AI from your workspace's status. Each uses one request.":
+    "Las respuestas de soporte las escribe una IA a partir del estado de tu espacio. Cada una usa una solicitud.",
+  "Activate your license": "Activa tu licencia",
+  "Connect an AI model": "Conecta un modelo de IA",
+  "Save something Trinity should remember": "Guarda algo que Trinity deba recordar",
+  "Connect an app": "Conecta una aplicación",
+  "Create your first automation": "Crea tu primera automatización",
+  "Turn on alerts on your phone": "Activa las alertas en tu teléfono",
+  "There is no active license on this account.": "No hay una licencia activa en esta cuenta.",
+  "Open Plan & license. If you already paid, sign in with the email used to pay.":
+    "Abre Plan y licencia. Si ya pagaste, inicia sesión con el correo del pago.",
+  "The workspace is paused.": "El espacio de trabajo está en pausa.",
+  "Choose Resume workspace when you want work to continue.":
+    "Elige Reanudar espacio de trabajo cuando quieras continuar.",
+  "No AI model is available.": "No hay ningún modelo de IA disponible.",
+  "Connect your own OpenAI, Anthropic or Google key under provider connections.":
+    "Conecta tu propia clave de OpenAI, Anthropic o Google en las conexiones de proveedor.",
+  "Today's AI request limit is used up.": "Se agotó el límite de solicitudes de IA de hoy.",
+  "It resets at midnight UTC.": "Se reinicia a medianoche UTC.",
+  "A background service has stopped.": "Un servicio en segundo plano se detuvo.",
+  "The operator needs to restart it. Your queued work is kept.":
+    "El operador debe reiniciarlo. Tu trabajo en cola se conserva.",
+  "Some due work has not been picked up.": "Hay trabajo pendiente que nadie ha tomado.",
+  "The operator should check the scheduler's log.":
+    "El operador debe revisar el registro del programador.",
+  "A connected app stopped working.": "Una aplicación conectada dejó de funcionar.",
+  "Under Connected apps, choose Refresh. If it still fails, disconnect it and connect it again.":
+    "En Aplicaciones conectadas, elige Actualizar. Si sigue fallando, desconéctala y vuelve a conectarla.",
+  "An action may or may not have happened.": "Una acción pudo haberse ejecutado o no.",
+  "Check the other app, then record what you found. It is never retried on its own.":
+    "Revisa la otra aplicación y registra lo que encontraste. Nunca se reintenta sola.",
+  "An automation was suspended after repeated failures.":
+    "Una automatización se suspendió tras fallar varias veces.",
+  "Open it, read the failed run, fix the cause and resume it.":
+    "Ábrela, lee la ejecución fallida, corrige la causa y reanúdala.",
+  "All actions are stopped by the emergency stop.":
+    "El paro de emergencia detuvo todas las acciones.",
+  "Release the stop when you want actions to run again.":
+    "Libera el paro cuando quieras que las acciones vuelvan a ejecutarse.",
+  "Work is waiting for your approval.": "Hay trabajo esperando tu aprobación.",
+  "Open the approvals list and decide.": "Abre la lista de aprobaciones y decide.",
+  "Create a fine-grained token at github.com/settings/tokens for only the repositories you choose.":
+    "Crea un token detallado en github.com/settings/tokens solo para los repositorios que elijas.",
+  "Create an app at api.slack.com/apps, add channel read and write scopes, and copy its bot token.":
+    "Crea una app en api.slack.com/apps, añade permisos de lectura y escritura de canales y copia su token de bot.",
+  "Create an integration at notion.so/my-integrations, copy its secret and share your pages with it.":
+    "Crea una integración en notion.so/my-integrations, copia su secreto y comparte tus páginas con ella.",
+  "Message @BotFather, create a bot and copy the token it gives you.":
+    "Escribe a @BotFather, crea un bot y copia el token que te da.",
+  "Create a bot at discord.com/developers, invite it to your server and copy its token.":
+    "Crea un bot en discord.com/developers, invítalo a tu servidor y copia su token.",
+  "Use Connect Google; no token is needed.": "Usa Conectar Google; no se necesita token.",
+  "In your sub-account, open Settings, Private Integrations, allow contacts and copy the token.":
+    "En tu subcuenta, abre Settings, Private Integrations, permite contactos y copia el token.",
+  "In HubSpot, open Settings, Integrations, Private apps, allow contacts and copy the token.":
+    "En HubSpot, abre Settings, Integrations, Private apps, permite contactos y copia el token.",
 };

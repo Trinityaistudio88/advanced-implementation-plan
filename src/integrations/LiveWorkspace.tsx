@@ -4,6 +4,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { LiveComposerTools } from "./LiveComposerTools";
 import { LiveVoice } from "./LiveVoice";
+import { LiveSupport } from "./LiveSupport";
 import type { ImageInput } from "@/domain/media";
 import { silence, speak, speechLanguage } from "./speech";
 import { useI18n } from "@/i18n";
@@ -174,6 +175,7 @@ export function LiveWorkspace() {
           </Button>
         </div>
       )}
+      {(state === "ready" || state === "inactive") && <LiveSupport />}
       {state === "signedout" && (
         <div className="grid gap-2 sm:grid-cols-2">
           <Input

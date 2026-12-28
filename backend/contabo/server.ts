@@ -11,6 +11,7 @@ import { connections } from "./connections";
 import { budget } from "./budget";
 import { objectives } from "./objectives";
 import { commerce } from "./commerce";
+import { success } from "./success";
 import { hashActivationToken } from "../../src/server/activation.server";
 
 const env = Bun.env;
@@ -203,7 +204,8 @@ async function handle(req: Request) {
     (await studio(db, req, who, path)) ??
     (await budget(db, req, who, path)) ??
     (await objectives(db, req, who, path)) ??
-    (await command(db, req, who, path));
+    (await command(db, req, who, path)) ??
+    (await success(db, req, who, path));
   if (runtime) return runtime;
   if (path === "/v1/me" && req.method === "GET")
     return json("ok", 200, {

@@ -15,6 +15,8 @@ export interface Connector {
   origin: string;
   auth: "bearer" | "bot" | "path" | "google";
   headers?: Record<string, string>;
+  /** Where the owner gets the access token, in one plain sentence. */
+  setup: string;
   operations: Record<string, Operation>;
 }
 
@@ -30,6 +32,8 @@ const op = (
 export const CONNECTORS = {
   github: {
     label: "GitHub",
+    setup:
+      "Create a fine-grained token at github.com/settings/tokens for only the repositories you choose.",
     origin: "https://api.github.com",
     auth: "bearer",
     headers: { accept: "application/vnd.github+json", "user-agent": "trinity-one" },
@@ -85,6 +89,8 @@ export const CONNECTORS = {
   },
   slack: {
     label: "Slack",
+    setup:
+      "Create an app at api.slack.com/apps, add channel read and write scopes, and copy its bot token.",
     origin: "https://slack.com",
     auth: "bearer",
     operations: {
@@ -105,6 +111,8 @@ export const CONNECTORS = {
   },
   notion: {
     label: "Notion",
+    setup:
+      "Create an integration at notion.so/my-integrations, copy its secret and share your pages with it.",
     origin: "https://api.notion.com",
     auth: "bearer",
     headers: { "notion-version": "2022-06-28" },
@@ -115,6 +123,7 @@ export const CONNECTORS = {
   },
   telegram: {
     label: "Telegram",
+    setup: "Message @BotFather, create a bot and copy the token it gives you.",
     origin: "https://api.telegram.org",
     auth: "path",
     operations: {
@@ -124,6 +133,7 @@ export const CONNECTORS = {
   },
   discord: {
     label: "Discord",
+    setup: "Create a bot at discord.com/developers, invite it to your server and copy its token.",
     origin: "https://discord.com",
     auth: "bot",
     operations: {
@@ -143,6 +153,7 @@ export const CONNECTORS = {
   },
   google: {
     label: "Google (Gmail, Calendar, Drive)",
+    setup: "Use Connect Google; no token is needed.",
     origin: "https://www.googleapis.com",
     auth: "google",
     operations: {
@@ -187,6 +198,53 @@ export const CONNECTORS = {
         "GET",
         "/calendar/v3/calendars/primary/events",
         "Calendar events in the next 24 hours",
+      ),
+    },
+  },
+  gohighlevel: {
+    label: "GoHighLevel",
+    setup:
+      "In your sub-account, open Settings, Private Integrations, allow contacts and copy the token.",
+    origin: "https://services.leadconnectorhq.com",
+    auth: "bearer",
+    headers: { version: "v3", accept: "application/json" },
+    operations: {
+      find_contact: op("read", "GET", "/contacts/lookup", "Find a contact by email", [
+        "locationId",
+        "email",
+      ]),
+      create_contact: op(
+        "change",
+        "POST",
+        "/contacts/",
+        "Create a contact",
+        ["locationId", "email"],
+        ["firstName", "lastName", "phone"],
+      ),
+    },
+  },
+  hubspot: {
+    label: "HubSpot",
+    setup:
+      "In HubSpot, open Settings, Integrations, Private apps, allow contacts and copy the token.",
+    origin: "https://api.hubapi.com",
+    auth: "bearer",
+    operations: {
+      list_contacts: op(
+        "read",
+        "GET",
+        "/crm/v3/objects/contacts",
+        "List contacts",
+        [],
+        ["limit", "after"],
+      ),
+      create_contact: op(
+        "change",
+        "POST",
+        "/crm/v3/objects/contacts",
+        "Create a contact",
+        ["email"],
+        ["firstname", "lastname", "phone"],
       ),
     },
   },
@@ -238,6 +296,7 @@ function body(provider: Provider, name: string, a: Record<string, string>): unkn
     ].join("\r\n");
     return { raw: base64url(mime) };
   }
+  if (provider === "hubspot") return { properties: a };
   if (name === "create_event")
     return { summary: a["summary"], start: { dateTime: a["start"] }, end: { dateTime: a["end"] } };
   return a;
