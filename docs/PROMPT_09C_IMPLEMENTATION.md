@@ -1,7 +1,8 @@
 # Prompt 09C — persistent runtime
 
-This is **not** the whole of Prompt 09C. Nothing is merged or deployed, no production database was
-touched, and no scenario is certified as VERIFIED because nothing has run against live services.
+This is **not** the whole of Prompt 09C. It was merged in two pull requests (#9 and its follow-up).
+Nothing is deployed, no production database was touched, and no scenario is certified as VERIFIED
+because nothing has run against live services.
 
 ## 1–2. Starting point and gaps (main at d2a66fb)
 
@@ -44,6 +45,11 @@ Modified: `.github/workflows/contabo-backend.yml`, `backend/contabo/actions-sche
 Consolidated: run start, suspend and cascade logic moved to `studio-lifecycle.ts`; test fixtures
 moved to `studio-testkit.ts`. No package dependencies were added.
 
+Second round added: `backend/contabo/runtimes/composite.ts`, `backend/contabo/studio-missions.ts`,
+`backend/contabo/studio-permissions.ts`, `src/domain/workflow/playbooks.ts`,
+`src/integrations/LivePlaybooks.tsx` and their tests. It adds two columns to `objectives`
+(`autopilot_per_day`, `autopilot_until`), so `studio-schema.sql` must be run again.
+
 ## 7. Database migrations
 
 As the schema owner, back up, then run `intelligence-schema.sql`, `automation-schema.sql`,
@@ -67,7 +73,9 @@ back, stop workers first: old code does not know about child runs.
 | `GET, POST /v1/studio/workflows/:id/lessons`, `POST /v1/studio/lessons/:id/delete`      | Owner notes                                                                 |
 | `POST /v1/actions/:id/authorize`, `GET /v1/actions/authorizations`, `POST …/:id/revoke` | Standing permissions                                                        |
 | `POST /v1/automation/preferences`                                                       | Quiet hours, digest time, timezone                                          |
-| `GET /v1/command`                                                                       | Overview                                                                    |
+| `GET /v1/command`                                                                       | Overview and pending decisions                                              |
+| `POST /v1/studio/workflows/:id/authorize`                                               | Level 3: `uses`, `days` for the published version                           |
+| `POST /v1/objectives/:id/autopilot`                                                     | Level 4: `perDay` (1–24), `days` (1–30); 0 stops                            |
 
 Operator setting: `TRINITY_MODEL_PRICES_JSON` = `{"model-id":{"input":1,"output":2}}` in USD per
 million tokens. Without it, a money limit blocks all model calls.
@@ -82,22 +90,30 @@ million tokens. Without it, a money limit blocks all model calls.
 - Security: tenant isolation on every new table; repair guard; model output never grants
   permission; risk 4–5 actions cannot be pre-authorized.
 - Autonomy: level 0 is `ask_always`, level 1 `read_automatically`, level 2 standing permissions.
-  Levels 3 and 4 are not implemented.
-- Frontend: Command Center, objectives, budgets, standing permissions, lessons, quiet hours,
-  Spanish strings. No canvas or Pulse work.
-- Mobile: layouts use the existing responsive components. Not checked on a phone.
+  Level 3 pre-approves one published version's steps for a limited number of uses and days; steps
+  above risk 3, or that change something with values produced during the run, still ask. Level 4
+  lets an active objective start its linked automations within a daily and time limit.
+- Ready-made: morning briefing (calendar, unread mail, open tasks, optional GitHub issues) and a
+  one-file fix that opens a pull request (at most 3,500 characters, never `.github`, never merged).
+- Frontend: Command Center with Pulse and approve/reject, objectives, autopilot, budgets, standing
+  permissions, lessons, quiet hours, Spanish strings. The existing graph canvas already colours
+  steps by run state.
+- Existing GitHub and Google connections must be refreshed and the new operations enabled.
+- Mobile: layouts use the existing responsive components. Checked at 390px width in headless Chrome with mocked data;
+  not on a physical phone.
 
 ## 15–17. Tests, CI, deployment
 
-| Check                                                     | Result                                    |
-| --------------------------------------------------------- | ----------------------------------------- |
-| `bun run test`                                            | 210 passed                                |
-| Backend integration tests (local Postgres)                | 86 passed, 1 intermittent failure (below) |
-| `tsc` (web and backend)                                   | Clean                                     |
-| `bun run lint`                                            | 0 errors, 15 warnings                     |
-| `bun run build`                                           | Succeeded                                 |
-| New screens in a real browser; accessibility; performance | Not run                                   |
-| Deployment                                                | None                                      |
+| Check                                         | Result                |
+| --------------------------------------------- | --------------------- |
+| `bun run test`                                | 214 passed            |
+| Backend integration tests (local Postgres)    | 91 passed             |
+| `tsc` (web and backend)                       | Clean                 |
+| `bun run lint`                                | 0 errors, 15 warnings |
+| `bun run build`                               | Succeeded             |
+| New screens in headless Chrome at phone width | Rendered, mocked data |
+| Accessibility audit; performance              | Not run               |
+| Deployment                                    | None                  |
 
 CI results for the latest commit are on the pull request.
 
@@ -111,30 +127,32 @@ reproduced, so its cause is unknown.
 | Item                                   | What is needed                                                    |
 | -------------------------------------- | ----------------------------------------------------------------- |
 | Push notifications                     | Push keys and a service worker, which the repository rules forbid |
+| Dollar limits                          | `TRINITY_MODEL_PRICES_JSON` set by the operator                   |
 | Device events, cross-device bridge     | A device client                                                   |
 | Hermes adapter                         | A separately hosted, isolated Hermes runtime                      |
 | Live email, calendar and GitHub checks | Real accounts and authorization                                   |
 
-Not implemented: morning briefing across mail and calendar, automatic pull requests, canvas and
-Pulse work, autonomy levels 3–4, general prompt-injection certification.
+Not implemented: push notifications, device events, Hermes adapter, multi-file repair, general
+prompt-injection certification.
 
 Limits: recalled text stays in run history after the memory is deleted; recall is a literal match;
 repairs of flows with approvals may change labels and settings but not the shape.
 
 ## 20. References
 
-Branch `claude/persistent-runtime-09c`, pull request #9. The final commit is the pull request head.
+Pull request #9 (`claude/persistent-runtime-09c`) and the follow-up from
+`claude/prompt-09c-remaining`.
 
 ## Certification matrix (§23)
 
 | Scenario                | Status                          | Evidence or gap                                                       |
 | ----------------------- | ------------------------------- | --------------------------------------------------------------------- |
-| A Morning briefing      | PARTIAL                         | Schedules, digest; no mail or calendar aggregation                    |
-| B GitHub inspection     | PARTIAL                         | Signed GitHub events start runs; no repair-and-PR flow                |
+| A Morning briefing      | IMPLEMENTED — NOT LIVE VERIFIED | Playbook validates; no real calendar or mail account                  |
+| B GitHub inspection     | IMPLEMENTED — NOT LIVE VERIFIED | Events, issues, one-file pull request; tested with a stand-in         |
 | C Background execution  | IMPLEMENTED — NOT LIVE VERIFIED | Server worker                                                         |
 | D Worker failure        | IMPLEMENTED — NOT LIVE VERIFIED | Lease takeover tests                                                  |
 | E Provider failure      | IMPLEMENTED — NOT LIVE VERIFIED | Fallback test with simulated provider                                 |
-| F Cross-device approval | PARTIAL                         | Server-side approvals; no push or device bridge                       |
+| F Cross-device approval | PARTIAL                         | Approve from any signed-in browser; no push or device bridge          |
 | G Skill creation        | PARTIAL                         | Existing registry, unchanged                                          |
 | H Learning              | IMPLEMENTED — NOT LIVE VERIFIED | Owner note reaches the next model step (test)                         |
 | I Spending protection   | IMPLEMENTED — NOT LIVE VERIFIED | Token and money ceiling tests                                         |

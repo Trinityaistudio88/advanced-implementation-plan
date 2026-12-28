@@ -8,6 +8,7 @@ import {
 } from "../../src/domain/objectives";
 import { complete, scoped, type Complete } from "./gateway";
 import { verifyObjective } from "./objective-verify";
+import { AUTOPILOT_LIMITS } from "./studio-missions";
 import type { OperationIdentity } from "./operations";
 import { canExecuteStudio, lockWorkspace } from "./studio-policy";
 
@@ -21,7 +22,7 @@ const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const isUuid = (v: unknown): v is string =>
   typeof v === "string" && new RegExp(`^${UUID}$`, "i").test(v);
 const ROUTE = new RegExp(
-  `^/v1/objectives/(${UUID})/(link|evidence|update|complete|abandon|verify)$`,
+  `^/v1/objectives/(${UUID})/(link|evidence|update|complete|abandon|verify|autopilot)$`,
   "i",
 );
 
@@ -31,7 +32,8 @@ async function note(tx: SQL, who: OperationIdentity, id: string, kind: string, d
 }
 
 async function overview(tx: SQL) {
-  const rows = await tx`SELECT id,title,criteria,deadline::text,next_action,status,updated_at
+  const rows =
+    await tx`SELECT id,title,criteria,deadline::text,next_action,status,updated_at,autopilot_per_day,autopilot_until
     FROM objectives ORDER BY (status='active') DESC, updated_at DESC LIMIT 50`;
   const links = await tx`SELECT objective_id,workflow_id FROM objective_workflows`;
   // Only completed runs of linked workflows can serve as evidence.
@@ -114,6 +116,17 @@ async function command(
     criterion.metAt = new Date().toISOString();
     await tx`UPDATE objectives SET criteria=${JSON.stringify(criteria)}::text::jsonb WHERE id=${id}`;
     await note(tx, who, id, "criterion_met", { index: Number(body["index"]), runId: run.id });
+  } else if (verb === "autopilot") {
+    const { perDay, days } = body;
+    const within = (v: unknown, max: number) =>
+      Number.isInteger(v) && (v as number) >= 0 && (v as number) <= max;
+    if (!within(perDay, AUTOPILOT_LIMITS.perDay) || !within(days, AUTOPILOT_LIMITS.days))
+      return json("invalid_request", 400);
+    const on = (perDay as number) > 0 && (days as number) > 0;
+    await tx`UPDATE objectives SET autopilot_per_day=${on ? (perDay as number) : null},
+      autopilot_until=CASE WHEN ${on} THEN now()+make_interval(days=>${days as number}) END
+      WHERE id=${id}`;
+    await note(tx, who, id, "autopilot", { perDay, days });
   } else if (verb === "update") {
     const next = body["nextAction"];
     if (typeof next !== "string" || next.length > OBJECTIVE_LIMITS.text)

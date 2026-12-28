@@ -15,6 +15,8 @@ interface Objective {
   progress: { met: number; total: number };
   workflowIds: string[];
   evidence: { id: string; name: string; updated_at: string }[];
+  autopilot_per_day?: number | null;
+  autopilot_until?: string | null;
 }
 
 const select = "rounded-md border bg-background p-2 text-sm";
@@ -169,6 +171,33 @@ export function LiveObjectives() {
                   value={notes[o.id] ?? o.next_action}
                   onChange={(e) => setNotes({ ...notes, [o.id]: e.target.value })}
                 />
+                <div className="flex flex-wrap items-center gap-2">
+                  {o.autopilot_until && new Date(o.autopilot_until) > new Date() ? (
+                    <>
+                      <span role="status">
+                        {t("Running on its own until")}{" "}
+                        {new Date(o.autopilot_until).toLocaleDateString()} · {o.autopilot_per_day}{" "}
+                        {t("runs a day at most")}
+                      </span>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => void post("autopilot", { perDay: 0, days: 0 })}
+                      >
+                        {t("Stop")}
+                      </Button>
+                    </>
+                  ) : (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={!o.workflowIds.length}
+                      onClick={() => void post("autopilot", { perDay: 4, days: 7 })}
+                    >
+                      {t("Run on its own for 7 days, 4 times a day")}
+                    </Button>
+                  )}
+                </div>
                 <div className="flex flex-wrap gap-2">
                   <Button
                     size="sm"

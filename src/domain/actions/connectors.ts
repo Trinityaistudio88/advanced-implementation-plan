@@ -58,6 +58,29 @@ export const CONNECTORS = {
         "Comment on an issue",
         ["owner", "repo", "number", "body"],
       ),
+      read_file: op(
+        "read",
+        "GET",
+        "/repos/{owner}/{repo}/contents/{path}",
+        "Read one small text file",
+        ["owner", "repo", "path"],
+        ["ref"],
+      ),
+      open_issues: op(
+        "read",
+        "GET",
+        "/repos/{owner}/{repo}/issues",
+        "Short list of open issues and pull requests",
+        ["owner", "repo"],
+      ),
+      open_pull_request: op(
+        "change",
+        "POST",
+        "/repos/{owner}/{repo}/pulls",
+        "Put one file on a new branch and open a pull request (never merges)",
+        ["owner", "repo", "path", "content", "title"],
+        ["body"],
+      ),
     },
   },
   slack: {
@@ -153,6 +176,18 @@ export const CONNECTORS = {
         ["summary", "start", "end"],
       ),
       search_files: op("read", "GET", "/drive/v3/files", "Search Drive", ["q"], ["pageSize"]),
+      unread_mail: op(
+        "read",
+        "GET",
+        "/gmail/v1/users/me/messages",
+        "Sender, subject and preview of recent unread email",
+      ),
+      agenda: op(
+        "read",
+        "GET",
+        "/calendar/v3/calendars/primary/events",
+        "Calendar events in the next 24 hours",
+      ),
     },
   },
 } as const satisfies Record<string, Connector>;
@@ -208,6 +243,20 @@ function body(provider: Provider, name: string, a: Record<string, string>): unkn
   return a;
 }
 
+/** Text longer than this may have been cut on its way through a workflow, so it is refused. */
+export const FILE_LIMIT = 3500;
+
+/** A file a pull request may write. Repository automation is excluded: a changed CI file runs
+ * with the repository's secrets as soon as the request is opened. */
+export function writablePath(path: string) {
+  const parts = path.split("/");
+  return (
+    path.length <= 200 &&
+    parts.every((p) => p && p !== "." && p !== "..") &&
+    !/^\.(github|circleci|gitlab)/i.test(parts[0]!)
+  );
+}
+
 /** Deterministic mapping from approved arguments to one HTTP request, or null if invalid. */
 export function buildRequest(
   provider: Provider,
@@ -224,13 +273,20 @@ export function buildRequest(
     values[key] = String(raw);
   }
   if (operation.required.some((k) => !values[k])) return null;
+  if (provider === "github" && (name === "read_file" || name === "open_pull_request")) {
+    if (!writablePath(values["path"]!) && name === "open_pull_request") return null;
+    if ((values["content"]?.length ?? 0) > FILE_LIMIT) return null;
+  }
   let invalid = false;
   const path = operation.path.replace(/\{(\w+)\}/g, (_, key: string) => {
     const value = values[key]!;
     delete values[key];
     // Dot segments would be normalized into a different endpoint.
     if (/^\.\.?$/.test(value)) invalid = true;
-    return encodeURIComponent(value);
+    if (key !== "path") return encodeURIComponent(value);
+    const parts = value.split("/");
+    if (parts.some((p) => !p || /^\.\.?$/.test(p))) invalid = true;
+    return parts.map(encodeURIComponent).join("/");
   });
   if (invalid) return null;
   const url = new URL(connector.origin + path);

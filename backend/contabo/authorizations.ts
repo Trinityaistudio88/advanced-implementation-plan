@@ -24,12 +24,24 @@ function scopes(a: Shown, definition: string) {
   return { exact, broad: `operation:${call.connectionId}:${call.tool}:${definition}` };
 }
 
+/** Permission given to one step of one published version. A republished automation is new work
+ * the owner has not looked at, so it starts without any. */
+export const stepScope = (workflow: string, version: number, node: string, definition: string) =>
+  `workflow:${workflow}:${version}:${node}:${definition}`;
+
+async function requestedStep(tx: SQL, requestId: string, definition: string) {
+  const [s] = await tx`SELECT r.workflow_id,r.version,i.node_id FROM workflow_invocations i
+    JOIN workflow_runs r ON r.id=i.run_id WHERE i.request_id=${requestId}`;
+  return s ? stepScope(s.workflow_id, s.version, s.node_id, definition) : null;
+}
+
 /** Spends one use, or returns false. The workspace row is already locked by the caller. */
-export async function authorized(tx: SQL, action: Shown, definition: string) {
+export async function authorized(tx: SQL, action: Shown, definition: string, requestId: string) {
   if (action.risk > MAX_RISK) return false;
   const { exact, broad } = scopes(action, definition);
+  const step = await requestedStep(tx, requestId, definition);
   const [row] = await tx`UPDATE action_authorizations SET used=used+1
-    WHERE id=(SELECT id FROM action_authorizations WHERE scope IN (${exact},${broad ?? exact})
+    WHERE id=(SELECT id FROM action_authorizations WHERE scope IN (${exact},${broad ?? exact},${step ?? exact})
       AND revoked_at IS NULL AND expires_at>now() AND used<max_uses
       ORDER BY expires_at LIMIT 1 FOR UPDATE) RETURNING id`;
   return !!row;
@@ -57,6 +69,26 @@ export async function grant(
       ${JSON.stringify(action.input).slice(0, 500)},${broad ?? exact},${uses as number},
       now()+make_interval(days=>${days as number})) RETURNING id`;
   return { code: "authorized", status: 201, id: row.id as string };
+}
+
+export async function hasRoom(tx: SQL, adding: number) {
+  const [open] = await tx`SELECT count(*)::int AS n FROM action_authorizations
+    WHERE revoked_at IS NULL AND expires_at>now() AND used<max_uses`;
+  return open.n + adding <= AUTHORIZATION_LIMITS.active;
+}
+
+export async function grantStep(
+  tx: SQL,
+  who: OperationIdentity,
+  step: { tool: string; summary: string; scope: string },
+  uses: number,
+  days: number,
+) {
+  // Granting again replaces the earlier permission rather than stacking uses.
+  await tx`UPDATE action_authorizations SET revoked_at=now() WHERE scope=${step.scope} AND revoked_at IS NULL`;
+  await tx`INSERT INTO action_authorizations(customer_id,workspace_id,tool,summary,scope,max_uses,expires_at)
+    VALUES(${who.customer_id},${who.workspace_id},${step.tool},${step.summary},${step.scope},${uses},
+      now()+make_interval(days=>${days}))`;
 }
 
 export const listAuthorizations = (tx: SQL) =>

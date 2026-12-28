@@ -687,3 +687,51 @@ test("the command center shows what waits on the owner, for that tenant only", a
   expect(mine.attention).toMatchObject([{ kind: "approval", title: "Flow" }]);
   expect((await read(other)).attention).toEqual([]);
 });
+
+test("permission for a version lets its own fixed steps run, and nothing else", async () => {
+  const who = await fixture();
+  const read: WorkflowNode = {
+    id: "read",
+    type: "action",
+    label: "Read",
+    config: { tool: "browser.read", input: { url: "https://example.com" } },
+  };
+  const { id } = await publish(who, flow(read));
+  const permitted = await api(who, `/workflows/${id}/authorize`, { uses: 1, days: 1 });
+  expect(permitted.body).toMatchObject({ code: "saved", granted: ["read"] });
+  const actionStatuses = () =>
+    scoped(db, who, async (tx) => tx`SELECT status FROM actions ORDER BY created_at`);
+  await runIt(who, id);
+  await tick(who);
+  expect((await actionStatuses()).map((a: { status: string }) => a.status)).toEqual(["queued"]);
+  // The single use is spent, so the next run asks again.
+  await runIt(who, id);
+  await tick(who);
+  await tick(who);
+  expect((await actionStatuses()).at(-1)!.status).toBe("awaiting_approval");
+});
+
+test("an objective on autopilot takes turns within its daily limit", async () => {
+  const who = await fixture();
+  const { id } = await publish(who, flow(think));
+  const goal = (await call(objectives, who, "/v1/objectives", { title: "Grow", criteria: ["a"] }))
+    .body.id;
+  const at = `/v1/objectives/${goal}`;
+  await call(objectives, who, `${at}/link`, { workflowId: id });
+  expect((await call(objectives, who, `${at}/autopilot`, { perDay: 99, days: 1 })).status).toBe(
+    400,
+  );
+  await call(objectives, who, `${at}/autopilot`, { perDay: 1, days: 1 });
+  const missions = () =>
+    scoped(
+      db,
+      who,
+      async (tx) => tx`SELECT status FROM workflow_runs WHERE trigger_key LIKE 'mission:%'`,
+    );
+  await tick(who);
+  await tick(who);
+  expect((await missions()).length).toBe(1);
+  await call(objectives, who, `${at}/autopilot`, { perDay: 0, days: 0 });
+  await tick(who, later(2 * 86_400_000));
+  expect((await missions()).length).toBe(1);
+});

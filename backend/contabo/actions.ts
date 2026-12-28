@@ -94,7 +94,7 @@ async function request(tx: SQL, who: OperationIdentity, tier: Tier, body: Input)
   const digest = digestOf(id, input, definition);
   const standing =
     decision === "approval" &&
-    (await authorized(tx, { tool: id, input, digest, risk }, definition));
+    (await authorized(tx, { tool: id, input, digest, risk }, definition, requestId));
   const approved = decision === "automatic" || standing;
   const status = approved ? "queued" : "awaiting_approval";
   const [row] =

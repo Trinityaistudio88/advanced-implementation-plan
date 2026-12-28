@@ -119,6 +119,8 @@ CREATE TABLE IF NOT EXISTS objectives (
  UNIQUE(customer_id,workspace_id,id),
  FOREIGN KEY(customer_id,workspace_id) REFERENCES workspaces(customer_id,id) ON DELETE CASCADE
 );
+ALTER TABLE objectives ADD COLUMN IF NOT EXISTS autopilot_per_day integer CHECK(autopilot_per_day BETWEEN 1 AND 24);
+ALTER TABLE objectives ADD COLUMN IF NOT EXISTS autopilot_until timestamptz;
 CREATE TABLE IF NOT EXISTS objective_workflows (
  objective_id uuid NOT NULL, workflow_id uuid NOT NULL,
  customer_id uuid NOT NULL, workspace_id uuid NOT NULL,
