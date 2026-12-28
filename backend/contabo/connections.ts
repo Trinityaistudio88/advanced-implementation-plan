@@ -2,6 +2,7 @@ import { NoProviderExecution } from "../../src/server/intelligence-router.server
 import type { SQL } from "bun";
 import type { OperationIdentity } from "./operations";
 import type { GatewayResult } from "../../src/server/intelligence-router.server";
+import type { ImageInput } from "../../src/domain/media";
 
 export const providers = ["openai", "anthropic", "google"] as const;
 export type Provider = (typeof providers)[number];
@@ -145,7 +146,19 @@ export async function connections(
 
 /** Statuses that mean the request was turned away, so nothing ran and nothing was billed.
  * Anything else, including server errors and timeouts, stays unknown and is never retried. */
-export const rejectedBeforeExecution = (status: number) => [401, 403, 404, 429].includes(status);
+export const rejectedBeforeExecution = (status: number, attached = false) =>
+  [401, 403, 404, 429].includes(status) ||
+  // A model that cannot read pictures refuses the request while validating it.
+  (attached && [400, 413, 415].includes(status));
+
+/** Message content in the OpenAI-compatible shape, used by OpenAI and the self-hosted gateway. */
+export const openAiContent = (text: string, image?: ImageInput) =>
+  image
+    ? [
+        { type: "text", text },
+        { type: "image_url", image_url: { url: `data:${image.mediaType};base64,${image.data}` } },
+      ]
+    : text;
 
 /** Fixed official endpoints only. No redirected credentials or unverified usage. */
 export async function providerInference(
@@ -156,6 +169,7 @@ export async function providerInference(
   prompt: string,
   maxOutputTokens: number,
   send = fetch,
+  image?: ImageInput,
 ): Promise<GatewayResult> {
   if (!modelPattern.test(model)) throw new Error("invalid_model");
   const headers: Record<string, string> = { "content-type": "application/json" };
@@ -168,7 +182,7 @@ export async function providerInference(
       model,
       messages: [
         { role: "system", content: system },
-        { role: "user", content: prompt },
+        { role: "user", content: openAiContent(prompt, image) },
       ],
       max_completion_tokens: maxOutputTokens,
       stream: false,
@@ -180,7 +194,20 @@ export async function providerInference(
     body = {
       model,
       system,
-      messages: [{ role: "user", content: prompt }],
+      messages: [
+        {
+          role: "user",
+          content: image
+            ? [
+                {
+                  type: "image",
+                  source: { type: "base64", media_type: image.mediaType, data: image.data },
+                },
+                { type: "text", text: prompt },
+              ]
+            : prompt,
+        },
+      ],
       max_tokens: maxOutputTokens,
     };
   } else {
@@ -191,7 +218,15 @@ export async function providerInference(
     headers["x-goog-api-key"] = secret;
     body = {
       systemInstruction: { parts: [{ text: system }] },
-      contents: [{ role: "user", parts: [{ text: prompt }] }],
+      contents: [
+        {
+          role: "user",
+          parts: [
+            { text: prompt },
+            ...(image ? [{ inlineData: { mimeType: image.mediaType, data: image.data } }] : []),
+          ],
+        },
+      ],
       generationConfig: { maxOutputTokens },
     };
   }
@@ -203,7 +238,8 @@ export async function providerInference(
     body: JSON.stringify(body),
   });
   if (!r.ok) {
-    if (rejectedBeforeExecution(r.status)) throw new NoProviderExecution("provider_rejected");
+    if (rejectedBeforeExecution(r.status, Boolean(image)))
+      throw new NoProviderExecution("provider_rejected");
     throw new Error("provider_unverified");
   }
   const data = await r.json();

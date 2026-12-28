@@ -200,3 +200,54 @@ test("the vault stays usable when no customer model list is configured", () => {
   });
   expect(config?.models.openai).toEqual([]);
 });
+
+test("a picture reaches each provider in its own format", async () => {
+  const image = { mediaType: "image/jpeg" as const, data: "/9j/AAAA" };
+  const replies = {
+    openai: {
+      choices: [{ message: { content: "a cat" } }],
+      usage: { prompt_tokens: 9, completion_tokens: 2 },
+    },
+    anthropic: {
+      content: [{ type: "text", text: "a cat" }],
+      usage: { input_tokens: 9, output_tokens: 2 },
+    },
+    google: {
+      candidates: [{ content: { parts: [{ text: "a cat" }] } }],
+      usageMetadata: { promptTokenCount: 9, candidatesTokenCount: 2 },
+    },
+  };
+  for (const provider of ["openai", "anthropic", "google"] as const) {
+    let sent = "";
+    const send = (async (_url: string, init: RequestInit) => {
+      sent = String(init.body);
+      return Response.json(replies[provider]);
+    }) as typeof fetch;
+    const result = await providerInference(
+      provider,
+      "model-1",
+      "k".repeat(30),
+      "system",
+      "what is this",
+      100,
+      send,
+      image,
+    );
+    expect(result.text).toBe("a cat");
+    expect(sent).toContain(image.data);
+    expect(sent).toContain("image/jpeg");
+    // A refusal to read the picture is not an unknown outcome.
+    await expect(
+      providerInference(
+        provider,
+        "model-1",
+        "k".repeat(30),
+        "s",
+        "p",
+        100,
+        (async () => new Response("", { status: 400 })) as unknown as typeof fetch,
+        image,
+      ),
+    ).rejects.toThrow("provider_rejected");
+  }
+});

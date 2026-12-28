@@ -2,33 +2,31 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
 import { acceptsTextFile, validDocumentContext } from "@/domain/document-context";
+import { acceptsPdf, type ImageInput } from "@/domain/media";
+import { readImage, readPdf } from "./attachments";
+import {
+  createRecognition,
+  recognitionAvailable,
+  speechLanguage,
+  type Recognition,
+} from "./speech";
 
-type Recognition = {
-  lang: string;
-  continuous: boolean;
-  interimResults: boolean;
-  onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
-  onerror: (() => void) | null;
-  onend: (() => void) | null;
-  start: () => void;
-  stop: () => void;
-  abort: () => void;
-};
-type RecognitionWindow = Window & {
-  SpeechRecognition?: new () => Recognition;
-  webkitSpeechRecognition?: new () => Recognition;
-};
 type DocumentAttachment = { name: string; text: string };
 
 export function LiveComposerTools({
   busy,
   document,
   onDocument,
+  image,
+  onImage,
   onTranscript,
 }: {
   busy: boolean;
   document: DocumentAttachment | null;
   onDocument: (document: DocumentAttachment | null) => void;
+  /** Screens whose request cannot carry a picture leave these out. */
+  image?: ImageInput | null;
+  onImage?: (image: ImageInput | null) => void;
   onTranscript: (transcript: string) => void;
 }) {
   const { t } = useI18n();
@@ -36,16 +34,14 @@ export function LiveComposerTools({
   const [listening, setListening] = useState(false);
   const [language, setLanguage] = useState("en-US");
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [reading, setReading] = useState(false);
   const recognition = useRef<Recognition | null>(null);
   const readId = useRef(0);
 
   useEffect(() => {
-    const w = window as RecognitionWindow;
-    setVoiceAvailable(
-      Boolean(w.isSecureContext && (w.SpeechRecognition || w.webkitSpeechRecognition)),
-    );
-    setLanguage(navigator.language.startsWith("es") ? "es-ES" : "en-US");
+    setVoiceAvailable(recognitionAvailable());
+    setLanguage(speechLanguage());
     return () => {
       readId.current++;
       if (recognition.current) {
@@ -68,14 +64,9 @@ export function LiveComposerTools({
   function start() {
     if (busy || recognition.current) return;
     setError("");
-    const w = window as RecognitionWindow;
-    const Engine = w.SpeechRecognition || w.webkitSpeechRecognition;
-    if (!w.isSecureContext || !Engine) return;
-    const engine = new Engine();
+    const engine = createRecognition(language);
+    if (!engine) return;
     recognition.current = engine;
-    engine.lang = language;
-    engine.continuous = false;
-    engine.interimResults = false;
     engine.onresult = (event) => {
       if (recognition.current !== engine) return;
       const transcript = event.results[0]?.[0]?.transcript;
@@ -101,22 +92,60 @@ export function LiveComposerTools({
   async function attach(file: File | undefined) {
     if (!file || busy) return;
     setError("");
-    if (!acceptsTextFile(file.name, file.size)) {
-      setError(t("Choose a small TXT, MD, CSV or JSON document."));
+    const photo = file.type.startsWith("image/");
+    const pdf = acceptsPdf(file.name, file.size);
+    if ((photo && !onImage) || (!photo && !pdf && !acceptsTextFile(file.name, file.size))) {
+      setError(t("Choose a photo, a PDF, or a small TXT, MD, CSV or JSON document."));
       return;
     }
     const attempt = ++readId.current;
+    const current = () => attempt === readId.current;
     setReading(true);
+    setNotice("");
     try {
-      const text = await file.text();
-      if (!text.trim() || !validDocumentContext(text)) throw new Error("invalid_document");
-      if (attempt === readId.current) onDocument({ name: file.name, text });
+      if (photo && onImage) {
+        const read = await readImage(file);
+        if (current()) onImage(read);
+      } else if (pdf) {
+        const read = await readPdf(file);
+        if (!current()) return;
+        if (read.kind === "image") {
+          if (!onImage) throw new Error("no_text");
+          onImage(read.image);
+          setNotice(t("This PDF has no text, so its first page is attached as a picture."));
+        } else {
+          onDocument({ name: file.name, text: read.text });
+          if (read.truncated) setNotice(t("Only the beginning of this PDF was attached."));
+        }
+      } else {
+        const text = await file.text();
+        if (!text.trim() || !validDocumentContext(text)) throw new Error("invalid_document");
+        if (current()) onDocument({ name: file.name, text });
+      }
     } catch {
-      if (attempt === readId.current) setError(t("Document is empty, too large or unreadable."));
+      if (current()) setError(t("Document is empty, too large or unreadable."));
     } finally {
-      if (attempt === readId.current) setReading(false);
+      if (current()) setReading(false);
     }
   }
+
+  const picker = (label: string, accept: string, capture?: "environment") => (
+    <label className="grid gap-1 text-sm">
+      {label}
+      <input
+        type="file"
+        accept={accept}
+        capture={capture}
+        disabled={busy || reading}
+        className="max-w-full text-xs"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = "";
+          void attach(file);
+        }}
+      />
+    </label>
+  );
 
   return (
     <div className="grid gap-2 rounded-lg border p-3">
@@ -146,22 +175,14 @@ export function LiveComposerTools({
       {!voiceAvailable && (
         <p className="text-xs text-muted-foreground">{t("Dictation is not supported here.")}</p>
       )}
-      <label className="grid gap-1 text-sm">
-        {t("Attach a plain-text document")}
-        <input
-          type="file"
-          accept=".txt,.md,.csv,.json"
-          disabled={busy || reading}
-          className="max-w-full text-xs"
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            e.target.value = "";
-            void attach(file);
-          }}
-        />
-      </label>
+      {onImage && picker(t("Take a photo"), "image/*", "environment")}
+      {onImage
+        ? picker(t("Attach a photo or document"), "image/*,.pdf,.txt,.md,.csv,.json")
+        : picker(t("Attach a document"), ".pdf,.txt,.md,.csv,.json")}
       <p className="text-xs text-muted-foreground">
-        {t("Up to 8,000 characters. The selected text is sent only when you submit your request.")}
+        {t(
+          "Up to 8,000 characters of text or one picture, sent only when you submit your request.",
+        )}
       </p>
       {document && (
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -175,6 +196,23 @@ export function LiveComposerTools({
             {t("Remove document")}
           </Button>
         </div>
+      )}
+      {image && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <img
+            src={`data:${image.mediaType};base64,${image.data}`}
+            alt={t("Attached picture")}
+            className="max-h-32 rounded-md"
+          />
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => onImage?.(null)}>
+            {t("Remove picture")}
+          </Button>
+        </div>
+      )}
+      {notice && (
+        <p role="status" className="text-xs">
+          {notice}
+        </p>
       )}
       {error && (
         <p role="alert" className="text-xs text-destructive">
