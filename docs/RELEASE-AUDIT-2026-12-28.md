@@ -4,7 +4,7 @@ Baseline: main `3624925d3dbdcfe8f9a1d23f29133cbc4ee7c29e` (merged PR 14). The re
 
 | Gate   | Evidence                                                                           | Outstanding                                                                                                 |
 | ------ | ---------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| 01–04  | License/order journal, same-origin API and live adapter                            | Real GHL fulfillment and SKU/upsell/refund proof; real onboarding; aged/ambiguous checkout reconciliation                        |
+| 01–04  | License/order journal, same-origin API and live adapter                            | Real GHL fulfillment and SKU/upsell/refund proof; real onboarding; aged/ambiguous checkout reconciliation   |
 | 05–06  | Shared metered gateway, BYOK vault, voice dictation and bounded attachments        | Actual authorized model calls; full duplex audio/vision/PDF; live provider economics                        |
 | 07     | Durable workforce, specialist catalog, model verification and artifacts            | Live model quality, advanced shared team knowledge and agent creation                                       |
 | 08     | Governed action engine, browser sandbox, MCP, fixed app connectors                 | Desktop/mobile native integrations, broader OAuth, tool security and live evidence                          |

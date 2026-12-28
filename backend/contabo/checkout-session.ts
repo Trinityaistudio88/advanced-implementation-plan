@@ -13,6 +13,14 @@ type Snapshot = {
   created_at: Date | string;
 };
 type Result = { code: string; status: number; url?: string };
+type ProcessorObject = {
+  id?: unknown;
+  customer?: unknown;
+  livemode?: unknown;
+  status?: unknown;
+  payment_status?: unknown;
+  url?: unknown;
+};
 const customerId = (value: unknown): value is string =>
   typeof value === "string" && /^cus_[a-zA-Z0-9]+$/.test(value);
 const sessionId = (value: unknown): value is string =>
@@ -25,7 +33,7 @@ export function checkoutResumeWindow(createdAt: Date | string, now = Date.now())
 
 function verifiedSession(raw: unknown, customer: string, expected?: string) {
   if (!raw || typeof raw !== "object") return null;
-  const data = raw as Record<string, unknown>;
+  const data = raw as ProcessorObject;
   if (
     data.livemode !== false ||
     !sessionId(data.id) ||
@@ -36,7 +44,7 @@ function verifiedSession(raw: unknown, customer: string, expected?: string) {
   return data;
 }
 
-function openUrl(data: Record<string, unknown>): string | null {
+function openUrl(data: ProcessorObject): string | null {
   if (data.status !== "open" || data.payment_status !== "unpaid" || typeof data.url !== "string")
     return null;
   try {
@@ -98,20 +106,25 @@ export async function resumeCheckout(
       "trinity-one-customer-" + who.customer_id,
     );
     if (!raw || typeof raw !== "object") return { code: "checkout_review_required", status: 409 };
-    const data = raw as Record<string, unknown>;
+    const data = raw as ProcessorObject;
     if (data.livemode !== false || !customerId(data.id))
       return { code: "checkout_review_required", status: 409 };
     customer = data.id;
   }
   if (!customerId(customer)) return { code: "checkout_review_required", status: 409 };
-  const [savedCustomer] =
-    await db`UPDATE checkout_orders SET stripe_customer_id=${customer}
+  const [savedCustomer] = await db`UPDATE checkout_orders SET stripe_customer_id=${customer}
       WHERE id=${snapshot.id} AND customer_id=${who.customer_id} AND workspace_id=${who.workspace_id}
       AND state='pending' AND (stripe_customer_id IS NULL OR stripe_customer_id=${customer}) RETURNING id`;
   if (!savedCustomer) return { code: "checkout_review_required", status: 409 };
   const prices: Record<string, unknown> = JSON.parse(snapshot.price_ids_json);
   const skus = decodeSkus(snapshot.skus_json);
-  if (!skus.length || skus.some((sku) => typeof prices[sku] !== "string" || !/^price_[a-zA-Z0-9_]+$/.test(prices[sku] as string)))
+  if (
+    !skus.length ||
+    skus.some(
+      (sku) =>
+        typeof prices[sku] !== "string" || !/^price_[a-zA-Z0-9_]+$/.test(prices[sku] as string),
+    )
+  )
     return { code: "checkout_review_required", status: 409 };
   const form = new URLSearchParams({
     mode: "payment",
@@ -129,8 +142,7 @@ export async function resumeCheckout(
     customer,
   );
   if (!data || !sessionId(data.id)) return { code: "checkout_review_required", status: 409 };
-  const [saved] =
-    await db`UPDATE checkout_orders SET session_id=${data.id} WHERE id=${snapshot.id}
+  const [saved] = await db`UPDATE checkout_orders SET session_id=${data.id} WHERE id=${snapshot.id}
       AND customer_id=${who.customer_id} AND workspace_id=${who.workspace_id} AND state='pending'
       AND stripe_customer_id=${customer} AND (session_id IS NULL OR session_id=${data.id}) RETURNING id`;
   const url = saved ? openUrl(data) : null;

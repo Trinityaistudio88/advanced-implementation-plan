@@ -14,7 +14,7 @@ type CheckoutState = {
 };
 
 export function LiveCheckout() {
-  const { t, lang } = useI18n();
+  const { t, tx, lang } = useI18n();
   const [state, setState] = useState<CheckoutState | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -53,10 +53,7 @@ export function LiveCheckout() {
       {state.pending ? (
         <div className="grid gap-2">
           <p className="text-sm">{t("An existing test checkout must be resolved first.")}</p>
-          <Button
-            disabled={busy || state.paused}
-            onClick={() => void checkout()}
-          >
+          <Button disabled={busy || state.paused} onClick={() => void checkout()}>
             {t("Resume test checkout")}
           </Button>
         </div>
@@ -73,7 +70,7 @@ export function LiveCheckout() {
                 disabled={busy || state.paused}
                 onClick={() => void checkout(tier)}
               >
-                {quote.product.name[lang]} · {formatMoney(quote.due, lang)}
+                {tx(quote.product.name)} · {formatMoney(quote.due, lang)}
               </Button>
             );
           })}
