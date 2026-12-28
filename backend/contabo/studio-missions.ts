@@ -14,7 +14,8 @@ const fromJson = <T>(v: unknown): T => (typeof v === "string" ? JSON.parse(v) : 
 export async function pollMissions(tx: SQL, who: OperationIdentity, tier: Tier, at: Date) {
   const active = await tx`SELECT id,criteria,autopilot_per_day FROM objectives
     WHERE status='active' AND autopilot_until>${at.toISOString()}
-    AND (deadline IS NULL OR deadline>=${at.toISOString().slice(0, 10)}::date)`;
+    AND (deadline IS NULL OR deadline>=${at.toISOString().slice(0, 10)}::date)
+    ORDER BY priority`;
   for (const o of active) {
     if (fromJson<Criterion[]>(o.criteria).every((c) => c.runId)) continue;
     const [busy] = await tx`SELECT 1 FROM workflow_runs r JOIN objective_workflows l

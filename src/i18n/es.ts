@@ -1991,4 +1991,12 @@ export const es: Record<string, string> = {
   "Example input (JSON)": "Entrada del ejemplo (JSON)",
   "Result must contain": "El resultado debe contener",
   "Add tested example": "Añadir ejemplo probado",
+  Priority: "Prioridad",
+  High: "Alta",
+  Normal: "Normal",
+  Low: "Baja",
+  Risks: "Riesgos",
+  "Never use these models (comma separated; end with / to block a provider)":
+    "No usar nunca estos modelos (separados por comas; termina con / para bloquear un proveedor)",
+  "Agents working at once, at most": "Máximo de agentes trabajando a la vez",
 };

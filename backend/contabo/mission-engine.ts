@@ -15,6 +15,7 @@ import type { Tier } from "../../src/domain/types";
 import { complete, scoped, type Complete, type CompletionResult } from "./gateway";
 import { selectedMemory } from "./memory";
 import type { OperationIdentity } from "./operations";
+import { modelPreferences } from "./model-preferences";
 
 export const LEASE_SECONDS = 90;
 export const MAX_RETRIES = 3;
@@ -138,7 +139,8 @@ async function settleBlocked(tx: SQL, who: OperationIdentity, missionId: string)
 async function claim(db: SQL, who: OperationIdentity, worker: string, now: Date) {
   return locked(db, who, async (tx, tier) => {
     const [running] = await tx`SELECT count(*)::int AS n FROM mission_tasks WHERE status='running'`;
-    let free = workforceLimits(tier).concurrency - running.n;
+    const { maxAgents } = await modelPreferences(tx);
+    let free = Math.min(workforceLimits(tier).concurrency, maxAgents ?? Infinity) - running.n;
     const claimed: Claimed[] = [];
     if (free <= 0) return claimed;
     const ready =

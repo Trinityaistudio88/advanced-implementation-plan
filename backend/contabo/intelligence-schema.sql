@@ -33,4 +33,8 @@ GRANT SELECT,INSERT,UPDATE ON workspace_budgets TO trinity_one_app;
 ALTER TABLE workspace_budgets ADD COLUMN IF NOT EXISTS daily_cents integer CHECK(daily_cents>=0);
 ALTER TABLE workspace_budgets ADD COLUMN IF NOT EXISTS monthly_cents integer CHECK(monthly_cents>=0);
 ALTER TABLE inference_runs ADD COLUMN IF NOT EXISTS cost_micros bigint CHECK(cost_micros>=0);
+-- Owner's routing preferences: which model first, which never, how many agents at once.
+ALTER TABLE workspace_budgets ADD COLUMN IF NOT EXISTS preferred_model text CHECK(length(preferred_model)<=200);
+ALTER TABLE workspace_budgets ADD COLUMN IF NOT EXISTS blocked_models jsonb NOT NULL DEFAULT '[]';
+ALTER TABLE workspace_budgets ADD COLUMN IF NOT EXISTS max_agents integer CHECK(max_agents BETWEEN 1 AND 20);
 COMMIT;

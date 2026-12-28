@@ -12,6 +12,7 @@ interface Budget {
     monthlyCents: number | null;
   };
   used: { day: number; month: number; dayCents: number; monthCents: number };
+  preferences?: { preferred: string | null; blocked: string[]; maxAgents: number | null };
 }
 
 const asLimit = (text: string) => (text.trim() ? Number(text) : null);
@@ -27,6 +28,9 @@ export function LiveBudget() {
   const [dailyUsd, setDailyUsd] = useState("");
   const [monthlyUsd, setMonthlyUsd] = useState("");
   const [notice, setNotice] = useState("");
+  const [preferred, setPreferred] = useState("");
+  const [blocked, setBlocked] = useState("");
+  const [agents, setAgents] = useState("");
   const load = useCallback(async (body?: object) => {
     try {
       const next: Budget = await callApi("budget", body);
@@ -35,6 +39,9 @@ export function LiveBudget() {
       setMonthly(String(next.limits.monthly ?? ""));
       setDailyUsd(asDollars(next.limits.dailyCents));
       setMonthlyUsd(asDollars(next.limits.monthlyCents));
+      setPreferred(next.preferences?.preferred ?? "");
+      setBlocked(next.preferences?.blocked.join(", ") ?? "");
+      setAgents(String(next.preferences?.maxAgents ?? ""));
       setNotice("");
     } catch (e) {
       setNotice(e instanceof Error ? e.message : "request_failed");
@@ -88,6 +95,24 @@ export function LiveBudget() {
       <p>
         {t("Used this month")}: ${(data.used.monthCents / 100).toFixed(2)}
       </p>
+      <label className="grid gap-1">
+        {t("Preferred model")}
+        <Input value={preferred} onChange={(e) => setPreferred(e.target.value)} />
+      </label>
+      <label className="grid gap-1">
+        {t("Never use these models (comma separated; end with / to block a provider)")}
+        <Input value={blocked} onChange={(e) => setBlocked(e.target.value)} />
+      </label>
+      <label className="grid gap-1">
+        {t("Agents working at once, at most")}
+        <Input
+          type="number"
+          min={1}
+          max={20}
+          value={agents}
+          onChange={(e) => setAgents(e.target.value)}
+        />
+      </label>
       {notice && (
         <p role="status" className="text-destructive">
           {notice}
@@ -101,6 +126,12 @@ export function LiveBudget() {
             monthly: asLimit(monthly),
             dailyCents: asCents(dailyUsd),
             monthlyCents: asCents(monthlyUsd),
+            preferred: preferred.trim() || null,
+            blocked: blocked
+              .split(",")
+              .map((m) => m.trim())
+              .filter(Boolean),
+            maxAgents: asLimit(agents),
           })
         }
       >

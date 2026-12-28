@@ -1,5 +1,6 @@
 import type { SQL } from "bun";
 import { scoped } from "./gateway";
+import { modelPreferences, parsePreferences } from "./model-preferences";
 import type { OperationIdentity } from "./operations";
 
 /** Owner-set ceiling on model use. Amounts are tokens; the usage journal stores milliunits, which
@@ -113,7 +114,11 @@ export async function budget(
   if (path !== "/v1/budget") return null;
   const report = async (tx: SQL, code: string) => {
     const { dayCost: _d, monthCost: _m, ...used } = await usage(tx);
-    return json(code, 200, { limits: await limits(tx), used });
+    return json(code, 200, {
+      limits: await limits(tx),
+      used,
+      preferences: await modelPreferences(tx),
+    });
   };
   if (req.method === "GET") return scoped(db, who, (tx) => report(tx, "ok"));
   if (req.method !== "POST") return json("method_not_allowed", 405);
@@ -124,6 +129,8 @@ export async function budget(
   const [daily, monthly, dailyCents, monthlyCents] = fields.map(
     (v) => (v ?? null) as number | null,
   );
+  const preferences = parsePreferences(body);
+  if (!preferences) return json("invalid_budget", 400);
   return scoped(db, who, async (tx) => {
     await tx`SELECT id FROM workspaces WHERE id=${who.workspace_id} AND customer_id=${who.customer_id} FOR UPDATE`;
     await tx`INSERT INTO workspace_budgets(workspace_id,customer_id,daily_tokens,monthly_tokens,daily_cents,monthly_cents)
@@ -131,6 +138,9 @@ export async function budget(
       ON CONFLICT(workspace_id) DO UPDATE SET daily_tokens=excluded.daily_tokens,
         monthly_tokens=excluded.monthly_tokens,daily_cents=excluded.daily_cents,
         monthly_cents=excluded.monthly_cents,updated_at=now()`;
+    const next = { ...(await modelPreferences(tx)), ...preferences };
+    await tx`UPDATE workspace_budgets SET preferred_model=${next.preferred},
+      blocked_models=${JSON.stringify(next.blocked)}::text::jsonb,max_agents=${next.maxAgents}`;
     await tx`INSERT INTO audit_events(customer_id,workspace_id,kind)
       VALUES(${who.customer_id},${who.workspace_id},'budget_changed')`;
     return report(tx, "saved");

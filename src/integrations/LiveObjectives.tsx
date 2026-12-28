@@ -11,6 +11,8 @@ interface Objective {
   status: string;
   deadline: string | null;
   next_action: string;
+  priority: number;
+  risks: string;
   criteria: Criterion[];
   progress: { met: number; total: number };
   workflowIds: string[];
@@ -165,6 +167,27 @@ export function LiveObjectives() {
                       </option>
                     ))}
                 </select>
+                <label className="flex items-center gap-2">
+                  {t("Priority")}
+                  <select
+                    className={select}
+                    value={o.priority}
+                    onChange={(e) => void post("update", { priority: Number(e.target.value) })}
+                  >
+                    <option value={1}>{t("High")}</option>
+                    <option value={2}>{t("Normal")}</option>
+                    <option value={3}>{t("Low")}</option>
+                  </select>
+                </label>
+                <Input
+                  aria-label={t("Risks")}
+                  placeholder={t("Risks")}
+                  defaultValue={o.risks}
+                  maxLength={2000}
+                  onBlur={(e) => {
+                    if (e.target.value !== o.risks) void post("update", { risks: e.target.value });
+                  }}
+                />
                 <Input
                   aria-label={t("Next action")}
                   placeholder={t("Next action")}

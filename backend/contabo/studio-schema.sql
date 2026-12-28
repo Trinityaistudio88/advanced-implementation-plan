@@ -130,6 +130,8 @@ CREATE TABLE IF NOT EXISTS objectives (
 );
 ALTER TABLE objectives ADD COLUMN IF NOT EXISTS autopilot_per_day integer CHECK(autopilot_per_day BETWEEN 1 AND 24);
 ALTER TABLE objectives ADD COLUMN IF NOT EXISTS autopilot_until timestamptz;
+ALTER TABLE objectives ADD COLUMN IF NOT EXISTS priority smallint NOT NULL DEFAULT 2 CHECK(priority BETWEEN 1 AND 3);
+ALTER TABLE objectives ADD COLUMN IF NOT EXISTS risks text NOT NULL DEFAULT '' CHECK(length(risks)<=2000);
 CREATE TABLE IF NOT EXISTS objective_workflows (
  objective_id uuid NOT NULL, workflow_id uuid NOT NULL,
  customer_id uuid NOT NULL, workspace_id uuid NOT NULL,
