@@ -26,6 +26,8 @@ export const FEATURES = {
   "integrations.expanded": "pro",
   "routines.advanced": "pro",
   "workforce.collaboration": "pro",
+  "actions.read": "essential",
+  "actions.write": "pro",
   "specialists.advanced": "omni",
   "workspace.multiBusiness": "omni",
   "ai.routing": "omni",
@@ -60,6 +62,11 @@ const LABELS: Record<Feature, { en: string; es: string }> = {
   "workforce.collaboration": {
     en: "Multi-specialist missions",
     es: "Misiones con varios especialistas",
+  },
+  "actions.read": { en: "Web research actions", es: "Acciones de consulta web" },
+  "actions.write": {
+    en: "Approved actions that change things",
+    es: "Acciones aprobadas que modifican cosas",
   },
   "specialists.advanced": {
     en: "Advanced specialist intelligence",

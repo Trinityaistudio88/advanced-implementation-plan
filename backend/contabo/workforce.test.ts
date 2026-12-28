@@ -1,5 +1,6 @@
 import { SQL } from "bun";
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import { scoped } from "./gateway";
 import { runWorkspace } from "./mission-engine";
 import { workforce } from "./workforce";
 
@@ -309,4 +310,38 @@ test("resuming when only the review remains still completes", async () => {
   await api(who, `/missions/${id}/resume`, {});
   await drain(who);
   expect((await get(who, id)).mission.status).toBe("completed");
+});
+
+test("specialists hand off through bounded typed messages and results are scored", async () => {
+  const who = await fixture();
+  const id = await start(who);
+  await drain(who);
+  const done = await get(who, id);
+  expect(done.messages.length).toBeGreaterThan(0);
+  expect(done.messages[0]).toMatchObject({ kind: "handoff" });
+  expect(done.mission.verification.scores).toMatchObject({ accuracy: 100, honesty: 100 });
+  const perf = await api(who, "/performance");
+  expect(perf.body.specialists[0].verified).toBeGreaterThan(0);
+});
+
+test("a plan can be revised before approval and keeps every version", async () => {
+  const who = await fixture();
+  const created = await api(who, "/missions", {
+    requestId: crypto.randomUUID(),
+    objective: COMPLEX,
+  });
+  const id = created.body.id;
+  const revised = await api(who, `/missions/${id}/replan`, {
+    instruction: "Focus on the Spanish market",
+  });
+  expect(revised.body.version).toBe(2);
+  const [plans] = await scoped(
+    db,
+    who,
+    async (tx) => tx`SELECT count(*)::int AS n FROM mission_plans WHERE mission_id=${id}`,
+  );
+  expect(plans.n).toBe(2);
+  await api(who, `/missions/${id}/approve`, {});
+  await drain(who);
+  expect((await api(who, `/missions/${id}/replan`, {})).status).toBe(409);
 });

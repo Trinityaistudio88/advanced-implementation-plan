@@ -5,6 +5,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { LiveComposerTools } from "./LiveComposerTools";
 import { useI18n } from "@/i18n";
 import { LiveAutomation } from "./LiveAutomation";
+import { LiveActions } from "./LiveActions";
 import { LiveWorkforce } from "./LiveWorkforce";
 import { callApi } from "./api";
 import { connectLive } from "./live/adapter";
@@ -206,6 +207,7 @@ export function LiveWorkspace() {
       {state === "ready" && (
         <>
           <LiveWorkforce />
+          <LiveActions />
           <div className="grid gap-2">
             <h3 className="font-semibold">{t("Plan an action")}</h3>
             <Input

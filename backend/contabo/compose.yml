@@ -18,6 +18,7 @@ services:
       - ./credit-schema.sql:/opt/trinity-one/credit-schema.sql:ro
       - ./connections-schema.sql:/opt/trinity-one/connections-schema.sql:ro
       - ./workforce-schema.sql:/opt/trinity-one/workforce-schema.sql:ro
+      - ./actions-schema.sql:/opt/trinity-one/actions-schema.sql:ro
     networks: [private]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U trinity_one_owner -d trinity_one"]
@@ -114,9 +115,61 @@ services:
     mem_limit: 256m
     security_opt: ["no-new-privileges:true"]
     cap_drop: ["ALL"]
+  action-worker:
+    build:
+      context: ../..
+      dockerfile: backend/contabo/Dockerfile.actions
+    restart: unless-stopped
+    environment:
+      DB_HOST: database
+      DB_NAME: trinity_one
+      DB_USER: trinity_one_app
+      DB_PASSWORD: ${TRINITY_ONE_DB_APP_PASSWORD:?required}
+      TRINITY_BYOK_VAULT_KEY: ${TRINITY_BYOK_VAULT_KEY:-}
+      TRINITY_BROWSER_TOKEN: ${TRINITY_BROWSER_TOKEN:?required}
+    depends_on:
+      database:
+        condition: service_healthy
+    networks: [private, outbound, browserlink]
+    mem_limit: 256m
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+  # Renders untrusted pages: no database network, no vault key, no model or billing secrets.
+  browser:
+    build:
+      context: ../..
+      dockerfile: backend/contabo/Dockerfile.actions
+    command: ["bun", "backend/contabo/runtimes/browser-service.ts"]
+    restart: unless-stopped
+    environment:
+      TRINITY_BROWSER_TOKEN: ${TRINITY_BROWSER_TOKEN:?required}
+    networks: [browserlink, web]
+    mem_limit: 1g
+    shm_size: 256m
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+  # Only started by CI: `docker compose --profile test run --rm action-tests`.
+  action-tests:
+    profiles: ["test"]
+    build:
+      context: ../..
+      dockerfile: backend/contabo/Dockerfile.actions
+    command: ["bun", "test", "backend/contabo/runtimes/actions.test.ts"]
+    environment:
+      DB_HOST: database
+      DB_PASSWORD: ${TRINITY_ONE_DB_APP_PASSWORD:?required}
+    depends_on:
+      database:
+        condition: service_healthy
+    networks: [private]
+    mem_limit: 1g
+    shm_size: 256m
 volumes:
   database:
 networks:
   private:
     internal: true
   outbound:
+  web:
+  browserlink:
+    internal: true

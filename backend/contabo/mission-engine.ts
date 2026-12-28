@@ -6,6 +6,7 @@ import { canTransition, isTerminal, type MissionStatus } from "../../src/domain/
 import {
   inspectOutput,
   parseReview,
+  scoreOutputs,
   type Finding,
   type Outcome,
 } from "../../src/domain/workforce/verification";
@@ -31,6 +32,24 @@ export async function emit(
 ) {
   await tx`INSERT INTO mission_events(mission_id,customer_id,workspace_id,kind,detail)
     VALUES(${missionId},${who.customer_id},${who.workspace_id},${kind},${JSON.stringify(detail)}::text::jsonb)`;
+}
+
+export const MAX_MESSAGES = 60;
+
+/** Typed, bounded record of everything passed between specialists. Bodies are references
+ * or findings, never hidden reasoning, and the cap stops runaway agent conversations. */
+export async function message(
+  tx: SQL,
+  who: OperationIdentity,
+  missionId: string,
+  kind: "handoff" | "correction_request",
+  from: string,
+  to: string,
+  body: string,
+) {
+  await tx`INSERT INTO mission_messages(mission_id,customer_id,workspace_id,kind,sender,recipient,body)
+    SELECT ${missionId},${who.customer_id},${who.workspace_id},${kind},${from},${to},${body.slice(0, 1000)}
+    WHERE (SELECT count(*) FROM mission_messages WHERE mission_id=${missionId})<${MAX_MESSAGES}`;
 }
 
 /** The only writer of mission status. Illegal transitions are refused, not coerced. */
@@ -237,6 +256,18 @@ async function record(
         task: task.key,
         model: result.modelId,
       });
+      const next = await tx`SELECT key FROM mission_tasks WHERE mission_id=${task.mission_id}
+        AND depends_on ? ${task.key} ORDER BY key`;
+      for (const n of next)
+        await message(
+          tx,
+          who,
+          task.mission_id,
+          "handoff",
+          task.key,
+          n.key,
+          "Result of " + task.key,
+        );
       await advance(tx, who, task.mission_id);
       return;
     }
@@ -295,6 +326,7 @@ async function advance(tx: SQL, who: OperationIdentity, missionId: string) {
   const verification = {
     outcome,
     findings,
+    scores: scoreOutputs(findings, work.length),
     method: review ? "deterministic+independent_model" : "deterministic",
     reviewer: review?.agent_id ?? null,
     evaluatedAt: new Date().toISOString(),
@@ -317,6 +349,9 @@ async function advance(tx: SQL, who: OperationIdentity, missionId: string) {
     if (used.n + redo.length <= m.budget_calls) {
       for (const r of rows.filter((x: { key: string }) => redo.includes(x.key))) {
         const issues = findings.filter((f) => f.task === r.key || !f.task);
+        if (review && r.kind === "work")
+          for (const f of issues)
+            await message(tx, who, missionId, "correction_request", review.key, r.key, f.issue);
         await tx`UPDATE mission_tasks SET status='queued',retries=0,output=NULL,
           findings=${JSON.stringify(r.kind === "work" ? issues : [])}::text::jsonb WHERE id=${r.id}`;
       }
