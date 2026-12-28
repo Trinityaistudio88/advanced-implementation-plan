@@ -42,6 +42,8 @@ CREATE TABLE IF NOT EXISTS push_subscriptions (
  FOREIGN KEY(customer_id,workspace_id) REFERENCES workspaces(customer_id,id) ON DELETE CASCADE
 );
 ALTER TABLE workspace_notifications ADD COLUMN IF NOT EXISTS pushed_at timestamptz;
+-- Process liveness only; holds nothing about any tenant.
+CREATE TABLE IF NOT EXISTS worker_heartbeats (name text PRIMARY KEY, seen_at timestamptz NOT NULL);
 CREATE INDEX IF NOT EXISTS automation_due ON automation_schedules(workspace_id,next_at) WHERE enabled;
 CREATE INDEX IF NOT EXISTS notification_unread ON workspace_notifications(workspace_id,created_at) WHERE read_at IS NULL;
 DO $$ DECLARE tbl text; BEGIN
@@ -52,7 +54,8 @@ DO $$ DECLARE tbl text; BEGIN
  EXECUTE format('CREATE POLICY tenant_scope ON %I TO trinity_one_app USING (customer_id::text=current_setting(''trinity.customer_id'',true) AND workspace_id::text=current_setting(''trinity.workspace_id'',true)) WITH CHECK (customer_id::text=current_setting(''trinity.customer_id'',true) AND workspace_id::text=current_setting(''trinity.workspace_id'',true))',tbl);
  END LOOP;
 END $$;
-GRANT SELECT,INSERT,UPDATE ON automation_schedules,workspace_notifications,inbox_preferences TO trinity_one_app;
+GRANT SELECT,INSERT,UPDATE ON automation_schedules,workspace_notifications,inbox_preferences,worker_heartbeats TO trinity_one_app;
+GRANT DELETE ON workspace_notifications TO trinity_one_app;
 GRANT SELECT,INSERT,UPDATE,DELETE ON push_subscriptions TO trinity_one_app;
 GRANT SELECT,INSERT ON automation_runs TO trinity_one_app;
 COMMIT;

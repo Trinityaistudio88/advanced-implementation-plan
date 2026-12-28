@@ -1,5 +1,6 @@
 import { SQL } from "bun";
 import { processWorkspace } from "./automation";
+import { beat } from "./health";
 const db = new SQL({
   hostname: Bun.env["DB_HOST"] ?? "database",
   database: Bun.env["DB_NAME"] ?? "trinity_one",
@@ -15,6 +16,7 @@ process.on("SIGINT", () => {
   stopping = true;
 });
 while (!stopping) {
+  await beat(db, "scheduler");
   try {
     // Keyset traversal avoids a fixed first-page starvation problem. Each transaction
     // rechecks active entitlement under lock and RLS scopes every data access.
