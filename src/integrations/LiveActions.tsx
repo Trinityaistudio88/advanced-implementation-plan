@@ -23,7 +23,12 @@ type Overview = {
   actions: Action[];
   connections: { id: string; kind: string; name: string; status: string; tools: McpTool[] }[];
   watches: { id: string; url: string; cadence_hours: number }[];
-  providers: { id: string; label: string; operations: { name: string; required: string[] }[] }[];
+  providers: {
+    id: string;
+    label: string;
+    setup: string;
+    operations: { name: string; required: string[] }[];
+  }[];
   googleAvailable: boolean;
 };
 type Evidence = { id: string; kind: string; content: string | null };
@@ -412,6 +417,11 @@ export function LiveActions() {
                 </option>
               ))}
           </select>
+          {provider !== "mcp" && (
+            <p className="text-xs text-muted-foreground">
+              {t(data.providers.find((p) => p.id === provider)?.setup ?? "")}
+            </p>
+          )}
           {fields.map((field) => {
             const text = {
               name: t("Connection name"),
@@ -433,12 +443,16 @@ export function LiveActions() {
           <Button
             disabled={
               busy ||
-              !server.name.trim() ||
-              (provider === "mcp" ? !server.url.trim() : !server.token.trim())
+              (provider === "mcp"
+                ? !server.name.trim() || !server.url.trim()
+                : !server.token.trim())
             }
             onClick={() =>
               void run(async () => {
-                await callApi("actions/connections", { ...server, provider });
+                // An app's own name is a good enough default.
+                const name =
+                  server.name.trim() || data.providers.find((p) => p.id === provider)?.label;
+                await callApi("actions/connections", { ...server, name, provider });
                 setServer({ name: "", url: "", token: "" });
               })
             }

@@ -357,6 +357,8 @@ async function overview(tx: SQL, who: OperationIdentity, tier: Tier) {
     providers: Object.entries(CONNECTORS).map(([id, c]) => ({
       id,
       label: c.label,
+      setup: c.setup,
+
       operations: Object.entries(c.operations as Connector["operations"]).map(([name, o]) => ({
         name,
         required: o.required,
