@@ -30,6 +30,23 @@ describe("backend proxy", () => {
     expect(isBackendPath("https://app.example/v1/me")).toBe(true);
     expect(isBackendPath("https://app.example/actions")).toBe(false);
   });
+  it("keeps the headers that machine senders authenticate with", async () => {
+    let got = new Headers();
+    const names = ["x-hub-signature-256", "x-github-event", "x-trinity-ghl-secret"];
+    await proxyToBackend(
+      new Request("https://app.example/v1/webhooks/ghl", {
+        method: "POST",
+        headers: Object.fromEntries(names.map((n) => [n, "v"])),
+        body: "{}",
+      }),
+      "https://api.example",
+      (async (_url: unknown, init?: RequestInit) => {
+        got = new Headers(init?.headers);
+        return new Response("{}");
+      }) as typeof fetch,
+    );
+    expect(names.map((n) => got.get(n))).toEqual(["v", "v", "v"]);
+  });
   it("forwards to the configured origin with an allow-list of headers", async () => {
     const send = vi.fn(async (_url: unknown, _init?: unknown) => {
       return new Response("{}", { headers: { "set-cookie": "s=1", "x-internal": "1" } });

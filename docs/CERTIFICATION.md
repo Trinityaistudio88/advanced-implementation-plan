@@ -1,0 +1,102 @@
+# Production certification
+
+**Verdict: NOT CERTIFIED.** The code is merged and passes its automated checks. Nothing has been
+deployed by this work, and no live account, real payment or physical phone has been used.
+
+Statuses: **VERIFIED**, **IMPLEMENTED — NOT LIVE VERIFIED**, **PARTIAL**, **BLOCKED**, **FAILED**,
+**NOT IMPLEMENTED**.
+
+## Summary
+
+| Area                                     | Status                          | Why                                                         |
+| ---------------------------------------- | ------------------------------- | ----------------------------------------------------------- |
+| Camera, photo and PDF understanding      | IMPLEMENTED — NOT LIVE VERIFIED | Real model not asked about a picture                        |
+| Voice conversation                       | IMPLEMENTED — NOT LIVE VERIFIED | Browser speech recognition, tested with a mocked microphone |
+| Connections (incl. GoHighLevel, HubSpot) | IMPLEMENTED — NOT LIVE VERIFIED | No real accounts                                            |
+| Licenses, packs, credits, GHL reconcile  | IMPLEMENTED — NOT LIVE VERIFIED | Stripe stand-in in tests; live keys are refused by design   |
+| Onboarding, diagnosis, support           | IMPLEMENTED — NOT LIVE VERIFIED |                                                             |
+| Phone installation and notifications     | PARTIAL                         | Simulated screens only                                      |
+| Security review                          | PARTIAL                         | Internal review; no outside audit or penetration test       |
+| Performance                              | PARTIAL                         | Local, one account, little data                             |
+| Infrastructure commissioning             | BLOCKED                         | Needs the owner's server                                    |
+| Real test purchases, every combination   | BLOCKED                         | Needs the owner's Stripe test account and server            |
+| Device client (control of the phone)     | NOT IMPLEMENTED                 |                                                             |
+
+## Simulated phone pass
+
+Signed in against the real API and a local database, iPhone 13 and Pixel 7 emulation in Chrome
+(not Safari or WebKit): 23 screens loaded with no page error, no failed `/v1` call and no
+horizontal overflow. axe-core (WCAG 2.2 AA) found one unlabeled button on the home screen for
+signed-in users; it is fixed. Chrome reported no manifest error and no installability error other
+than the one caused by the private test window.
+
+## Performance
+
+`bun backend/contabo/loadtest.ts`, 500 requests per route, 20 at a time, 2 CPU cores, PostgreSQL 16:
+all returned 200. Slowest route `/v1/command`: median 20 ms, 95th percentile 46 ms. This says
+nothing about a filled database, many accounts, model latency or the public network.
+
+## Security review
+
+Fixed:
+
+- The web address dropped the GitHub and GoHighLevel authentication headers, so those webhooks
+  would have been rejected if sent there.
+- App pages had no `nosniff` or referrer policy.
+- Four dependency advisories in build and test tools, updated within their ranges.
+
+Checked: tenant isolation tests (forced row-level security), signed webhooks, 256 KiB request cap,
+same-origin check on changes, `HttpOnly; Secure; SameSite=Strict` session cookie, sign-in email
+limit per address, no key pattern or `.env` file in the repository.
+
+Open:
+
+| Risk                                                                  | What to do                                           |
+| --------------------------------------------------------------------- | ---------------------------------------------------- |
+| Sign-in requests are limited per address, not per caller              | Add a rate limit for `/v1/auth/request` at the proxy |
+| No Content-Security-Policy and no frame restriction (builder preview) | Add at the host once the final domain is fixed       |
+| One dependency advisory remains (`bun audit`)                         | Needs a major upgrade of a build tool                |
+| No outside security audit                                             | Commission one before selling widely                 |
+
+## What only you can do
+
+### 1. Commission the server
+
+1. Back up (`backend/contabo/backup.sh`, see `RECOVERY.md`) and restore that backup once somewhere else.
+2. Apply `intelligence`, `automation`, `actions`, `studio` and `commerce` schema files.
+3. Set the settings in `backend/contabo/.env.example`, then `docker compose up -d --build`.
+4. `docker compose run --rm api bun backend/contabo/preflight.ts` until nothing says MISSING.
+5. Point an uptime monitor at `/health/workers`. Publish the web app in Lovable.
+6. Run `loadtest.ts` against the server.
+
+### 2. Test purchases (Stripe test mode, card 4242 4242 4242 4242)
+
+Use a new email for each starting plan. After every purchase, check the plan on `/license`.
+
+| Starting plan | Buy                                                    |
+| ------------- | ------------------------------------------------------ |
+| None          | Essential, Pro, Omni; each with and without QuickStart |
+| Essential     | Pro, Omni, QuickStart; each upgrade with QuickStart    |
+| Pro           | Omni, QuickStart, Omni with QuickStart                 |
+| Omni          | QuickStart                                             |
+| Any plan      | Each AI credit pack offered                            |
+
+Also: cancel one checkout, refund one plan and one pack (access must be removed), send one
+GoHighLevel sale, then run `reconcile.ts` and confirm nothing is left unmatched. The automated test
+covers every combination, including the 31 that must be refused.
+
+### 3. Phones (one current iPhone, one current Android)
+
+| Check                                                   | iPhone | Android |
+| ------------------------------------------------------- | ------ | ------- |
+| Install from `/install`, opens without browser bars     |        |         |
+| Sign in from the email link                             |        |         |
+| Turn on notifications (iPhone: from the installed app)  |        |         |
+| Notification arrives with the app closed, opens the app |        |         |
+| Take a photo and ask about it                           |        |         |
+| Attach a PDF and ask about it                           |        |         |
+| Hold a spoken conversation; stop it                     |        |         |
+| Approve a pending action                                |        |         |
+| Emergency stop                                          |        |         |
+| Lose the network, reopen: an error, not stale data      |        |         |
+| VoiceOver / TalkBack reads the main screen              |        |         |

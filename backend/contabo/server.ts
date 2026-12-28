@@ -21,7 +21,7 @@ const db = new SQL({
   database: env["DB_NAME"] ?? "trinity_one",
   username: env["DB_USER"] ?? "trinity_one_app",
   password: env["DB_PASSWORD"] ?? "",
-  port: 5432,
+  port: Number(env["DB_PORT"] ?? 5432),
   max: 8,
 });
 const appUrl = env["PUBLIC_APP_URL"] ?? "";
