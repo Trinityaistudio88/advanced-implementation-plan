@@ -1976,4 +1976,11 @@ export const es: Record<string, string> = {
   "Only on this date": "Solo en esta fecha",
   content: "contenido",
   template: "plantilla",
+  "Background services": "Servicios en segundo plano",
+  running: "en marcha",
+  "not responding": "sin respuesta",
+  "Needs recovery": "Requiere recuperación",
+  "paused after failures": "en pausa por fallos",
+  "with unknown outcome": "con resultado desconocido",
+  "not picked up": "sin atender",
 };

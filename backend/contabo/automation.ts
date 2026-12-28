@@ -4,6 +4,7 @@ import { heldSince, inboxPreferences, saveInboxPreferences, sendDigest } from ".
 import type { OperationIdentity } from "./operations";
 import { pushState, subscribe, unsubscribe } from "./push";
 import { pushConfig } from "./web-push";
+import { applyRetention, raiseWarnings } from "./warnings";
 
 const uuid = (v: unknown): v is string =>
   typeof v === "string" &&
@@ -122,6 +123,8 @@ export async function processWorkspace(db: SQL, who: OperationIdentity, at = new
       if (n) notices++;
     }
     notices += await sendDigest(tx, who, at);
+    notices += await raiseWarnings(tx, who, at);
+    await applyRetention(tx, at);
     if (!enabled(w.tier)) return { runs, notices };
     const schedules =
       await tx`SELECT * FROM automation_schedules WHERE enabled AND next_at<=${now} ORDER BY next_at LIMIT 25 FOR UPDATE`;

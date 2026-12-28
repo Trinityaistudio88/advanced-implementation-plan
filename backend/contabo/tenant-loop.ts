@@ -1,4 +1,5 @@
 import { SQL } from "bun";
+import { beat, type WORKERS } from "./health";
 import type { OperationIdentity } from "./operations";
 
 const PARALLEL_WORKSPACES = 5;
@@ -15,7 +16,7 @@ export const workerDatabase = (max: number) =>
 /** Shared worker shell: visits every active tenant, bounded, until asked to stop. */
 export async function tenantLoop(
   db: SQL,
-  name: string,
+  name: (typeof WORKERS)[number],
   tick: (who: OperationIdentity) => Promise<number>,
   idleMs: number,
 ) {
@@ -24,6 +25,7 @@ export async function tenantLoop(
   process.on("SIGINT", () => (stopping = true));
   while (!stopping) {
     let done = 0;
+    await beat(db, name);
     try {
       let cursor = "00000000-0000-0000-0000-000000000000";
       while (!stopping) {

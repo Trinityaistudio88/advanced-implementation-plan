@@ -6,6 +6,8 @@ import { complete, scoped } from "./gateway";
 import { objectives } from "./objectives";
 import { studio, webhook } from "./studio";
 import { automation, processWorkspace } from "./automation";
+import { beat } from "./health";
+import { applyRetention } from "./warnings";
 import { command } from "./command";
 import { runWorkflows } from "./studio-engine";
 import {
@@ -802,4 +804,45 @@ test("a model cannot choose where a request goes", async () => {
     }),
   );
   expect(published.body.errors).toEqual(["open:destination_must_be_fixed"]);
+});
+
+test("warnings are raised once, and retention removes only old read notices", async () => {
+  const who = await fixture();
+  await scoped(db, who, async (tx) => {
+    await tx`INSERT INTO objectives(customer_id,workspace_id,title,criteria,deadline)
+      VALUES(${who.customer_id},${who.workspace_id},'Ship','[]'::jsonb,current_date + 1)`;
+    await tx`INSERT INTO workspace_budgets(workspace_id,customer_id,daily_tokens)
+      VALUES(${who.workspace_id},${who.customer_id},0)`;
+  });
+  await processWorkspace(db, who);
+  await processWorkspace(db, who);
+  const titles = async () => (await inbox(who)).map((n: { title: string }) => n.title).sort();
+  expect(await titles()).toEqual(["AI usage limit", "Ship"]);
+
+  const old = () =>
+    scoped(
+      db,
+      who,
+      async (tx) => tx`UPDATE workspace_notifications
+      SET created_at=now()-interval '90 days',read_at=CASE WHEN title='Ship' THEN now() END`,
+    );
+  await old();
+  await scoped(db, who, (tx) => applyRetention(tx, new Date()));
+  expect(await titles()).toHaveLength(2);
+  Bun.env["TRINITY_RETENTION_DAYS"] = "30";
+  await scoped(db, who, (tx) => applyRetention(tx, new Date()));
+  delete Bun.env["TRINITY_RETENTION_DAYS"];
+  expect(await titles()).toEqual(["AI usage limit"]);
+});
+
+test("the overview reports which workers have been heard from", async () => {
+  const who = await fixture();
+  await beat(db, "mission");
+  const req = new Request("https://unit.test/v1/command");
+  const body = await (await command(db, req, who, "/v1/command"))!.json();
+  const state = Object.fromEntries(
+    body.workers.map((w: { name: string; alive: boolean }) => [w.name, w.alive]),
+  );
+  expect(state["mission"]).toBe(true);
+  expect(body.recovery).toEqual({ suspended: 0, unknown: 0, stuck: 0 });
 });

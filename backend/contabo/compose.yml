@@ -84,6 +84,7 @@ services:
     command: ["bun", "backend/contabo/worker.ts"]
     restart: unless-stopped
     environment:
+      TRINITY_RETENTION_DAYS: ${TRINITY_RETENTION_DAYS:-}
       DB_HOST: database
       DB_NAME: trinity_one
       DB_USER: trinity_one_app
@@ -185,7 +186,13 @@ services:
     build:
       context: ../..
       dockerfile: backend/contabo/Dockerfile.actions
-    command: ["bun", "test", "backend/contabo/runtimes/actions.test.ts", "backend/contabo/runtimes/egress.test.ts"]
+    command:
+      [
+        "bun",
+        "test",
+        "backend/contabo/runtimes/actions.test.ts",
+        "backend/contabo/runtimes/egress.test.ts",
+      ]
     environment:
       DB_HOST: database
       DB_PASSWORD: ${TRINITY_ONE_DB_APP_PASSWORD:?required}
