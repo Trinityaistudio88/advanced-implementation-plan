@@ -15,6 +15,7 @@ import { dailyLimit, inferenceConfiguration, scoped } from "./gateway";
 import { emit, fromJson, MAX_CORRECTIONS, systemAgentSnapshot, transition } from "./mission-engine";
 import { selectedMemory, validMemorySelection } from "./memory";
 import type { OperationIdentity } from "./operations";
+import { actionSources } from "./actions";
 
 const json = (code: string, status = 200, extra: object = {}) =>
   Response.json(
@@ -188,6 +189,7 @@ async function createMission(tx: SQL, who: OperationIdentity, tier: Tier, input:
     modelId,
     agentIds,
     teamId,
+    actionIds = [],
   } = input;
   if (
     !uuid(requestId) ||
@@ -195,6 +197,9 @@ async function createMission(tx: SQL, who: OperationIdentity, tier: Tier, input:
     (scope !== "personal" && scope !== "business") ||
     !validDocumentContext(documentText) ||
     !validMemorySelection(memoryIds) ||
+    !Array.isArray(actionIds) ||
+    actionIds.length > 3 ||
+    !actionIds.every(uuid) ||
     (modelId !== undefined && !text(modelId, 140)) ||
     (agentIds !== undefined &&
       !(
@@ -221,7 +226,11 @@ async function createMission(tx: SQL, who: OperationIdentity, tier: Tier, input:
     if (!team) return json("not_found", 404);
     pinned = fromJson<string[]>(team.members);
   }
-  const draft = await draftMission(tx, tier, objective, documentText, pinned);
+  // Verified action evidence becomes mission source material, treated as data like any document.
+  const sources = actionIds.length ? await actionSources(tx, actionIds) : "";
+  if (sources === null) return json("action_evidence_unavailable", 409);
+  const document = [documentText, sources].filter(Boolean).join("\n\n").slice(0, 8000);
+  const draft = await draftMission(tx, tier, objective, document, pinned);
   if (draft === "direct") return json("direct", 200, { mode: "direct" });
   if (draft === "invalid_member") return json("invalid_member", 400);
   if (draft === "upgrade_required") return json("upgrade_required", 403);
@@ -242,7 +251,7 @@ async function createMission(tx: SQL, who: OperationIdentity, tier: Tier, input:
   const [m] =
     await tx`INSERT INTO missions(customer_id,workspace_id,request_id,scope,objective,status,classification,explanation,options,document,budget_calls)
     VALUES(${who.customer_id},${who.workspace_id},${requestId},${scope},${objective.trim()},${status},
-    ${JSON.stringify(classification)}::text::jsonb,${explanation},${JSON.stringify(options)}::text::jsonb,${documentText},${budget}) RETURNING id`;
+    ${JSON.stringify(classification)}::text::jsonb,${explanation},${JSON.stringify(options)}::text::jsonb,${document},${budget}) RETURNING id`;
   await emit(tx, who, m.id, "mission_created");
   const plan = draft === "clarify" ? [] : await writePlan(tx, who, m.id, 1, draft);
   return json(status, 201, {
@@ -320,6 +329,45 @@ async function command(
     await writePlan(tx, who, id, m.plan_version, draft);
     return done("awaiting_approval");
   }
+  if (action === "replan") {
+    const { instruction, agentIds } = input;
+    // Only before any work has produced a result, so nothing paid for is thrown away.
+    const [started] =
+      await tx`SELECT count(*)::int AS n FROM mission_tasks WHERE mission_id=${id} AND (status<>'queued' OR attempt>0)`;
+    if (m.status !== "awaiting_approval" || started.n) return json("illegal_state", 409);
+    if (
+      (instruction !== undefined && !text(instruction, 1000)) ||
+      (agentIds !== undefined &&
+        !(
+          Array.isArray(agentIds) &&
+          agentIds.length &&
+          agentIds.every((a) => typeof a === "string")
+        ))
+    )
+      return json("invalid_replan", 400);
+    const objective = [m.objective, instruction?.toString().trim()]
+      .filter(Boolean)
+      .join("\n")
+      .slice(0, 4000);
+    const draft = await draftMission(
+      tx,
+      tier,
+      objective,
+      m.document,
+      (agentIds as string[] | undefined) ?? null,
+    );
+    if (draft === "upgrade_required") return json("upgrade_required", 403);
+    if (typeof draft === "string") return json("invalid_replan", 422);
+    const version = m.plan_version + 1;
+    const tasks = draft.members.length + (draft.reviewer ? 1 : 0);
+    const options = { ...fromJson<object>(m.options), agents: agentSnapshots(draft.members) };
+    await tx`DELETE FROM mission_tasks WHERE mission_id=${id}`;
+    await tx`UPDATE missions SET objective=${objective},explanation=${explain(draft)},plan_version=${version},
+      options=${JSON.stringify(options)}::text::jsonb,
+      budget_calls=${Math.min(40, tasks * (MAX_CORRECTIONS + 1))},updated_at=now() WHERE id=${id}`;
+    const plan = await writePlan(tx, who, id, version, draft);
+    return json("awaiting_approval", 200, { version, plan });
+  }
   if (action === "rate") {
     const rating = Number(input["rating"]);
     if (!Number.isInteger(rating) || rating < 1 || rating > 5) return json("invalid_rating", 400);
@@ -379,7 +427,10 @@ async function detail(tx: SQL, tier: Tier, id: string) {
     COALESCE(SUM((r.usage->>'output')::bigint),0)::int AS output
     FROM mission_attempts a JOIN inference_runs r ON r.request_id=a.request_id AND r.status<>'released'
     WHERE a.mission_id=${id}`;
+  const messages =
+    await tx`SELECT kind,sender,recipient,body,created_at FROM mission_messages WHERE mission_id=${id} ORDER BY id`;
   return json("ok", 200, {
+    messages,
     mission: {
       ...m,
       classification: fromJson(m.classification),
@@ -392,6 +443,23 @@ async function detail(tx: SQL, tier: Tier, id: string) {
     artifacts,
     usage,
   });
+}
+
+/** Measured from this workspace's own missions; nothing is estimated. */
+async function performance(tx: SQL) {
+  const specialists = await tx`SELECT t.agent_id,max(t.agent_name) AS name,
+    count(*)::int AS tasks,
+    count(*) FILTER (WHERE m.status='completed')::int AS verified,
+    count(*) FILTER (WHERE t.findings<>'[]'::jsonb)::int AS corrected,
+    avg(m.rating)::float8 AS rating
+    FROM mission_tasks t JOIN missions m ON m.id=t.mission_id
+    WHERE t.kind='work' AND m.status IN ('completed','partially_completed','failed')
+    GROUP BY t.agent_id ORDER BY tasks DESC LIMIT 100`;
+  const statuses = await tx`SELECT status,count(*)::int AS n,
+    avg(EXTRACT(EPOCH FROM completed_at-created_at))::float8 AS seconds FROM missions GROUP BY status`;
+  const attempts =
+    await tx`SELECT outcome,count(*)::int AS n FROM mission_attempts GROUP BY outcome`;
+  return json("ok", 200, { specialists, missions: statuses, attempts });
 }
 
 async function saveAgent(
@@ -489,6 +557,17 @@ export async function workforce(
     let m: RegExpExecArray | null;
     if (req.method === "GET") {
       if (path === "/v1/workforce") return overview(tx, tier);
+      if (path === "/v1/workforce/performance") return performance(tx);
+      if ((m = route(path, "/agents/:id/versions"))) {
+        const versions =
+          await tx`SELECT version,config,created_at FROM workforce_agent_versions WHERE agent_id=${m[1]!} ORDER BY version DESC`;
+        return json("ok", 200, {
+          versions: versions.map((v: { config: unknown }) => ({
+            ...v,
+            config: fromJson(v.config),
+          })),
+        });
+      }
       if ((m = route(path, "/missions/:id"))) return detail(tx, tier, m[1]!);
       if ((m = route(path, "/missions/:id/events"))) {
         const after = Number(new URL(req.url).searchParams.get("after") ?? 0);
@@ -517,7 +596,7 @@ export async function workforce(
     }
     if (req.method !== "POST") return json("method_not_allowed", 405);
     if (path === "/v1/workforce/missions") return createMission(tx, who, tier, input);
-    if ((m = route(path, "/missions/:id/(approve|pause|resume|cancel|clarify|rate|delete)")))
+    if ((m = route(path, "/missions/:id/(approve|pause|resume|cancel|clarify|replan|rate|delete)")))
       return command(tx, who, tier, m[1]!, m[2]!.toLowerCase(), input);
     if (path === "/v1/workforce/agents") return saveAgent(tx, who, tier, null, input);
     if ((m = route(path, "/agents/:id"))) return saveAgent(tx, who, tier, m[1]!, input);

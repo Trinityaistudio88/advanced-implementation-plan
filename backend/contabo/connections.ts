@@ -37,7 +37,8 @@ export function vaultConfig(env = Bun.env) {
   }
 }
 type VaultConfig = NonNullable<ReturnType<typeof vaultConfig>>;
-type Binding = OperationIdentity & { provider: Provider; version: string };
+/** `provider` names what the secret belongs to, so ciphertext cannot be moved between uses. */
+type Binding = OperationIdentity & { provider: string; version: string };
 const aad = (b: Binding) =>
   encoder.encode(JSON.stringify([b.customer_id, b.workspace_id, b.provider, b.version]));
 async function key(raw: string) {

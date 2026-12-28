@@ -1,0 +1,12 @@
+{
+  "name": "trinity-one-action-runtimes",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "playwright-core": "1.63.0"
+  },
+  "devDependencies": {
+    "zod": "4"
+  }
+}

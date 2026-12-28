@@ -3,6 +3,7 @@ import { operations } from "./operations";
 import { automation } from "./automation";
 import { intelligence } from "./intelligence";
 import { workforce } from "./workforce";
+import { actions } from "./actions";
 import { connections } from "./connections";
 import { decodePacks, decodeSkus, verifiedOrders } from "./orders";
 import { buildOrder, type PackId, type Sku } from "../../src/domain/pricing";
@@ -289,7 +290,8 @@ async function handle(req: Request) {
     (await automation(db, req, who, path)) ??
     (await connections(db, req, who, path)) ??
     (await intelligence(db, req, who, path)) ??
-    (await workforce(db, req, who, path));
+    (await workforce(db, req, who, path)) ??
+    (await actions(db, req, who, path));
   if (runtime) return runtime;
   if (path === "/v1/me" && req.method === "GET")
     return json("ok", 200, {

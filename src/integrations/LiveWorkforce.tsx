@@ -24,7 +24,14 @@ type Overview = {
   limits: { customAgents: number; teams: number; specialists: number };
 };
 type Detail = {
-  mission: { verification: { outcome: string; findings: { issue: string }[] } | null };
+  mission: {
+    verification: {
+      outcome: string;
+      findings: { issue: string }[];
+      scores?: Record<string, number>;
+    } | null;
+  };
+  messages: { kind: string; sender: string; recipient: string; body: string }[];
   tasks: { key: string; agent_name: string; status: string; depends_on: string[] }[];
   artifacts: { id: string; version: number }[];
   usage: { calls: number; input: number; output: number };
@@ -52,6 +59,12 @@ const LABELS: Record<string, string> = {
   correction_required: "Unresolved issues",
   requires_human_review: "Needs your review",
   unable_to_verify: "Could not be verified",
+  completeness: "Completeness",
+  accuracy: "Calculations",
+  sourcing: "Sources",
+  honesty: "No false claims",
+  review: "Independent review",
+  correction_request: "Correction requested",
 };
 const ACTIVE = ["queued", "running", "verifying", "correcting"];
 const FINISHED = ["completed", "partially_completed", "failed", "cancelled", "expired"];
@@ -71,6 +84,10 @@ export function LiveWorkforce() {
   const [teamName, setTeamName] = useState("");
   const [members, setMembers] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
+  const [revision, setRevision] = useState("");
+  const [stats, setStats] = useState<
+    { agent_id: string; name: string; tasks: number; verified: number }[] | null
+  >(null);
 
   const openId = open?.id;
   const refresh = useCallback(async () => {
@@ -268,6 +285,41 @@ export function LiveWorkforce() {
                     </li>
                   ))}
                 </ol>
+                {m.status === "awaiting_approval" && (
+                  <div className="flex flex-wrap gap-2">
+                    <Input
+                      value={revision}
+                      onChange={(e) => setRevision(e.target.value)}
+                      aria-label={t("Change the plan")}
+                      placeholder={t("Change the plan")}
+                    />
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={busy || !revision.trim()}
+                      onClick={() => {
+                        void command(m.id, "replan", { instruction: revision });
+                        setRevision("");
+                      }}
+                    >
+                      {t("Re-plan")}
+                    </Button>
+                  </div>
+                )}
+                {open.detail.messages
+                  .filter((x) => x.kind === "correction_request")
+                  .map((x, i) => (
+                    <p key={i} className="text-muted-foreground">
+                      {label(x.kind)} ({x.recipient}): {x.body}
+                    </p>
+                  ))}
+                {open.detail.mission.verification?.scores && (
+                  <p>
+                    {Object.entries(open.detail.mission.verification.scores)
+                      .map(([name, value]) => `${label(name)} ${value}%`)
+                      .join(" · ")}
+                  </p>
+                )}
                 {open.detail.mission.verification && (
                   <div>
                     <p className="font-medium">{label(open.detail.mission.verification.outcome)}</p>
@@ -299,6 +351,27 @@ export function LiveWorkforce() {
           </li>
         ))}
       </ul>
+
+      <Button
+        variant="ghost"
+        onClick={() =>
+          void run(async () =>
+            setStats(stats ? null : (await callApi("workforce/performance")).specialists),
+          )
+        }
+      >
+        {t("Specialist performance")}
+      </Button>
+      {stats && (
+        <ul className="grid gap-1 text-sm">
+          {stats.length === 0 && <li>{t("No finished missions yet.")}</li>}
+          {stats.map((a) => (
+            <li key={a.agent_id}>
+              {a.name}: {t("{verified} of {tasks} tasks in verified missions", a)}
+            </li>
+          ))}
+        </ul>
+      )}
 
       <details>
         <summary className="cursor-pointer font-medium">{t("My specialists and teams")}</summary>
