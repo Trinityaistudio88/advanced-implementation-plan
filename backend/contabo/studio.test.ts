@@ -545,3 +545,32 @@ test("pausing by date stops automatic starts but not the owner", async () => {
   expect(Date.parse(next)).toBeGreaterThan(until.getTime());
   expect((await runIt(who, id)).status).toBe(201);
 });
+
+test("a skill keeps tested examples and is started by name without a model", async () => {
+  const who = await fixture();
+  const definition = {
+    schema: 1,
+    trigger: { type: "manual" },
+    nodes: [{ id: "a", type: "format", label: "A", config: { template: "Hi {{input.who}}" } }],
+    edges: [],
+  };
+  const saved = (await api(who, "/skills", { name: "Greeting", definition })).body;
+  const versions = `/skills/${saved.id}/versions`;
+  const added = await api(who, versions, {
+    examples: [{ name: "Ana", input: { who: "Ana" }, contains: "Hi Ana" }],
+  });
+  expect(added.status).toBe(201);
+  const broken = await api(who, versions, {
+    definition: {
+      ...definition,
+      nodes: [{ ...definition.nodes[0], config: { template: "Bye" } }],
+    },
+  });
+  expect(broken.status).toBe(409);
+  expect(broken.body.failed).toEqual(["Ana"]);
+
+  // No call function is supplied a model: a name match must not need one.
+  const started = (await api(who, "/generate", { objective: "Use the greeting skill" })).body;
+  expect(started.skillId).toBe(saved.id);
+  expect(started.definition.nodes).toHaveLength(1);
+});

@@ -1983,6 +1983,14 @@ export const es: Record<string, string> = {
   "paused after failures": "en pausa por fallos",
   "with unknown outcome": "con resultado desconocido",
   "not picked up": "sin atender",
+  "Tested examples": "Ejemplos probados",
+  "A new version is saved only if every example still passes a dry run.":
+    "Una versión nueva solo se guarda si todos los ejemplos siguen pasando una simulación.",
+  "Remove example": "Quitar ejemplo",
+  "Example name": "Nombre del ejemplo",
+  "Example input (JSON)": "Entrada del ejemplo (JSON)",
+  "Result must contain": "El resultado debe contener",
+  "Add tested example": "Añadir ejemplo probado",
   "Active sessions": "Sesiones activas",
   "Sign out other sessions": "Cerrar otras sesiones",
   "Manage signed-in devices. Revocation blocks new requests and disables their push notifications.":
