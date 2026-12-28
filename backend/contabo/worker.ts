@@ -1,6 +1,7 @@
 import { SQL } from "bun";
 import { processWorkspace } from "./automation";
 import { beat } from "./health";
+import { emailUnread, mailer } from "./escalation";
 const db = new SQL({
   hostname: Bun.env["DB_HOST"] ?? "database",
   database: Bun.env["DB_NAME"] ?? "trinity_one",
@@ -8,6 +9,7 @@ const db = new SQL({
   password: Bun.env["DB_PASSWORD"] ?? "",
   max: 2,
 });
+const mail = mailer();
 let stopping = false;
 process.on("SIGTERM", () => {
   stopping = true;
@@ -29,6 +31,7 @@ while (!stopping) {
         if (stopping) break;
         try {
           await processWorkspace(db, who);
+          if (mail) await emailUnread(db, who, mail);
         } catch {
           console.error("workspace_tick_failed");
         }

@@ -12,6 +12,7 @@ import { budget } from "./budget";
 import { objectives } from "./objectives";
 import { commerce } from "./commerce";
 import { success } from "./success";
+import { metrics, workerHealth } from "./health";
 import { hashActivationToken } from "../../src/server/activation.server";
 
 const env = Bun.env;
@@ -110,12 +111,28 @@ const sales = commerce({
   invite,
 });
 
+const measured = metrics();
+
 async function handle(req: Request) {
   const url = new URL(req.url),
     path = url.pathname;
   if (path === "/health") {
     await db`SELECT 1`;
     return json("healthy", 200, { stripeTestConfigured: stripeEnabled });
+  }
+  // For an outside monitor: fails as soon as any background service goes quiet.
+  if (path === "/health/workers") {
+    const workers = await workerHealth(db);
+    const ok = workers.every((w) => w.alive);
+    return json(ok ? "healthy" : "worker_stopped", ok ? 200 : 503, { workers });
+  }
+  if (path === "/metrics") {
+    const token = env["TRINITY_METRICS_TOKEN"] ?? "";
+    if (token.length < 32 || req.headers.get("authorization") !== "Bearer " + token)
+      return json("not_found", 404);
+    return new Response(measured.render(await workerHealth(db)), {
+      headers: { "content-type": "text/plain; version=0.0.4", "cache-control": "no-store" },
+    });
   }
   if (path === "/v1/webhooks/stripe") return sales.intake(req);
   if (path === "/v1/webhooks/ghl" && req.method === "POST") return sales.ghl(req);
@@ -265,10 +282,9 @@ Bun.serve({
   hostname: "0.0.0.0",
   maxRequestBodySize: 256 * 1024,
   fetch: async (req) => {
-    try {
-      return await handle(req);
-    } catch {
-      return json("request_failed", 503);
-    }
+    const started = performance.now();
+    const response = await handle(req).catch(() => json("request_failed", 503));
+    measured.record(response.status, performance.now() - started);
+    return response;
   },
 });

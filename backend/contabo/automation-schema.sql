@@ -42,6 +42,8 @@ CREATE TABLE IF NOT EXISTS push_subscriptions (
  FOREIGN KEY(customer_id,workspace_id) REFERENCES workspaces(customer_id,id) ON DELETE CASCADE
 );
 ALTER TABLE workspace_notifications ADD COLUMN IF NOT EXISTS pushed_at timestamptz;
+ALTER TABLE inbox_preferences ADD COLUMN IF NOT EXISTS email_after_hours integer NOT NULL DEFAULT 0;
+ALTER TABLE workspace_notifications ADD COLUMN IF NOT EXISTS emailed_at timestamptz;
 -- Process liveness only; holds nothing about any tenant.
 CREATE TABLE IF NOT EXISTS worker_heartbeats (name text PRIMARY KEY, seen_at timestamptz NOT NULL);
 CREATE INDEX IF NOT EXISTS automation_due ON automation_schedules(workspace_id,next_at) WHERE enabled;

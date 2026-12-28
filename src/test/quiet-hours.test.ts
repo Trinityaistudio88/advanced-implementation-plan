@@ -6,6 +6,7 @@ const prefs = {
   quietStart: "22:00",
   quietEnd: "07:00",
   digestAt: "08:00",
+  emailAfterHours: 0,
 };
 
 describe("quiet hours and digest", () => {
@@ -22,6 +23,7 @@ describe("quiet hours and digest", () => {
   });
   it("rejects half-set, malformed and unknown values", () => {
     expect(parseInbox(prefs)).toEqual(prefs);
+    expect(parseInbox({ ...prefs, emailAfterHours: 7 })).toBeNull();
     expect(parseInbox({ ...prefs, quietEnd: null })).toBeNull();
     expect(parseInbox({ ...prefs, digestAt: "8am" })).toBeNull();
     expect(parseInbox({ ...prefs, timezone: "Mars/Base" })).toBeNull();

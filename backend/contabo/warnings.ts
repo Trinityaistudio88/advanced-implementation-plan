@@ -1,5 +1,6 @@
 import type { SQL } from "bun";
 import { budgetLevels } from "./budget";
+import { workerHealth } from "./health";
 import type { OperationIdentity } from "./operations";
 
 const SOON_DAYS = 3;
@@ -29,6 +30,14 @@ export async function raiseWarnings(tx: SQL, who: OperationIdentity, at: Date) {
       late ? "The deadline for this objective has passed." : "This objective is due soon.",
     );
   }
+  // Only a service that was running and went quiet: one never deployed is not a fault.
+  for (const worker of await workerHealth(tx))
+    if (!worker.alive && worker.seenAt)
+      told += await tell(
+        `service:${today}:${worker.name}`,
+        "Background service stopped",
+        "Queued work waits until the operator restarts it.",
+      );
   for (const level of await budgetLevels(tx))
     if (level.share >= NEAR_LIMIT)
       told += await tell(

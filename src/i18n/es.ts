@@ -2082,4 +2082,16 @@ export const es: Record<string, string> = {
     "En tu subcuenta, abre Settings, Private Integrations, permite contactos y copia el token.",
   "In HubSpot, open Settings, Integrations, Private apps, allow contacts and copy the token.":
     "En HubSpot, abre Settings, Integrations, Private apps, permite contactos y copia el token.",
+  "Email me about unread notices": "Enviarme por correo los avisos sin leer",
+  "After {n} hours": "Después de {n} horas",
+  "Run “{name}” before the deadline": "Ejecutar “{name}” antes de la fecha límite",
+  "{n} days before": "{n} días antes",
+  "The AI or app provider refused or gave no usable answer. Check its status and your plan there.":
+    "El proveedor de IA o de la app rechazó la solicitud o no dio una respuesta útil. Revisa su estado y tu plan allí.",
+  "Another service did not respond. Check that it is up, then run the failed steps again.":
+    "Otro servicio no respondió. Comprueba que funcione y vuelve a ejecutar los pasos fallidos.",
+  "Trinity reached a state it should not. Send support the run's trace.":
+    "Trinity llegó a un estado que no debería. Envía a soporte la traza de la ejecución.",
+  "A safety check stopped this. Review what changed before approving anything again.":
+    "Un control de seguridad detuvo esto. Revisa qué cambió antes de volver a aprobar algo.",
 };

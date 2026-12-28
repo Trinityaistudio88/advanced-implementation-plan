@@ -9,22 +9,25 @@ import type { OperationIdentity } from "./operations";
 
 /** Call inside the tenant scope. */
 export async function inboxPreferences(tx: SQL): Promise<InboxPreferences> {
-  const [p] = await tx`SELECT timezone,quiet_start,quiet_end,digest_at FROM inbox_preferences`;
+  const [p] =
+    await tx`SELECT timezone,quiet_start,quiet_end,digest_at,email_after_hours FROM inbox_preferences`;
   return p
     ? {
         timezone: p.timezone,
         quietStart: p.quiet_start,
         quietEnd: p.quiet_end,
         digestAt: p.digest_at,
+        emailAfterHours: p.email_after_hours,
       }
     : DEFAULT_INBOX;
 }
 
 export async function saveInboxPreferences(tx: SQL, who: OperationIdentity, p: InboxPreferences) {
-  await tx`INSERT INTO inbox_preferences(workspace_id,customer_id,timezone,quiet_start,quiet_end,digest_at)
-    VALUES(${who.workspace_id},${who.customer_id},${p.timezone},${p.quietStart},${p.quietEnd},${p.digestAt})
+  await tx`INSERT INTO inbox_preferences(workspace_id,customer_id,timezone,quiet_start,quiet_end,digest_at,email_after_hours)
+    VALUES(${who.workspace_id},${who.customer_id},${p.timezone},${p.quietStart},${p.quietEnd},${p.digestAt},${p.emailAfterHours})
     ON CONFLICT(workspace_id) DO UPDATE SET timezone=excluded.timezone,
-      quiet_start=excluded.quiet_start,quiet_end=excluded.quiet_end,digest_at=excluded.digest_at`;
+      quiet_start=excluded.quiet_start,quiet_end=excluded.quiet_end,digest_at=excluded.digest_at,
+      email_after_hours=excluded.email_after_hours`;
 }
 
 /** Notices that arrived during the current quiet period are held back until it ends. */

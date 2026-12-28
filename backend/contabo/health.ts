@@ -23,3 +23,30 @@ export async function workerHealth(tx: SQL, at = new Date()) {
     };
   });
 }
+
+/** Process-local request counters in the Prometheus text format. No tenant data. */
+export function metrics() {
+  const count = new Map<string, number>();
+  let seconds = 0;
+  let total = 0;
+  return {
+    record(status: number, ms: number) {
+      const family = `${Math.floor(status / 100)}xx`;
+      count.set(family, (count.get(family) ?? 0) + 1);
+      seconds += ms / 1000;
+      total++;
+    },
+    render(workers: Awaited<ReturnType<typeof workerHealth>>) {
+      return [
+        "# TYPE trinity_http_requests_total counter",
+        ...[...count].map(([f, n]) => `trinity_http_requests_total{status="${f}"} ${n}`),
+        "# TYPE trinity_http_request_duration_seconds summary",
+        `trinity_http_request_duration_seconds_sum ${seconds.toFixed(3)}`,
+        `trinity_http_request_duration_seconds_count ${total}`,
+        "# TYPE trinity_worker_alive gauge",
+        ...workers.map((w) => `trinity_worker_alive{worker="${w.name}"} ${w.alive ? 1 : 0}`),
+        "",
+      ].join("\n");
+    },
+  };
+}

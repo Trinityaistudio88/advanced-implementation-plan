@@ -130,6 +130,7 @@ test("quiet hours hold the push until they end", async () => {
       quietStart: clock(-3_600_000),
       quietEnd: clock(3_600_000),
       digestAt: null,
+      emailAfterHours: 0,
     }),
   );
   await notify(s.who, "At night");

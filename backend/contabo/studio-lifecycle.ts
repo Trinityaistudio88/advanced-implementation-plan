@@ -22,7 +22,7 @@ export async function event(
 }
 
 /** Trigger keys of runs nobody asked for just now. */
-export const AUTOMATIC = /^(schedule|hook|watch|after|mission):/;
+export const AUTOMATIC = /^(schedule|hook|watch|after|mission|deadline):/;
 
 /** `parent` links nested runs for pause and cancel; `depth` also counts follow-up runs, which
  * are not children, so no chain of automations can grow without bound. */
