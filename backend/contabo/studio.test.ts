@@ -260,3 +260,54 @@ test("isolation, entitlement and generation boundaries hold", async () => {
   // Draft saved by the model is never published by itself.
   expect((await api(essential, "")).body.workflows).toHaveLength(0);
 });
+
+test("a token limit stops model steps, and queued schedules run in order", async () => {
+  const who = await fixture();
+  const two: Definition = {
+    ...oneStep,
+    maxTokens: 5,
+    nodes: [oneStep.nodes[0]!, { ...oneStep.nodes[0]!, id: "again" }],
+    edges: [{ from: "think", to: "again" }],
+  };
+  const { id } = await publish(who, two);
+  const run = (await runIt(who, id)).body.id;
+  const before = prompts.length;
+  await tick(who);
+  expect((await getRun(who, run)).run.state.again.error).toBe("budget_exceeded");
+  expect(prompts.length - before).toBe(1);
+
+  const queued = template("morning_briefing");
+  queued.trigger.overlap = "queue";
+  queued.nodes.unshift({ id: "hold", type: "approval", label: "Hold", config: { message: "go?" } });
+  queued.edges.push({ from: "hold", to: "brief" });
+  const second = await publish(who, queued);
+  const next = async () =>
+    Date.parse(
+      (await api(who, "")).body.workflows.find((w: { id: string }) => w.id === second.id).next_at,
+    );
+  await tick(who, new Date((await next()) + 1000));
+  const due = new Date((await next()) + 1000);
+  await tick(who, due);
+  await tick(who, due);
+  const mine = (await api(who, "")).body.runs.filter(
+    (r: { workflow_id: string }) => r.workflow_id === second.id,
+  );
+  expect(mine.map((r: { status: string }) => r.status).sort()).toEqual(["queued", "waiting"]);
+});
+
+test("suggestions come only from the customer's own repeated requests", async () => {
+  const who = await fixture();
+  const other = await fixture();
+  for (let i = 0; i < 3; i++)
+    await scoped(
+      db,
+      who,
+      async (tx) =>
+        tx`INSERT INTO missions(customer_id,workspace_id,request_id,scope,objective,status,classification,explanation,options,document,budget_calls)
+      VALUES(${who.customer_id},${who.workspace_id},${crypto.randomUUID()},'personal','Weekly report','completed','{}','x','{}','',0)`,
+    );
+  expect((await api(who, "/suggestions")).body.suggestions).toEqual([
+    { objective: "Weekly report", times: 3 },
+  ]);
+  expect((await api(other, "/suggestions")).body.suggestions).toEqual([]);
+});

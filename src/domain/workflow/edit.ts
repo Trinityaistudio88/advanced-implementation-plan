@@ -80,6 +80,51 @@ export const disconnect = (d: Definition, from: string, to: string): Definition 
   edges: d.edges.filter((e) => !(e.from === from && e.to === to)),
 });
 
+/** Reuses a saved workflow as building blocks: its steps are copied in under fresh ids and
+ * every internal reference is rewritten, so the copy can be edited and versioned on its own. */
+export function insert(d: Definition, block: Definition, after?: string): Definition {
+  if (d.nodes.length + block.nodes.length > LIMITS.nodes) return d;
+  const taken = new Set(d.nodes.map((n) => n.id));
+  const names = new Map<string, string>();
+  for (const n of block.nodes) {
+    let id = n.id;
+    for (let i = 2; taken.has(id); i++) id = `${n.id.slice(0, 28)}_${i}`;
+    taken.add(id);
+    names.set(n.id, id);
+  }
+  const rewrite = (text: string) =>
+    text.replace(/\bsteps\.([a-z][a-z0-9_]*)/g, (all, id: string) =>
+      names.has(id) ? `steps.${names.get(id)}` : all,
+    );
+  const nodes = block.nodes.map(({ position: _position, ...n }) => ({
+    ...n,
+    id: names.get(n.id)!,
+    config: JSON.parse(rewrite(JSON.stringify(n.config))) as Record<string, unknown>,
+  }));
+  const edges = block.edges.map((e) => ({ ...e, from: names.get(e.from)!, to: names.get(e.to)! }));
+  let result = { ...d, nodes: [...d.nodes, ...nodes], edges: [...d.edges, ...edges] };
+  if (after)
+    for (const n of block.nodes.filter((x) => !block.edges.some((e) => e.to === x.id)))
+      result = connect(result, after, names.get(n.id)!);
+  return result;
+}
+
+/** What publishing would change, in step ids, for review before activation. */
+export function diff(before: Definition, after: Definition) {
+  const old = new Map(before.nodes.map((n) => [n.id, n]));
+  const same = (a: WorkflowNode, b: WorkflowNode) =>
+    JSON.stringify([a.type, a.label, a.config]) === JSON.stringify([b.type, b.label, b.config]);
+  const links = (d: Definition) => d.edges.map((e) => `${e.from}>${e.to}:${e.when ?? "success"}`);
+  const [was, is] = [links(before), links(after)];
+  return {
+    added: after.nodes.filter((n) => !old.has(n.id)).map((n) => n.id),
+    removed: before.nodes.filter((n) => !after.nodes.some((x) => x.id === n.id)).map((n) => n.id),
+    changed: after.nodes.filter((n) => old.has(n.id) && !same(old.get(n.id)!, n)).map((n) => n.id),
+    rewired: was.length !== is.length || is.some((l) => !was.includes(l)),
+    trigger: JSON.stringify(before.trigger) !== JSON.stringify(after.trigger),
+  };
+}
+
 /** Places nodes without a saved position in columns by their distance from the start. */
 export function layout(d: Definition): Record<string, { x: number; y: number }> {
   const depth = new Map<string, number>();

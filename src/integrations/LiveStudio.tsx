@@ -5,8 +5,10 @@ import { useI18n } from "@/i18n";
 import {
   addNode,
   connect,
+  diff,
   disconnect,
   emptyDefinition,
+  insert,
   NODE_LABELS,
   removeNode,
   updateNode,
@@ -47,6 +49,7 @@ interface Run {
 interface Snapshot {
   canWrite: boolean;
   stats: { completed: number; failed: number; open: number };
+  health?: { workflow_id: string; completed: number; failed: number; seconds: number | null }[];
   templates: { id: string; name: string; description: string; definition: Definition }[];
   workflows: Workflow[];
   runs: Run[];
@@ -71,6 +74,7 @@ export function LiveStudio() {
   const [objective, setObjective] = useState("");
   const [attached, setAttached] = useState<{ name: string; text: string } | null>(null);
   const [input, setInput] = useState("{}");
+  const [ideas, setIdeas] = useState<{ objective: string; times: number }[] | null>(null);
   const [hook, setHook] = useState<{ hookPath: string; hookSecret: string } | null>(null);
 
   const refresh = useCallback(async () => setData(await callApi("studio")), []);
@@ -132,6 +136,20 @@ export function LiveStudio() {
   const latest = data.runs.find((r) => r.workflow_id === editing?.id);
   const node = definition?.nodes.find((n) => n.id === selected);
   const problems = definition ? validate(definition) : [];
+  const live = data.workflows.find((w) => w.id === editing?.id);
+  // The saved draft is compared with what is on screen, so the review shows unsaved edits.
+  const changes = live && definition ? diff(live.draft, definition) : null;
+  const download = () => {
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(
+      new Blob([JSON.stringify({ name: editing!.name, definition }, null, 2)], {
+        type: "application/json",
+      }),
+    );
+    link.download = "automation.json";
+    link.click();
+    URL.revokeObjectURL(link.href);
+  };
 
   return (
     <div className="grid gap-4 border-t pt-4">
@@ -202,6 +220,69 @@ export function LiveStudio() {
               ))}
             </select>
           </div>
+          <label className="grid gap-1 text-sm">
+            {t("Import from a file")}
+            <input
+              type="file"
+              accept="application/json"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = "";
+                if (!file || file.size > 100_000) return;
+                void file.text().then((text) => {
+                  try {
+                    const found = JSON.parse(text);
+                    // Imported files are untrusted: only a fully valid graph is opened.
+                    if (validate(found.definition).length) throw new Error();
+                    openEditor(null, String(found.name).slice(0, 120), found.definition);
+                  } catch {
+                    setNotice("invalid_file");
+                  }
+                });
+              }}
+            />
+          </label>
+          <Button
+            variant="ghost"
+            disabled={busy}
+            onClick={() =>
+              void run(async () =>
+                setIdeas((await callApi("studio/suggestions")).suggestions ?? []),
+              )
+            }
+          >
+            {t("Find things to automate")}
+          </Button>
+          {ideas?.length === 0 && <p className="text-sm">{t("No repeated requests found yet.")}</p>}
+          {ideas?.map((idea) => (
+            <Button
+              key={idea.objective}
+              variant="outline"
+              className="h-auto justify-start whitespace-normal text-left"
+              onClick={() =>
+                openEditor(null, idea.objective.slice(0, 120), {
+                  ...emptyDefinition(),
+                  nodes: [
+                    {
+                      id: "team",
+                      type: "agent",
+                      label: t("Specialist mission"),
+                      config: { objective: idea.objective },
+                    },
+                    {
+                      id: "send",
+                      type: "notify",
+                      label: t("Notify me"),
+                      config: { message: "{{steps.team.output}}" },
+                    },
+                  ],
+                  edges: [{ from: "team", to: "send" }],
+                })
+              }
+            >
+              {idea.objective} ({idea.times}×)
+            </Button>
+          ))}
         </div>
       ) : (
         <p className="text-sm">{t("Automations need the Pro plan.")}</p>
@@ -224,6 +305,65 @@ export function LiveStudio() {
             trigger={definition.trigger}
             onChange={(trigger) => change({ ...definition, trigger })}
           />
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            {definition.trigger.type === "schedule" && (
+              <select
+                className={select}
+                aria-label={t("If the last run is unfinished")}
+                value={definition.trigger.overlap ?? "skip"}
+                onChange={(e) =>
+                  change({
+                    ...definition,
+                    trigger: { ...definition.trigger, overlap: e.target.value as "skip" | "queue" },
+                  })
+                }
+              >
+                <option value="skip">{t("Skip")}</option>
+                <option value="queue">{t("Wait in line")}</option>
+              </select>
+            )}
+            <input
+              type="number"
+              min={1}
+              className={select}
+              aria-label={t("Token limit per run")}
+              placeholder={t("Token limit per run")}
+              value={definition.maxTokens ?? ""}
+              onChange={(e) => {
+                const { maxTokens: _old, ...rest } = definition;
+                const value = Math.floor(Number(e.target.value));
+                change(value > 0 ? { ...rest, maxTokens: value } : rest);
+              }}
+            />
+            {data.workflows.some((w) => w.id !== editing.id) && (
+              <select
+                className={select}
+                aria-label={t("Reuse a saved automation")}
+                value=""
+                onChange={(e) => {
+                  const found = data.workflows.find((w) => w.id === e.target.value);
+                  if (found) change(insert(definition, found.draft, selected || undefined));
+                }}
+              >
+                <option value="">{t("Reuse a saved automation")}</option>
+                {data.workflows
+                  .filter((w) => w.id !== editing.id)
+                  .map((w) => (
+                    <option key={w.id} value={w.id}>
+                      {w.name}
+                    </option>
+                  ))}
+              </select>
+            )}
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={!definition.nodes.length}
+              onClick={download}
+            >
+              {t("Export")}
+            </Button>
+          </div>
           <div className="flex flex-wrap gap-2">
             <select
               className={select}
@@ -318,6 +458,19 @@ export function LiveStudio() {
               {t("Fix before publishing")}: {problems.join(", ")}
             </p>
           )}
+          {changes &&
+          (changes.added.length ||
+            changes.removed.length ||
+            changes.changed.length ||
+            changes.rewired ||
+            changes.trigger) ? (
+            <p className="text-sm text-muted-foreground">
+              {t("Changes not yet saved")}: +{changes.added.join(", ") || "0"} · −
+              {changes.removed.join(", ") || "0"} · ~{changes.changed.join(", ") || "0"}
+              {changes.rewired ? ` · ${t("connections")}` : ""}
+              {changes.trigger ? ` · ${t("trigger")}` : ""}
+            </p>
+          ) : null}
           <label className="grid gap-1 text-sm">
             {t("Test input (JSON)")}
             <textarea
@@ -386,6 +539,14 @@ export function LiveStudio() {
             className="flex flex-wrap items-center gap-2 rounded-md border p-2 text-sm"
           >
             <strong className="mr-auto">{w.name}</strong>
+            {data.health
+              ?.filter((h) => h.workflow_id === w.id)
+              .map((h) => (
+                <span key={h.workflow_id} className="text-muted-foreground">
+                  {t("Last 30 days")}: {h.completed} {t("completed")} · {h.failed} {t("failed")}
+                  {h.seconds === null ? "" : ` · ${h.seconds}s`}
+                </span>
+              ))}
             <span className="text-muted-foreground">
               {w.enabled ? `${t("Active")} v${w.active_version}` : t("Off")}
               {w.next_at ? ` · ${new Date(w.next_at).toLocaleString()}` : ""}
