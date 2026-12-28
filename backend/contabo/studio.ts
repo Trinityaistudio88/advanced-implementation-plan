@@ -47,13 +47,27 @@ async function overview(tx: SQL, tier: Tier) {
       count(*) FILTER (WHERE status='failed')::int AS failed,
       count(*) FILTER (WHERE status IN ('queued','running','waiting','paused'))::int AS open
     FROM workflow_runs WHERE created_at>now()-interval '30 days'`;
+  const health = await tx`SELECT workflow_id,
+      count(*) FILTER (WHERE status='completed')::int AS completed,
+      count(*) FILTER (WHERE status='failed')::int AS failed,
+      round(avg(extract(epoch FROM updated_at-created_at)) FILTER (WHERE status='completed'))::int AS seconds
+    FROM workflow_runs WHERE created_at>now()-interval '30 days' GROUP BY workflow_id`;
   return json("ok", 200, {
+    health,
     canWrite: hasFeature(tier, "automation.builder"),
     stats,
     templates: TEMPLATES,
     workflows: workflows.map((w: { draft: unknown }) => ({ ...w, draft: fromJson(w.draft) })),
     runs: runs.map((r: { state: unknown }) => ({ ...r, state: fromJson(r.state) })),
   });
+}
+
+/** Looked up only when the customer asks: repeated requests become candidate automations. */
+async function suggestions(tx: SQL) {
+  const repeated = await tx`SELECT min(objective) AS objective,count(*)::int AS times FROM missions
+    WHERE scope='personal' AND created_at>now()-interval '60 days'
+    GROUP BY lower(trim(objective)) HAVING count(*)>=3 ORDER BY count(*) DESC LIMIT 5`;
+  return json("ok", 200, { suggestions: repeated });
 }
 
 async function save(tx: SQL, who: OperationIdentity, tier: Tier, body: Input, id: string | null) {
@@ -302,6 +316,7 @@ export async function studio(
     let m: RegExpExecArray | null;
     if (req.method === "GET") {
       if (path === "/v1/studio") return overview(tx, tier);
+      if (path === "/v1/studio/suggestions") return suggestions(tx);
       if ((m = route(path, "/runs/:id"))) {
         const [run] =
           await tx`SELECT id,workflow_id,version,status,state,created_at FROM workflow_runs WHERE id=${m[1]!}`;

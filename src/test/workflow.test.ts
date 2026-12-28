@@ -6,7 +6,15 @@ import {
   validate,
   type Definition,
 } from "../domain/workflow/graph";
-import { addNode, connect, emptyDefinition, layout, removeNode } from "../domain/workflow/edit";
+import {
+  addNode,
+  connect,
+  diff,
+  emptyDefinition,
+  insert,
+  layout,
+  removeNode,
+} from "../domain/workflow/edit";
 import { TEMPLATES } from "../domain/workflow/templates";
 
 const flow = (nodes: Definition["nodes"], edges: Definition["edges"] = []): Definition => ({
@@ -89,5 +97,17 @@ describe("workflow editing", () => {
     expect(connect(d, "notify_1", "ai_1")).toBe(d);
     expect(layout(d)["notify_1"]!.x).toBeGreaterThan(layout(d)["ai_1"]!.x);
     expect(removeNode(d, "ai_1").edges).toEqual([]);
+  });
+});
+
+describe("reuse and review", () => {
+  it("copies a saved block under fresh ids and rewrites its references", () => {
+    const block = TEMPLATES.find((t) => t.id === "morning_briefing")!.definition;
+    const once = insert(emptyDefinition(), block);
+    const twice = insert(once, block, "send");
+    expect(twice.nodes.map((n) => n.id)).toEqual(["brief", "send", "brief_2", "send_2"]);
+    expect(twice.nodes[3]!.config["message"]).toBe("{{steps.brief_2.output}}");
+    expect(validate(twice)).toEqual([]);
+    expect(diff(once, twice)).toMatchObject({ added: ["brief_2", "send_2"], removed: [] });
   });
 });

@@ -32,11 +32,17 @@ The simulator and the runtime share one `advance` function.
 | Specialist mission step                                             | Implemented, unverified end to end                                              |
 | Mobile                                                              | Responsive web checked at 390 px; no native app or push                         |
 
+## Added in the second slice
+
+Reusing a saved automation as building blocks (copied in, not linked), export and import as JSON,
+a review of unsaved changes, skip-or-queue for unfinished scheduled runs, a token limit per run,
+30-day run counts and duration per automation, and on-request suggestions from repeated specialist
+requests. Verified in test.
+
 ## Not implemented
 
-Loops, subworkflows, map/reduce, compensation, email/calendar/file triggers, overlap choices other
-than skip, skill compiler and skills registry, per-workflow money budgets, staged environments,
-recording, device execution, proactive suggestions, self-optimization, import/export, health score,
+Loops, subworkflows, map/reduce, compensation, email/calendar/file triggers, the other overlap choices, skill compiler and skills registry, per-workflow money budgets, staged environments,
+recording, device execution, unprompted suggestions, self-optimization, a composite health score,
 OpenTelemetry. Nothing is deployed.
 
 ## Operating notes

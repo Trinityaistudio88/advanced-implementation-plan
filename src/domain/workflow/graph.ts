@@ -39,12 +39,16 @@ export interface Schedule {
 export interface Trigger {
   type: "manual" | "schedule" | "webhook";
   schedule?: Schedule;
+  /** What a due run does while an earlier one is unfinished. Skipping is the safe default. */
+  overlap?: "skip" | "queue";
 }
 export interface Definition {
   schema: 1;
   trigger: Trigger;
   nodes: WorkflowNode[];
   edges: WorkflowEdge[];
+  /** Hard stop for model use within one run. */
+  maxTokens?: number;
 }
 
 export type NodeStatus = "running" | "waiting" | "completed" | "failed" | "skipped";
@@ -151,6 +155,9 @@ export function validate(raw: unknown): string[] {
   if (!nodes.length || nodes.length > LIMITS.nodes) return ["node_count"];
   if (edges.length > LIMITS.edges) return ["edge_count"];
   const errors: string[] = [];
+  const { maxTokens } = raw as unknown as Definition;
+  if (maxTokens !== undefined && !(Number.isInteger(maxTokens) && maxTokens > 0))
+    errors.push("invalid_budget");
   if (!isRecord(trigger) || !["manual", "schedule", "webhook"].includes(trigger.type))
     errors.push("invalid_trigger");
   else if (trigger.type === "schedule" && !validSchedule(trigger.schedule))
