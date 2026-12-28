@@ -45,6 +45,24 @@ interface Run {
   status: string;
   state: States;
   created_at: string;
+  pending_approvals?: string[];
+}
+interface Trace {
+  outcome: string;
+  trace: { id: string; status: string; output?: unknown }[];
+}
+interface RunEvidence {
+  events: { node_id: string | null; kind: string; created_at: string; detail: unknown }[];
+  invocations: {
+    node_id: string;
+    generation: number;
+    attempt: number;
+    kind: string;
+    status: string;
+    reserved_tokens: number;
+    actual_tokens: number | null;
+  }[];
+  approvals: { node_id: string; status: string; expires_at: string }[];
 }
 interface Snapshot {
   canWrite: boolean;
@@ -74,6 +92,10 @@ export function LiveStudio() {
   const [objective, setObjective] = useState("");
   const [attached, setAttached] = useState<{ name: string; text: string } | null>(null);
   const [input, setInput] = useState("{}");
+  const [samples, setSamples] = useState("{}");
+  const [failures, setFailures] = useState<string[]>([]);
+  const [simulation, setSimulation] = useState<Trace | null>(null);
+  const [evidence, setEvidence] = useState<{ id: string; detail: RunEvidence } | null>(null);
   const [ideas, setIdeas] = useState<{ objective: string; times: number }[] | null>(null);
   const [hook, setHook] = useState<{ hookPath: string; hookSecret: string } | null>(null);
 
@@ -108,7 +130,8 @@ export function LiveStudio() {
     );
 
   const definition = editing?.history[editing.at];
-  const change = (next: Definition) =>
+  const change = (next: Definition) => {
+    setSimulation(null);
     setEditing((e) =>
       e && next !== e.history[e.at]
         ? {
@@ -118,10 +141,14 @@ export function LiveStudio() {
           }
         : e,
     );
+  };
   const openEditor = (id: string | null, name: string, draft: Definition) => {
     setEditing({ id, name, history: [structuredClone(draft)], at: 0 });
     setSelected(draft.nodes[0]?.id ?? "");
     setHook(null);
+    setSamples("{}");
+    setFailures([]);
+    setSimulation(null);
   };
   const post = (path: string, body: object = {}) => run(() => callApi("studio" + path, body));
   const saveDraft = async () => {
@@ -476,14 +503,72 @@ export function LiveStudio() {
             <textarea
               className="rounded-md border bg-background p-2 font-mono text-xs"
               value={input}
-              onChange={(e) => setInput(e.target.value)}
+              onChange={(e) => {
+                setInput(e.target.value);
+                setSimulation(null);
+              }}
             />
           </label>
+          <details className="rounded-md border p-3 text-sm">
+            <summary className="cursor-pointer font-medium">{t("Advanced simulation")}</summary>
+            <label className="mt-3 grid gap-1">
+              {t("Sample step outputs (JSON)")}
+              <textarea
+                maxLength={16000}
+                className="min-h-20 rounded-md border bg-background p-2 font-mono text-xs"
+                value={samples}
+                onChange={(e) => {
+                  setSamples(e.target.value);
+                  setSimulation(null);
+                }}
+              />
+            </label>
+            <p className="mt-3 mb-2 text-muted-foreground">
+              {t("Simulate a failure in selected steps")}
+            </p>
+            <div className="grid gap-1 sm:grid-cols-2">
+              {definition.nodes.map((n) => (
+                <label key={n.id} className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={failures.includes(n.id)}
+                    onChange={(e) => {
+                      setFailures((old) =>
+                        e.target.checked ? [...old, n.id] : old.filter((id) => id !== n.id),
+                      );
+                      setSimulation(null);
+                    }}
+                  />{" "}
+                  {n.label}
+                </label>
+              ))}
+            </div>
+          </details>
+          {simulation && (
+            <section className="grid gap-2 rounded-md border p-3" aria-live="polite">
+              <div className="flex items-center justify-between gap-2">
+                <strong>{t("Dry run (nothing was executed)")}</strong>
+                <span>{simulation.outcome}</span>
+              </div>
+              {simulation.trace.map((s) => (
+                <div key={s.id} className="rounded-md bg-muted/40 p-2 text-xs">
+                  <p className="font-medium">
+                    {s.id} · {s.status}
+                  </p>
+                  {s.output !== undefined && (
+                    <pre className="whitespace-pre-wrap break-all">
+                      {JSON.stringify(s.output, null, 2)}
+                    </pre>
+                  )}
+                </div>
+              ))}
+            </section>
+          )}
           <div className="flex flex-wrap gap-2">
             <Button
               size="sm"
               variant="outline"
-              disabled={busy || !definition.nodes.length}
+              disabled={busy || !data.canWrite || !definition.nodes.length}
               onClick={() => void run(saveDraft)}
             >
               {t("Save draft")}
@@ -497,10 +582,10 @@ export function LiveStudio() {
                   const result = await callApi("studio/simulate", {
                     definition,
                     input: JSON.parse(input),
+                    samples: JSON.parse(samples),
+                    failures: failures.filter((id) => definition.nodes.some((n) => n.id === id)),
                   });
-                  setNotice(
-                    `${t("Dry run (nothing was executed)")}: ${result.outcome} — ${result.trace.map((s: { id: string; status: string }) => `${s.id} ${s.status}`).join(", ")}`,
-                  );
+                  setSimulation(result);
                 })
               }
             >
@@ -508,7 +593,7 @@ export function LiveStudio() {
             </Button>
             <Button
               size="sm"
-              disabled={busy || problems.length > 0}
+              disabled={busy || !data.canWrite || problems.length > 0}
               onClick={() =>
                 void run(async () => {
                   const id = await saveDraft();
@@ -558,7 +643,7 @@ export function LiveStudio() {
               <>
                 <Button
                   size="sm"
-                  disabled={busy}
+                  disabled={busy || !data.canWrite}
                   onClick={() =>
                     void run(() =>
                       callApi(`studio/workflows/${w.id}/run`, {
@@ -613,16 +698,32 @@ export function LiveStudio() {
                 </Button>
               )}
               {r.status === "paused" && (
-                <Button size="sm" variant="ghost" onClick={() => void post(`/runs/${r.id}/resume`)}>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={!data.canWrite}
+                  onClick={() => void post(`/runs/${r.id}/resume`)}
+                >
                   {t("Resume")}
                 </Button>
               )}
-              {r.status === "failed" && (
-                <Button size="sm" variant="ghost" onClick={() => void post(`/runs/${r.id}/retry`)}>
-                  {t("Retry failed steps")}
-                </Button>
-              )}
-              {["queued", "running", "waiting", "paused"].includes(r.status) && (
+              {r.status === "failed" &&
+                data.canWrite &&
+                !Object.values(r.state).some(
+                  (s) =>
+                    s.error === "reconciliation_required" ||
+                    s.error === "child_outcome_unresolved" ||
+                    (s.status === "failed" && !!s.ref),
+                ) && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => void post(`/runs/${r.id}/retry`)}
+                  >
+                    {t("Retry failed steps")}
+                  </Button>
+                )}
+              {["queued", "running", "waiting", "paused", "failed"].includes(r.status) && (
                 <Button
                   size="sm"
                   variant="destructive"
@@ -632,6 +733,57 @@ export function LiveStudio() {
                 </Button>
               )}
             </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                onClick={() =>
+                  void run(async () =>
+                    setEvidence({ id: r.id, detail: await callApi(`studio/runs/${r.id}`) }),
+                  )
+                }
+              >
+                {t("Run evidence")}
+              </Button>
+              {Object.values(r.state).some(
+                (s) =>
+                  s.error === "reconciliation_required" || s.error === "child_outcome_unresolved",
+              ) && (
+                <span className="text-amber-600 dark:text-amber-400">
+                  {t("Reconciliation required — automatic replay blocked")}
+                </span>
+              )}
+            </div>
+            {evidence?.id === r.id && (
+              <section className="grid gap-2 rounded-md border bg-muted/20 p-2">
+                <div className="flex items-center justify-between">
+                  <strong>{t("Run evidence")}</strong>
+                  <Button size="sm" variant="ghost" onClick={() => setEvidence(null)}>
+                    {t("Close")}
+                  </Button>
+                </div>
+                <strong className="text-xs">{t("Invocation ledger")}</strong>
+                {evidence.detail.invocations?.map((i, index) => (
+                  <p key={index} className="text-xs break-all">
+                    {i.node_id} · {i.kind} · {i.status} · {t("Reserved / actual tokens")}:{" "}
+                    {i.reserved_tokens} / {i.actual_tokens ?? "—"}
+                  </p>
+                ))}
+                <strong className="text-xs">{t("Approval history")}</strong>
+                {evidence.detail.approvals?.map((a, index) => (
+                  <p key={index} className="text-xs">
+                    {a.node_id} · {a.status} · {new Date(a.expires_at).toLocaleString()}
+                  </p>
+                ))}
+                <strong className="text-xs">{t("Execution timeline")}</strong>
+                {evidence.detail.events?.map((e, index) => (
+                  <p key={index} className="text-xs">
+                    {new Date(e.created_at).toLocaleString()} · {e.node_id ?? "—"} · {e.kind}
+                  </p>
+                ))}
+              </section>
+            )}
             {Object.entries(r.state).map(([id, s]) => (
               <div key={id}>
                 <span className="text-muted-foreground">
@@ -639,30 +791,35 @@ export function LiveStudio() {
                   {s.error ? ` (${s.error})` : ""}
                 </span>
                 {/* Approval steps show exactly the text the decision is bound to. */}
-                {s.status === "waiting" && typeof s.output === "string" && s.ref && (
-                  <div className="mt-1 grid gap-2 rounded-md border border-primary p-2">
-                    <p className="whitespace-pre-wrap">{s.output}</p>
-                    <div className="flex gap-2">
-                      <Button
-                        size="sm"
-                        onClick={() =>
-                          void post(`/runs/${r.id}/approve`, { nodeId: id, digest: s.ref })
-                        }
-                      >
-                        {t("Approve")}
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() =>
-                          void post(`/runs/${r.id}/reject`, { nodeId: id, digest: s.ref })
-                        }
-                      >
-                        {t("Reject")}
-                      </Button>
+                {s.status === "waiting" &&
+                  typeof s.output === "string" &&
+                  s.ref &&
+                  r.pending_approvals?.includes(id) && (
+                    <div className="mt-1 grid gap-2 rounded-md border border-primary p-2">
+                      <p className="whitespace-pre-wrap">{s.output}</p>
+                      <div className="flex gap-2">
+                        <Button
+                          size="sm"
+                          disabled={!data.canWrite}
+                          onClick={() =>
+                            void post(`/runs/${r.id}/approve`, { nodeId: id, digest: s.ref })
+                          }
+                        >
+                          {t("Approve")}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={!data.canWrite}
+                          onClick={() =>
+                            void post(`/runs/${r.id}/reject`, { nodeId: id, digest: s.ref })
+                          }
+                        >
+                          {t("Reject")}
+                        </Button>
+                      </div>
                     </div>
-                  </div>
-                )}
+                  )}
                 {s.status === "waiting" && s.output === undefined && s.ref && (
                   <p>
                     {t("Waiting for your approval or its result under Actions or Specialists.")}

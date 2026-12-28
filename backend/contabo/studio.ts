@@ -45,7 +45,10 @@ async function overview(tx: SQL, canWrite: boolean) {
   const workflows =
     await tx`SELECT id,name,draft,active_version,enabled,next_at FROM workflows WHERE archived_at IS NULL ORDER BY updated_at DESC`;
   const runs =
-    await tx`SELECT r.id,r.workflow_id,r.version,r.status,r.state,r.created_at,r.updated_at,w.name
+    await tx`SELECT r.id,r.workflow_id,r.version,r.status,r.state,r.created_at,r.updated_at,w.name,
+      COALESCE((SELECT jsonb_agg(a.node_id) FROM workflow_approvals a WHERE a.run_id=r.id
+        AND a.generation=r.generation AND a.version=r.version AND a.status='pending'
+        AND a.expires_at>now()),'[]'::jsonb) AS pending_approvals
     FROM workflow_runs r JOIN workflows w ON w.id=r.workflow_id ORDER BY r.created_at DESC LIMIT 30`;
   // Measured from stored runs only; nothing is estimated.
   const [stats] = await tx`SELECT count(*) FILTER (WHERE status='completed')::int AS completed,
@@ -66,9 +69,10 @@ async function overview(tx: SQL, canWrite: boolean) {
       ...w,
       draft: fromJson(w.draft),
     })),
-    runs: runs.map((r: { state: unknown }) => ({
+    runs: runs.map((r: { state: unknown; pending_approvals: unknown }) => ({
       ...r,
       state: fromJson(r.state),
+      pending_approvals: fromJson(r.pending_approvals),
     })),
   });
 }
@@ -287,7 +291,7 @@ async function withdraw(tx: SQL, who: OperationIdentity, runId: string) {
     .filter((s) => s.status !== "completed" && s.ref && new RegExp(`^${UUID}$`).test(s.ref))
     .map((s) => s.ref!);
   const actionRows = await tx`SELECT a.id,a.status FROM actions a
-    WHERE (a.id IN (SELECT value::uuid FROM jsonb_array_elements_text(${JSON.stringify(legacy)}::jsonb)) OR EXISTS(SELECT 1 FROM workflow_invocations i
+    WHERE (a.id IN (SELECT value::uuid FROM jsonb_array_elements_text(${JSON.stringify(legacy)}::text::jsonb)) OR EXISTS(SELECT 1 FROM workflow_invocations i
       WHERE i.run_id=${runId} AND i.kind='action' AND i.request_id=a.request_id))
     AND a.status IN ('queued','awaiting_approval','executing') FOR UPDATE`;
   for (const a of actionRows) {
@@ -295,7 +299,7 @@ async function withdraw(tx: SQL, who: OperationIdentity, runId: string) {
     else await move(tx, who, a.id, "cancelled", "workflow_cancelled");
   }
   const missions = await tx`SELECT m.id FROM missions m
-    WHERE (m.id IN (SELECT value::uuid FROM jsonb_array_elements_text(${JSON.stringify(legacy)}::jsonb)) OR EXISTS(SELECT 1 FROM workflow_invocations i
+    WHERE (m.id IN (SELECT value::uuid FROM jsonb_array_elements_text(${JSON.stringify(legacy)}::text::jsonb)) OR EXISTS(SELECT 1 FROM workflow_invocations i
       WHERE i.run_id=${runId} AND i.kind='agent' AND i.request_id=m.request_id))
     AND m.status NOT IN ('completed','partially_completed','failed','cancelled','expired') FOR UPDATE`;
   for (const m of missions)
@@ -370,7 +374,28 @@ export async function studio(
     if (path === "/v1/studio/simulate" && req.method === "POST") {
       const errors = validate(body["definition"]);
       if (errors.length) return json("invalid_workflow", 400, { errors });
-      return json("ok", 200, simulate(body["definition"] as Definition, body["input"] ?? {}));
+      const definition = body["definition"] as Definition;
+      const samples = body["samples"] ?? {};
+      const failures = body["failures"] ?? [];
+      if (
+        !small(body["input"]) ||
+        !small(samples) ||
+        !samples ||
+        typeof samples !== "object" ||
+        Array.isArray(samples) ||
+        !Array.isArray(failures) ||
+        failures.length > definition.nodes.length ||
+        failures.some(
+          (id) => typeof id !== "string" || !definition.nodes.some((n) => n.id === id),
+        ) ||
+        Object.keys(samples).some((id) => !definition.nodes.some((n) => n.id === id))
+      )
+        return json("invalid_simulation", 400);
+      return json(
+        "ok",
+        200,
+        simulate(definition, body["input"] ?? {}, samples as Record<string, unknown>, failures),
+      );
     }
     let m: RegExpExecArray | null;
     if (req.method === "GET") {

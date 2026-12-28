@@ -424,3 +424,26 @@ test("parallel AI steps under a shared cap execute sequentially against settled 
   expect(result.invocations.map((i: { actual_tokens: number }) => i.actual_tokens)).toEqual([7, 7]);
   expect(result.invocations.every((i: { status: string }) => i.status === "settled")).toBe(true);
 });
+
+test("an expired approval is not actionable in the API or overview", async () => {
+  const who = await fixture();
+  const definition: Definition = {
+    ...oneStep,
+    nodes: [{ id: "review", type: "approval", label: "Review", config: { message: "review" } }],
+  };
+  const { id } = await publish(who, definition);
+  const run = (await runIt(who, id)).body.id;
+  await tick(who, later(1000));
+  const state = (await getRun(who, run)).run.state.review;
+  await scoped(
+    db,
+    who,
+    async (tx) =>
+      tx`UPDATE workflow_approvals SET expires_at=now()-interval '1 second' WHERE run_id=${run}`,
+  );
+  const overview = (await api(who, "")).body.runs.find((r: { id: string }) => r.id === run);
+  expect(overview.pending_approvals).toEqual([]);
+  expect(
+    (await api(who, `/runs/${run}/approve`, { nodeId: "review", digest: state.ref })).body.code,
+  ).toBe("approval_expired_or_unavailable");
+});
