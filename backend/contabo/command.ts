@@ -1,6 +1,7 @@
 import type { SQL } from "bun";
 import { progress, type Criterion } from "../../src/domain/objectives";
 import { scoped } from "./gateway";
+import { workerHealth } from "./health";
 import type { OperationIdentity } from "./operations";
 import { lockWorkspace } from "./studio-policy";
 
@@ -45,8 +46,21 @@ export async function command(
       (SELECT count(*) FROM action_authorizations WHERE revoked_at IS NULL AND used<max_uses AND expires_at>now())::int AS authorizations`;
     const objectives = await tx`SELECT id,title,criteria FROM objectives WHERE status='active'
       ORDER BY updated_at DESC LIMIT 10`;
+    const [recovery] = await tx`SELECT
+      (SELECT count(*) FROM workflows WHERE suspended_at IS NOT NULL AND archived_at IS NULL)::int AS suspended,
+      (SELECT count(*) FROM actions WHERE status='outcome_uncertain')::int AS unknown,
+      -- Due work nobody has picked up points at a stopped worker.
+      (SELECT count(*) FROM workflow_runs WHERE status IN ('queued','running')
+        AND wake_at<now()-interval '10 minutes'
+        AND (lease_expires_at IS NULL OR lease_expires_at<now()))::int AS stuck`;
+    const upcoming = await tx`SELECT name,next_at FROM workflows
+      WHERE enabled AND archived_at IS NULL AND suspended_at IS NULL AND next_at>now()
+      AND (snoozed_until IS NULL OR snoozed_until<=now()) ORDER BY next_at LIMIT 5`;
     return json("ok", 200, {
       paused: !!w.paused,
+      workers: await workerHealth(tx),
+      recovery,
+      upcoming,
       runs,
       attention,
       ...counts,

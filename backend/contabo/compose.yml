@@ -85,6 +85,7 @@ services:
     command: ["bun", "backend/contabo/worker.ts"]
     restart: unless-stopped
     environment:
+      TRINITY_RETENTION_DAYS: ${TRINITY_RETENTION_DAYS:-}
       DB_HOST: database
       DB_NAME: trinity_one
       DB_USER: trinity_one_app

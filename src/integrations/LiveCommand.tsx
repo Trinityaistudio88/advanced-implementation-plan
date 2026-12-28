@@ -7,6 +7,9 @@ import { callApi } from "./api";
 
 interface Command {
   paused: boolean;
+  workers?: { name: string; seenAt: string | null; alive: boolean }[];
+  recovery?: { suspended: number; unknown: number; stuck: number };
+  upcoming?: { name: string; next_at: string }[];
   runs: { running: number; waiting: number; failed: number; completed: number };
   attention: {
     kind: "approval" | "question" | "action" | "failed";
@@ -114,6 +117,30 @@ export function LiveCommand() {
             <p role="status" className="text-destructive">
               {notice}
             </p>
+          )}
+          {data.workers && (
+            <p>
+              <span className="text-muted-foreground">{t("Background services")}: </span>
+              {data.workers
+                .map((w) => `${w.name} ${w.alive ? t("running") : t("not responding")}`)
+                .join(" · ")}
+            </p>
+          )}
+          {data.recovery && Object.values(data.recovery).some((n) => n > 0) && (
+            <p role="status">
+              {t("Needs recovery")}: {data.recovery.suspended} {t("paused after failures")} ·{" "}
+              {data.recovery.unknown} {t("with unknown outcome")} · {data.recovery.stuck}{" "}
+              {t("not picked up")}
+            </p>
+          )}
+          {!!data.upcoming?.length && (
+            <ul className="grid gap-1 text-muted-foreground">
+              {data.upcoming.map((u) => (
+                <li key={u.name + u.next_at}>
+                  {t("Next")}: {u.name} · {new Date(u.next_at).toLocaleString()}
+                </li>
+              ))}
+            </ul>
           )}
           {data.attention.length === 0 ? (
             <p>{t("Nothing needs you right now.")}</p>

@@ -191,3 +191,16 @@ Pull request #9 (`claude/persistent-runtime-09c`) and the follow-up from
 | L Emergency stop        | IMPLEMENTED — NOT LIVE VERIFIED | Runs, schedules, events, permissions                                  |
 | M Restart recovery      | IMPLEMENTED — NOT LIVE VERIFIED | Killed worker process drill: reads redone, changes not replayed       |
 | N Version migration     | IMPLEMENTED — NOT LIVE VERIFIED | Pinned versions; local upgrade rehearsal                              |
+
+## Operations
+
+- Command Center reports whether each background service has been heard from in the last five
+  minutes, what needs recovery (paused after failures, unknown outcome, not picked up) and the next
+  five scheduled runs.
+- Objective deadlines (within 3 days or passed), 80% of an AI limit and actions awaiting approval
+  raise one inbox notice each.
+- `TRINITY_RETENTION_DAYS` (30 or more, unset by default) deletes read notices only. Runs,
+  approvals and evidence are kept.
+- `backend/contabo/backup.sh` and `RECOVERY.md`. A backup and restore was rehearsed against a local
+  PostgreSQL 16; it has not been run on the production server, and no schedule is installed there.
+- Upgrading needs `automation-schema.sql` applied again (adds `worker_heartbeats`).

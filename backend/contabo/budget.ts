@@ -32,6 +32,24 @@ async function usage(tx: SQL) {
   };
 }
 
+/** How much of each set limit is used, for warnings before a run is refused. */
+export async function budgetLevels(tx: SQL) {
+  const max = await limits(tx);
+  const used = await usage(tx);
+  const share = (spent: number, limit: number | null) =>
+    limit === null ? 0 : limit === 0 ? 1 : spent / limit;
+  return [
+    {
+      window: "day" as const,
+      share: Math.max(share(used.day, max.daily), share(used.dayCents, max.dailyCents)),
+    },
+    {
+      window: "month" as const,
+      share: Math.max(share(used.month, max.monthly), share(used.monthCents, max.monthlyCents)),
+    },
+  ];
+}
+
 async function limits(tx: SQL) {
   const [b] =
     await tx`SELECT daily_tokens,monthly_tokens,daily_cents,monthly_cents FROM workspace_budgets`;
