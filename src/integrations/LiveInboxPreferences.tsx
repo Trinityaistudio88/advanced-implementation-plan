@@ -1,13 +1,20 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { DEFAULT_INBOX, parseInbox, type InboxPreferences } from "@/domain/quiet-hours";
+import {
+  DEFAULT_INBOX,
+  EMAIL_AFTER_HOURS,
+  parseInbox,
+  type InboxPreferences,
+} from "@/domain/quiet-hours";
 import { useI18n } from "@/i18n";
 
 export function LiveInboxPreferences({
   saved,
+  emailAvailable,
   onSave,
 }: {
+  emailAvailable?: boolean | undefined;
   saved: InboxPreferences;
   onSave: (next: InboxPreferences) => void;
 }) {
@@ -41,6 +48,22 @@ export function LiveInboxPreferences({
         {field("quietEnd", t("Quiet until"))}
         {field("digestAt", t("Daily digest at"))}
       </div>
+      {emailAvailable && (
+        <label className="grid gap-1">
+          {t("Email me about unread notices")}
+          <select
+            className="rounded-md border bg-background p-2"
+            value={draft.emailAfterHours ?? 0}
+            onChange={(e) => setDraft({ ...draft, emailAfterHours: Number(e.target.value) })}
+          >
+            {EMAIL_AFTER_HOURS.map((h) => (
+              <option key={h} value={h}>
+                {h ? t("After {n} hours", { n: h }) : t("Never")}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <span className="text-muted-foreground">{draft.timezone}</span>
       <Button
         size="sm"

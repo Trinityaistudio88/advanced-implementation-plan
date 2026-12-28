@@ -10,6 +10,7 @@ import { LivePush } from "./LivePush";
 type Routine = { id: string; title: string; next_at: string; enabled: boolean };
 type Notice = { id: string; title: string; body: string; read_at: string | null };
 type Snapshot = {
+  emailAvailable?: boolean;
   schedules: Routine[];
   notifications: Notice[];
   canSchedule: boolean;
@@ -70,6 +71,7 @@ export function LiveAutomation() {
           {snapshot.preferences && (
             <LiveInboxPreferences
               saved={snapshot.preferences}
+              emailAvailable={snapshot.emailAvailable}
               onSave={(next) => void run(async () => void (await api("/preferences", next)))}
             />
           )}

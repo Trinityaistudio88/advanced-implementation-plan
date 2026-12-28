@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { formatInputs, parseInputs } from "@/domain/workflow/inputs";
 import { Input } from "@/components/ui/input";
 import { useI18n } from "@/i18n";
 import {
@@ -405,6 +406,22 @@ export function LiveStudio() {
                 <option value="queue">{t("Wait in line")}</option>
               </select>
             )}
+            <input
+              key={editing.id}
+              className={select}
+              aria-label={t("Values needed to start")}
+              placeholder={t("Values needed, e.g. email, amount:number")}
+              defaultValue={formatInputs(definition.inputs)}
+              onBlur={(e) => {
+                const fields = parseInputs(e.target.value);
+                e.target.setCustomValidity(
+                  fields ? "" : t("Use names, optionally :number or :boolean"),
+                );
+                if (!fields) return void e.target.reportValidity();
+                const { inputs: _old, ...rest } = definition;
+                change(fields.length ? { ...rest, inputs: fields } : rest);
+              }}
+            />
             <input
               type="number"
               min={1}

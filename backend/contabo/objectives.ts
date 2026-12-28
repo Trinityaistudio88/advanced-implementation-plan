@@ -35,7 +35,7 @@ async function overview(tx: SQL) {
   const rows =
     await tx`SELECT id,title,criteria,deadline::text,next_action,priority,risks,status,updated_at,autopilot_per_day,autopilot_until
     FROM objectives ORDER BY (status='active') DESC, priority, updated_at DESC LIMIT 50`;
-  const links = await tx`SELECT objective_id,workflow_id FROM objective_workflows`;
+  const links = await tx`SELECT objective_id,workflow_id,days_before FROM objective_workflows`;
   // Only completed runs of linked workflows can serve as evidence.
   const runs = await tx`SELECT l.objective_id,r.id,w.name,r.updated_at FROM objective_workflows l
     JOIN workflow_runs r ON r.workflow_id=l.workflow_id AND r.status='completed'
@@ -50,6 +50,14 @@ async function overview(tx: SQL) {
         workflowIds: links
           .filter((l: { objective_id: string }) => l.objective_id === o.id)
           .map((l: { workflow_id: string }) => l.workflow_id),
+        triggers: Object.fromEntries(
+          links
+            .filter((l: { objective_id: string }) => l.objective_id === o.id)
+            .map((l: { workflow_id: string; days_before: number | null }) => [
+              l.workflow_id,
+              l.days_before,
+            ]),
+        ),
         evidence: runs.filter((r: { objective_id: string }) => r.objective_id === o.id),
       };
     }),
@@ -104,7 +112,17 @@ async function command(
     if (n.n >= OBJECTIVE_LIMITS.workflows) return json("objective_limit", 409);
     await tx`INSERT INTO objective_workflows(objective_id,workflow_id,customer_id,workspace_id)
       VALUES(${id},${w.id},${who.customer_id},${who.workspace_id}) ON CONFLICT DO NOTHING`;
-    await note(tx, who, id, "linked", { workflowId: w.id });
+    const days = body["daysBefore"];
+    if (days !== undefined) {
+      if (
+        days !== null &&
+        !(Number.isInteger(days) && (days as number) >= 0 && (days as number) <= 90)
+      )
+        return json("invalid_request", 400);
+      await tx`UPDATE objective_workflows SET days_before=${days as number | null}
+        WHERE objective_id=${id} AND workflow_id=${w.id}`;
+    }
+    await note(tx, who, id, "linked", { workflowId: w.id, daysBefore: days });
   } else if (verb === "evidence") {
     const criterion = criteria[Number(body["index"])];
     if (!criterion || !isUuid(body["runId"])) return json("invalid_request", 400);

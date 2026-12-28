@@ -16,6 +16,7 @@ interface Objective {
   criteria: Criterion[];
   progress: { met: number; total: number };
   workflowIds: string[];
+  triggers?: Record<string, number | null>;
   evidence: { id: string; name: string; updated_at: string }[];
   autopilot_per_day?: number | null;
   autopilot_until?: string | null;
@@ -167,6 +168,33 @@ export function LiveObjectives() {
                       </option>
                     ))}
                 </select>
+                {o.deadline &&
+                  o.workflowIds.map((workflowId) => {
+                    const name = workflows.find((w) => w.id === workflowId)?.name;
+                    if (!name) return null;
+                    return (
+                      <label key={workflowId} className="grid gap-1">
+                        {t("Run “{name}” before the deadline", { name })}
+                        <select
+                          className={select}
+                          value={o.triggers?.[workflowId] ?? ""}
+                          onChange={(e) =>
+                            void post("link", {
+                              workflowId,
+                              daysBefore: e.target.value === "" ? null : Number(e.target.value),
+                            })
+                          }
+                        >
+                          <option value="">{t("Off")}</option>
+                          {[0, 1, 3, 7].map((n) => (
+                            <option key={n} value={n}>
+                              {t("{n} days before", { n })}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    );
+                  })}
                 <label className="flex items-center gap-2">
                   {t("Priority")}
                   <select

@@ -5,6 +5,9 @@ import type { OperationIdentity } from "./operations";
 import { pushState, subscribe, unsubscribe } from "./push";
 import { pushConfig } from "./web-push";
 import { applyRetention, raiseWarnings } from "./warnings";
+import { startDeadlineRuns } from "./deadline-triggers";
+import { mailer } from "./escalation";
+import { canExecuteStudio } from "./studio-policy";
 
 const uuid = (v: unknown): v is string =>
   typeof v === "string" &&
@@ -43,6 +46,7 @@ export async function automation(
         runs,
         canSchedule: enabled(w.tier),
         preferences: await inboxPreferences(tx),
+        emailAvailable: !!mailer(),
         held: held.n,
         push: await pushState(tx, pushConfig()),
       });
@@ -125,6 +129,7 @@ export async function processWorkspace(db: SQL, who: OperationIdentity, at = new
     notices += await sendDigest(tx, who, at);
     notices += await raiseWarnings(tx, who, at);
     await applyRetention(tx, at);
+    if (canExecuteStudio(w)) await startDeadlineRuns(tx, who, at);
     if (!enabled(w.tier)) return { runs, notices };
     const schedules =
       await tx`SELECT * FROM automation_schedules WHERE enabled AND next_at<=${now} ORDER BY next_at LIMIT 25 FOR UPDATE`;

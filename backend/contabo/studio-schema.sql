@@ -139,6 +139,7 @@ CREATE TABLE IF NOT EXISTS objective_workflows (
  FOREIGN KEY(customer_id,workspace_id,objective_id) REFERENCES objectives(customer_id,workspace_id,id) ON DELETE CASCADE,
  FOREIGN KEY(customer_id,workspace_id,workflow_id) REFERENCES workflows(customer_id,workspace_id,id) ON DELETE CASCADE
 );
+ALTER TABLE objective_workflows ADD COLUMN IF NOT EXISTS days_before integer CHECK(days_before BETWEEN 0 AND 90);
 CREATE TABLE IF NOT EXISTS objective_events (
  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
  objective_id uuid NOT NULL, customer_id uuid NOT NULL, workspace_id uuid NOT NULL,
@@ -176,6 +177,7 @@ GRANT SELECT,INSERT,UPDATE ON workflows,workflow_runs,workflow_invocations,workf
 GRANT SELECT,INSERT ON workflow_versions,workflow_events,workflow_skill_versions TO trinity_one_app;
 GRANT SELECT,INSERT,UPDATE ON workflow_skills,objectives TO trinity_one_app;
 GRANT SELECT,INSERT ON objective_workflows,objective_events TO trinity_one_app;
+GRANT UPDATE(days_before) ON objective_workflows TO trinity_one_app;
 GRANT SELECT,INSERT,DELETE ON workflow_lessons TO trinity_one_app;
 GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO trinity_one_app;
 COMMIT;

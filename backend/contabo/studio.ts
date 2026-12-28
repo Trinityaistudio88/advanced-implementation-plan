@@ -17,7 +17,7 @@ import { seal, unseal, vaultConfig } from "./connections";
 import { complete, scoped, type Complete } from "./gateway";
 import { randomSecret } from "./google-oauth";
 import type { OperationIdentity } from "./operations";
-import { cascade, event, startRun, withdraw } from "./studio-lifecycle";
+import { cascade, event, missingInputs, startRun, withdraw } from "./studio-lifecycle";
 import { listSkills, studioSkills } from "./studio-skills";
 import { remember } from "./memory";
 import { trace } from "./studio-trace";
@@ -269,6 +269,8 @@ async function workflowCommand(
       !small(body["input"])
     )
       return json("invalid_request", 400);
+    const missing = await missingInputs(tx, w as never, body["input"]);
+    if (missing.length) return json("invalid_input", 400, { missing });
     if (await overQuota(tx, tier)) return json("daily_run_limit", 429);
     const run = await startRun(tx, who, w as never, "manual:" + requestId, body["input"]);
     return run ? json("queued", 201, { id: run }) : json("duplicate_request", 409);
@@ -590,6 +592,8 @@ export async function webhook(db: SQL, req: Request, path: string): Promise<Resp
         event: req.headers.get("x-github-event") ?? "",
         text: JSON.stringify(input).slice(0, 8000),
       };
+    const missing = await missingInputs(tx, w as never, input);
+    if (missing.length) return json("invalid_input", 400, { missing });
     const run = await startRun(tx, who, w as never, "hook:" + eventId, input);
     return json(run ? "accepted" : "duplicate", 202);
   });
