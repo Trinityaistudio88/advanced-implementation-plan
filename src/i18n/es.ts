@@ -3,6 +3,8 @@
  * src/test/i18n.test.ts fails when an interface string is missing here.
  */
 export const es: Record<string, string> = {
+  "Resume workspace": "Reanudar espacio de trabajo",
+  "Pause workspace": "Pausar espacio de trabajo",
   "Live workspace": "Espacio de trabajo real",
   "Secure server-backed actions, separate from the demonstration.": "Acciones seguras en el servidor, separadas de la demostración.",
   "Refresh": "Actualizar",

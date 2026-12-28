@@ -18,7 +18,7 @@ This branch is not a production certification. Demo features do not count as wor
 | 14 | Existing demo connections | OAuth and customer-owned credentials; no subscription session bypass |
 | 15 | Existing entitlement projection | Purchase-backed skill installation and marketplace |
 | 16–17 | Existing PWA/device UI; platform capabilities need real testing | Secure activation links, actual iOS/Android install/notification tests; no claim of unrestricted phone control |
-| 18 | Server license/pause check, RLS, authenticated session, audit events | Real emergency pause control, recovery, device session management, abuse mitigation |
+| 18 | Server license/pause check, real emergency pause/resume and sign-out, RLS, authenticated session, audit events | Recovery, device session management, abuse mitigation; pause blocks new reservations/actions, does not cancel in-flight provider calls |
 | 19–20 | Demo commercial/support experiences | Real GHL lifecycle, reconciled purchases, real support workflows |
 | 21 | Docker and CI integration, additional idempotent schema scripts | Versioned upgrade and backup/restore test, performance, monitoring |
 | 22 | Regression tests added; not a certificate | All CI green, independent threat review, end-to-end purchase/activation/refund, device testing and production acceptance |

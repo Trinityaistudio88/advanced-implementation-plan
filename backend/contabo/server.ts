@@ -145,6 +145,22 @@ async function handle(req:Request){
       "set-cookie":"trinity_one_session="+session+"; Max-Age=604800; Path=/v1; Secure; HttpOnly; SameSite=Strict"}});
   }
   const who=await identity(req);if(!who)return json("authentication_required",401);
+  if(path==="/v1/guardian/pause"&&req.method==="POST"){
+    const {paused}=await req.json();
+    if(typeof paused!=="boolean")return json("invalid_pause",400);
+    await db.begin(async tx=>{
+      await tx`UPDATE workspaces SET paused=${paused} WHERE id=${who.workspace_id} AND customer_id=${who.customer_id}`;
+      await tx`INSERT INTO audit_events(customer_id,workspace_id,kind) VALUES(${who.customer_id},${who.workspace_id},${paused?"emergency_paused":"emergency_resumed"})`;
+    });
+    return json("ok",200,{paused});
+  }
+  if(path==="/v1/auth/logout"&&req.method==="POST"){
+    const token=req.headers.get("cookie")?.split(";").map(x=>x.trim()).find(x=>x.startsWith("trinity_one_session="))?.slice("trinity_one_session=".length);
+    if(!token)return json("authentication_required",401);
+    const hash=await hashActivationToken(token);
+    await db`UPDATE sessions SET revoked_at=now() WHERE hash=${hash} AND customer_id=${who.customer_id}`;
+    return new Response(JSON.stringify({code:"signed_out"}),{headers:{"content-type":"application/json","cache-control":"no-store","set-cookie":"trinity_one_session=; Max-Age=0; Path=/v1; Secure; HttpOnly; SameSite=Strict"}});
+  }
   const runtime=await operations(db,req,who,path) ?? await intelligence(db,req,who,path);
   if(runtime)return runtime;
   if(path==="/v1/me"&&req.method==="GET")return json("ok",200,{workspaceId:who.workspace_id,tier:who.tier,packs:who.packs,paused:who.paused});

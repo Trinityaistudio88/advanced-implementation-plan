@@ -19,6 +19,7 @@ async function call(path: string, data?: object) {
 export function LiveWorkspace() {
   const { t } = useI18n();
   const [state, setState] = useState<"loading" | "unavailable" | "signedout" | "inactive" | "ready">("loading");
+  const [paused, setPaused] = useState(false);
   const [email, setEmail] = useState("");
   const [token, setToken] = useState("");
   const [error, setError] = useState("");
@@ -34,6 +35,7 @@ export function LiveWorkspace() {
   async function refresh() {
     try {
       const me = await call("me");
+      setPaused(Boolean(me.paused));
       if (!me.tier || me.paused) { setState("inactive"); return; }
       const [operations, intelligence] = await Promise.all([call("operations"), call("intelligence")]);
       setSnapshot(operations); setModel(intelligence.model); setState("ready");
@@ -56,6 +58,10 @@ export function LiveWorkspace() {
       {state === "loading" && <p role="status">{t("Checking secure workspace…")}</p>}
       {state === "unavailable" && <p role="status">{t("Live backend unavailable. No action was executed.")}</p>}
       {state === "inactive" && <p role="status">{t("An active license and unpaused workspace are required.")}</p>}
+      {(state === "ready" || state === "inactive") && <div className="flex flex-wrap gap-2">
+        <Button variant="outline" disabled={busy} onClick={() => void run(async () => { await call("guardian/pause", { paused: !paused }); setAnswer(""); await refresh(); })}>{paused ? t("Resume workspace") : t("Pause workspace")}</Button>
+        <Button variant="outline" disabled={busy} onClick={() => void run(async () => { await call("auth/logout", {}); setAnswer(""); setQuestion(""); setSnapshot({ plans: [], items: [], due: [] }); setState("signedout"); })}>{t("Sign out")}</Button>
+      </div>}
       {state === "signedout" && <div className="grid gap-2 sm:grid-cols-2">
         <Input type="email" aria-label={t("Email")} value={email} onChange={e => setEmail(e.target.value)} placeholder={t("Email")} />
         <Button disabled={busy || !email} onClick={() => void run(async () => { await call("auth/request", { email }); setMessage(t("Check your email for the access code.")); })}>{t("Request access code")}</Button>
