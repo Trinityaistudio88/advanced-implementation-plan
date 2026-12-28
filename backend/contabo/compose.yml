@@ -20,6 +20,7 @@ services:
       - ./workforce-schema.sql:/opt/trinity-one/workforce-schema.sql:ro
       - ./actions-schema.sql:/opt/trinity-one/actions-schema.sql:ro
       - ./studio-schema.sql:/opt/trinity-one/studio-schema.sql:ro
+      - ./commerce-schema.sql:/opt/trinity-one/commerce-schema.sql:ro
     networks: [private]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U trinity_one_owner -d trinity_one"]
@@ -55,6 +56,7 @@ services:
       AUTH_DELIVERY_URL: ${AUTH_DELIVERY_URL:-}
       AUTH_DELIVERY_TOKEN: ${AUTH_DELIVERY_TOKEN:-}
       STRIPE_TEST_SECRET: ${STRIPE_TEST_SECRET:-}
+      TRINITY_GHL_WEBHOOK_SECRET: ${TRINITY_GHL_WEBHOOK_SECRET:-}
       STRIPE_TEST_WEBHOOK_SECRET: ${STRIPE_TEST_WEBHOOK_SECRET:-}
       STRIPE_TEST_PRICE_IDS_JSON: ${STRIPE_TEST_PRICE_IDS_JSON:-}
     depends_on:

@@ -21,3 +21,13 @@ This branch adds tested-in-source domain rules, not a commissioned backend. The 
 - Live deployment remains disabled until test payment-to-license and refund-to-revocation verified.
 
 Phase 05 intelligence router and token economy are deliberately excluded.
+
+## Purchases added after Phase 04
+
+- Apply `backend/contabo/commerce-schema.sql` to an existing database (safe to re-run).
+- Add `checkout.session.expired` and `checkout.session.async_payment_failed` to the Stripe test
+  webhook so an unfinished checkout is released at once. Without them the next checkout attempt
+  still releases it by asking Stripe.
+- GHL sales: set `TRINITY_GHL_WEBHOOK_SECRET`, then have GHL POST to `/v1/webhooks/ghl`. A license
+  is granted only after Stripe confirms the payment reference, amount, currency and buyer email.
+- Reconciliation: `docker compose run --rm api bun backend/contabo/reconcile.ts`.

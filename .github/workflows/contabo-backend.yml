@@ -29,7 +29,7 @@ jobs:
       - run: docker compose up -d --build --wait
       - name: Isolate deterministic fixtures from background consumers
         run: docker compose stop worker push-worker mission-worker action-worker
-      - run: docker compose exec -T api bun test backend/contabo/isolation.test.ts backend/contabo/runtime.test.ts backend/contabo/automation.test.ts backend/contabo/memory.test.ts backend/contabo/credits.test.ts backend/contabo/connections.test.ts backend/contabo/workforce.test.ts backend/contabo/studio.test.ts backend/contabo/persistent.test.ts backend/contabo/runtimes/composite.test.ts backend/contabo/restart.test.ts backend/contabo/push.test.ts
+      - run: docker compose exec -T api bun test backend/contabo/isolation.test.ts backend/contabo/runtime.test.ts backend/contabo/automation.test.ts backend/contabo/memory.test.ts backend/contabo/credits.test.ts backend/contabo/connections.test.ts backend/contabo/workforce.test.ts backend/contabo/studio.test.ts backend/contabo/persistent.test.ts backend/contabo/runtimes/composite.test.ts backend/contabo/restart.test.ts backend/contabo/push.test.ts backend/contabo/commerce.test.ts
       - name: Browser and MCP actions inside the worker image
         run: docker compose --profile test run --rm --build action-tests
       - name: Check health and fail-closed checkout
