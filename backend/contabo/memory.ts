@@ -9,14 +9,16 @@ export function validMemorySelection(ids: unknown): ids is string[] {
   );
 }
 /** Explicit per-request selection, only consented nonsensitive personal memory. RLS and
- * the locked workspace authorization apply even if a malicious client supplies foreign IDs. */
+ * workspace identity apply even if a malicious client supplies foreign IDs. Inference reservation
+ * independently rechecks active authorization under lock before sending context. */
 export async function selectedMemory(db: SQL, who: OperationIdentity, ids: string[]) {
   if (!validMemorySelection(ids)) return null;
+  const [workspace] =
+    await db`SELECT tier,paused FROM workspaces WHERE id::text=${who.workspace_id} AND customer_id::text=${who.customer_id}`;
+  if (!workspace?.tier || workspace.paused) return null;
+  if (ids.length === 0) return [];
   let selected: { id: string; content: string }[] | null = null;
   await db.begin(async (tx) => {
-    const [w] =
-      await tx`SELECT tier,paused FROM workspaces WHERE id=${who.workspace_id} AND customer_id=${who.customer_id} FOR UPDATE`;
-    if (!w?.tier || w.paused) return null;
     await tx`SELECT set_config('trinity.customer_id',${who.customer_id},true),set_config('trinity.workspace_id',${who.workspace_id},true)`;
     const context: { id: string; content: string }[] = [];
     for (const id of ids) {
