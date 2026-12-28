@@ -15,7 +15,7 @@ export async function operations(
   path: string,
 ): Promise<Response | null> {
   if (!path.startsWith("/v1/operations")) return null;
-  const input = req.method === "POST" ? await req.json() : {};
+  const input = req.method === "POST" ? await req.json().catch(() => null) : {};
   return db.begin(async (tx) => {
     // Re-check license and pause under the same lock as every mutation.
     const [workspace] =
@@ -24,11 +24,11 @@ export async function operations(
     await tx`SELECT set_config('trinity.customer_id',${who.customer_id},true),set_config('trinity.workspace_id',${who.workspace_id},true)`;
     if (path === "/v1/operations" && req.method === "GET") {
       const plans =
-        await tx`SELECT id,scope,kind,specialist,title,status,due_at,created_at FROM operation_plans ORDER BY created_at DESC LIMIT 100`;
+        await tx`SELECT id,scope,kind,specialist,title,status,due_at,created_at FROM operation_plans WHERE (scope='personal' OR ${workspace.tier}<>'essential') ORDER BY created_at DESC LIMIT 100`;
       const items =
-        await tx`SELECT id,plan_id,scope,kind,title,due_at,completed_at,created_at FROM operation_items ORDER BY created_at DESC LIMIT 100`;
+        await tx`SELECT id,plan_id,scope,kind,title,due_at,completed_at,created_at FROM operation_items WHERE (scope='personal' OR ${workspace.tier}<>'essential') ORDER BY created_at DESC LIMIT 100`;
       const due =
-        await tx`SELECT id,title,scope,due_at FROM operation_items WHERE completed_at IS NULL AND due_at<=now() ORDER BY due_at LIMIT 20`;
+        await tx`SELECT id,title,scope,due_at FROM operation_items WHERE completed_at IS NULL AND due_at<=now() AND (scope='personal' OR ${workspace.tier}<>'essential') ORDER BY due_at LIMIT 20`;
       return json("ok", 200, { plans, items, due });
     }
     if (req.method !== "POST" || !input || typeof input !== "object")

@@ -20,7 +20,11 @@ export async function raiseWarnings(tx: SQL, who: OperationIdentity, at: Date) {
   const today = at.toISOString().slice(0, 10);
   const soon = new Date(at.getTime() + SOON_DAYS * 86_400_000).toISOString().slice(0, 10);
   const due = await tx`SELECT id,title,to_char(deadline,'YYYY-MM-DD') AS deadline FROM objectives
-    WHERE status='active' AND deadline<=${soon}::date LIMIT 25`;
+    WHERE status='active' AND deadline<=${soon}::date
+    AND NOT EXISTS(SELECT 1 FROM workspace_notifications n WHERE n.source_key=
+      'deadline:'||objectives.id::text||':'||to_char(objectives.deadline,'YYYY-MM-DD')||':'||
+      CASE WHEN objectives.deadline<${today}::date THEN 'late' ELSE 'soon' END)
+    ORDER BY deadline,id LIMIT 25`;
   for (const o of due) {
     const late = o.deadline < today;
     told += await tell(
@@ -40,7 +44,7 @@ export async function raiseWarnings(tx: SQL, who: OperationIdentity, at: Date) {
       );
   const pending = await tx`SELECT id,tool FROM actions a WHERE status='awaiting_approval'
     AND NOT EXISTS(SELECT 1 FROM workspace_notifications n WHERE n.source_key='action:'||a.id::text)
-    LIMIT 25`;
+    ORDER BY a.created_at,a.id LIMIT 25`;
   for (const a of pending)
     told += await tell(
       `action:${a.id}`,
@@ -54,11 +58,18 @@ export async function raiseWarnings(tx: SQL, who: OperationIdentity, at: Date) {
  * and evidence are the audit trail and stay. */
 export async function applyRetention(tx: SQL, at: Date) {
   const days = Number(Bun.env["TRINITY_RETENTION_DAYS"] ?? 0);
-  if (!Number.isInteger(days) || days < MIN_RETENTION_DAYS) return 0;
+  if (!Number.isSafeInteger(days) || days < MIN_RETENTION_DAYS || days > 36500) return 0;
   const cutoff = new Date(at.getTime() - days * 86_400_000).toISOString();
   const rows = await tx`DELETE FROM workspace_notifications
     WHERE read_at IS NOT NULL AND created_at<${cutoff}
-    -- Reminders are deduplicated by their notice, so it stays while the reminder is open.
-    AND source_key NOT LIKE 'reminder:%' RETURNING id`;
+    -- Active notices are also the deduplication record. Do not recreate them after retention.
+    AND NOT EXISTS(SELECT 1 FROM operation_items i WHERE i.completed_at IS NULL
+      AND workspace_notifications.source_key='reminder:'||i.id::text)
+    AND NOT EXISTS(SELECT 1 FROM objectives o WHERE o.status='active'
+      AND workspace_notifications.source_key IN (
+        'deadline:'||o.id::text||':'||to_char(o.deadline,'YYYY-MM-DD')||':soon',
+        'deadline:'||o.id::text||':'||to_char(o.deadline,'YYYY-MM-DD')||':late'))
+    AND NOT EXISTS(SELECT 1 FROM actions a WHERE a.status='awaiting_approval'
+      AND workspace_notifications.source_key='action:'||a.id::text) RETURNING id`;
   return rows.length;
 }

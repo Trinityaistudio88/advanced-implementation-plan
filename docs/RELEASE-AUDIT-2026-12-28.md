@@ -22,3 +22,12 @@ Critical observations: pending checkout is fail-closed but a failed processor re
 ## Sandbox checkout recovery follow-up
 
 A signed-in customer can list and resume a pending test checkout. A stored Stripe session is retrieved, never recreated. An unidentified pending attempt may resume only within a conservative 23-hour idempotency window, using the immutable saved SKU/price snapshot and same idempotency keys. Customer and session IDs are persisted separately. Checkout URLs must be verified test-mode, open, unpaid and on the approved Stripe host. Unknown, expired, completed or inconsistent attempts remain blocked; no payment is marked paid by the recovery path. The live workspace exposes initial test tier checkout and pending resume, independently of the demo checkout screen. This does not replace signed-webhook fulfillment or implement live GHL/Stripe commissioning. No actual Stripe request was made in tests.
+
+## Follow-up after operations merge
+
+- Preserve operations recovery, service heartbeat, warnings and retention alongside Guardian.
+- Enforce the business entitlement on all operations list reads after a downgrade, preserving records for later reactivation.
+- Select only deadline warnings which have not been delivered, ordered by deadline, preventing starvation beyond the first 25.
+- Retain deduplication notices while the source objective, reminder or approval remains active; remove eligible old, read notices after the source is closed.
+- Pass the existing model pricing configuration to API and mission worker; unknown prices continue to fail closed for monetary budgets.
+- Stream encrypted backups without plaintext dump files; CI rehearses a failed-dump path and an actual restore into an isolated disposable database. No production database has been touched.

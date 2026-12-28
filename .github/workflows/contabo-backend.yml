@@ -32,6 +32,28 @@ jobs:
       - run: docker compose exec -T api bun test backend/contabo/isolation.test.ts backend/contabo/runtime.test.ts backend/contabo/automation.test.ts backend/contabo/memory.test.ts backend/contabo/credits.test.ts backend/contabo/connections.test.ts backend/contabo/workforce.test.ts backend/contabo/studio.test.ts backend/contabo/persistent.test.ts backend/contabo/runtimes/composite.test.ts backend/contabo/restart.test.ts backend/contabo/push.test.ts backend/contabo/guardian.test.ts backend/contabo/checkout-session.test.ts
       - name: Browser and MCP actions inside the worker image
         run: docker compose --profile test run --rm --build action-tests
+      - name: Rehearse encrypted backup and restore into disposable database
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          openssl rand -hex 32 > "$tmp/key"
+          chmod 600 "$tmp/key"
+          archive="$(BACKUP_PASSPHRASE_FILE="$tmp/key" bash ./backup.sh "$tmp")"
+          test -s "$archive"
+          test "$(find "$tmp" -type f -name '*.dump.gpg' | wc -l)" -eq 1
+          if BACKUP_PASSPHRASE_FILE="$tmp/key" PG_DUMP=false bash ./backup.sh "$tmp"; then
+            echo "Failed pg_dump was accepted" >&2
+            exit 1
+          fi
+          test "$(find "$tmp" -type f -name '*.dump.gpg' | wc -l)" -eq 1
+          docker compose exec -T database createdb -U trinity_one_owner recovery_test
+          gpg --batch --quiet --decrypt --pinentry-mode loopback --passphrase-file "$tmp/key" "$archive" |
+            docker compose exec -T database pg_restore -U trinity_one_owner -d recovery_test --exit-on-error
+          docker compose exec -T database psql -U trinity_one_owner -d recovery_test -v ON_ERROR_STOP=1 -Atc \
+            "SELECT count(*) FROM workspaces" | grep -E '^[1-9][0-9]*$'
+          docker compose exec -T database dropdb -U trinity_one_owner recovery_test
       - name: Check health and fail-closed checkout
         run: |
           curl -fsS http://127.0.0.1:8185/health
