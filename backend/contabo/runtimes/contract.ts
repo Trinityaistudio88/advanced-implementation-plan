@@ -8,7 +8,7 @@ export interface RuntimeContext {
   /** Aborted by the emergency stop, a cancellation or the tool timeout. */
   signal: AbortSignal;
   /** Present only for MCP calls; decrypted just in time and never persisted or logged. */
-  connection?: { url: string; secret?: string };
+  connection?: { url: string; kind: string; secret?: string };
 }
 /** `effectsPossible` separates "definitely did nothing" from "we cannot know". */
 export class ActionError extends Error {

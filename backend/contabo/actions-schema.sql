@@ -11,6 +11,21 @@ CREATE TABLE IF NOT EXISTS mcp_connections (
  UNIQUE(customer_id,workspace_id,id),
  FOREIGN KEY(customer_id,workspace_id) REFERENCES workspaces(customer_id,id) ON DELETE CASCADE
 );
+ALTER TABLE mcp_connections ADD COLUMN IF NOT EXISTS kind text NOT NULL DEFAULT 'mcp';
+CREATE TABLE IF NOT EXISTS oauth_attempts (
+ state_hash text PRIMARY KEY, customer_id uuid NOT NULL, workspace_id uuid NOT NULL,
+ verifier text NOT NULL, expires_at timestamptz NOT NULL DEFAULT now()+interval '10 minutes',
+ FOREIGN KEY(customer_id,workspace_id) REFERENCES workspaces(customer_id,id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS action_watches (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ customer_id uuid NOT NULL, workspace_id uuid NOT NULL,
+ url text NOT NULL, cadence_hours integer NOT NULL CHECK(cadence_hours IN (1,24,168)),
+ next_at timestamptz NOT NULL DEFAULT now(), last_sha text,
+ created_at timestamptz NOT NULL DEFAULT now(),
+ UNIQUE(workspace_id,url),
+ FOREIGN KEY(customer_id,workspace_id) REFERENCES workspaces(customer_id,id) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS action_controls (
  workspace_id uuid PRIMARY KEY, customer_id uuid NOT NULL,
  stopped boolean NOT NULL DEFAULT false,
@@ -34,8 +49,9 @@ CREATE TABLE IF NOT EXISTS actions (
  UNIQUE(workspace_id,request_id), UNIQUE(customer_id,workspace_id,id),
  FOREIGN KEY(customer_id,workspace_id) REFERENCES workspaces(customer_id,id) ON DELETE CASCADE
 );
+ALTER TABLE actions ADD COLUMN IF NOT EXISTS watch_id uuid;
 CREATE INDEX IF NOT EXISTS actions_queue ON actions(workspace_id,status,created_at);
--- Append-only: the application role can never rewrite history or evidence.
+-- The application role can never rewrite history or evidence; it may only delete whole records.
 CREATE TABLE IF NOT EXISTS action_events (
  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
  action_id uuid NOT NULL, customer_id uuid NOT NULL, workspace_id uuid NOT NULL,
@@ -53,7 +69,7 @@ CREATE TABLE IF NOT EXISTS action_evidence (
  FOREIGN KEY(customer_id,workspace_id,action_id) REFERENCES actions(customer_id,workspace_id,id) ON DELETE CASCADE
 );
 DO $$ DECLARE tbl text; BEGIN
- FOREACH tbl IN ARRAY ARRAY['mcp_connections','action_controls','actions','action_events','action_evidence'] LOOP
+ FOREACH tbl IN ARRAY ARRAY['mcp_connections','oauth_attempts','action_watches','action_controls','actions','action_events','action_evidence'] LOOP
  EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY',tbl);
  EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY',tbl);
  EXECUTE format('DROP POLICY IF EXISTS tenant_scope ON %I',tbl);
@@ -61,7 +77,9 @@ DO $$ DECLARE tbl text; BEGIN
  END LOOP;
 END $$;
 GRANT SELECT,INSERT,UPDATE,DELETE ON mcp_connections TO trinity_one_app;
-GRANT SELECT,INSERT,UPDATE ON action_controls,actions TO trinity_one_app;
-GRANT SELECT,INSERT ON action_events,action_evidence TO trinity_one_app;
+GRANT SELECT,INSERT,UPDATE ON action_controls TO trinity_one_app;
+GRANT SELECT,INSERT,UPDATE,DELETE ON actions,action_watches TO trinity_one_app;
+GRANT SELECT,INSERT,DELETE ON oauth_attempts,action_evidence TO trinity_one_app;
+GRANT SELECT,INSERT ON action_events TO trinity_one_app;
 GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO trinity_one_app;
 COMMIT;

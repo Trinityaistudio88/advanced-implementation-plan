@@ -4,6 +4,7 @@ import { automation } from "./automation";
 import { intelligence } from "./intelligence";
 import { workforce } from "./workforce";
 import { actions } from "./actions";
+import { callbackPage } from "./google-oauth";
 import { connections } from "./connections";
 import { decodePacks, decodeSkus, verifiedOrders } from "./orders";
 import { buildOrder, type PackId, type Sku } from "../../src/domain/pricing";
@@ -255,6 +256,7 @@ async function handle(req: Request) {
       },
     });
   }
+  if (path === "/v1/actions/oauth/callback" && req.method === "GET") return callbackPage();
   const who = await identity(req);
   if (!who) return json("authentication_required", 401);
   if (path === "/v1/guardian/pause" && req.method === "POST") {

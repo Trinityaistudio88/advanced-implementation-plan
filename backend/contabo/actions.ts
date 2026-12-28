@@ -1,4 +1,11 @@
 import type { SQL } from "bun";
+import {
+  buildRequest,
+  CONNECTORS,
+  isProvider,
+  type Connector,
+  type Provider,
+} from "../../src/domain/actions/connectors";
 import { publicUrl } from "../../src/domain/actions/network";
 import {
   actionLimits,
@@ -6,6 +13,7 @@ import {
   mcpRisk,
   parseInput,
   TOOLS,
+  usesConnection,
   type ActionInput,
   type Autonomy,
   type Risk,
@@ -13,7 +21,8 @@ import {
 } from "../../src/domain/actions/registry";
 import { hasFeature } from "../../src/domain/entitlements";
 import type { Tier } from "../../src/domain/types";
-import { digestOf, mcpTool, move, note, type StoredTool } from "./action-engine";
+import { digestOf, mcpTool, move, note, sha256, toolHash, type StoredTool } from "./action-engine";
+import { authorizationUrl, exchangeCode, googleApp, randomSecret } from "./google-oauth";
 import { seal, vaultConfig } from "./connections";
 import { scoped } from "./gateway";
 import type { OperationIdentity } from "./operations";
@@ -28,6 +37,7 @@ const uuid = (v: unknown): v is string =>
   typeof v === "string" && new RegExp(`^${UUID}$`, "i").test(v);
 const fromJson = <T>(v: unknown): T => (typeof v === "string" ? JSON.parse(v) : v) as T;
 type Input = Record<string, unknown>;
+type Send = (url: string, init: RequestInit) => Promise<Response>;
 
 async function control(tx: SQL, who: OperationIdentity) {
   await tx`INSERT INTO action_controls(workspace_id,customer_id) VALUES(${who.workspace_id},${who.customer_id})
@@ -53,10 +63,18 @@ async function request(tx: SQL, who: OperationIdentity, tier: Tier, body: Input)
   if (stopped) return json("actions_stopped", 409);
   let risk: Risk = TOOLS[id].risk;
   let definition = "";
-  if (id === "mcp.call") {
-    const call = input as { connectionId: string; tool: string };
+  if (usesConnection(id)) {
+    const call = input as {
+      connectionId: string;
+      tool: string;
+      arguments: Record<string, unknown>;
+    };
     const found = uuid(call.connectionId) ? await mcpTool(tx, call.connectionId, call.tool) : null;
-    if (!found) return json("tool_unavailable", 404);
+    const kind: string = found?.connection.kind ?? "";
+    if (!found || (id === "mcp.call") !== (kind === "mcp")) return json("tool_unavailable", 404);
+    // Invalid arguments are refused now, so nothing unusable is ever shown for approval.
+    if (isProvider(kind) && !buildRequest(kind, call.tool, call.arguments))
+      return json("invalid_input", 400);
     risk = mcpRisk(found.tool);
     definition = found.tool.hash;
   }
@@ -95,6 +113,12 @@ async function command(tx: SQL, who: OperationIdentity, id: string, verb: string
     }
     return (await move(tx, who, id, "cancelled")) ? json("cancelled") : json("illegal_state", 409);
   }
+  if (verb === "delete") {
+    if (["awaiting_approval", "queued", "executing", "outcome_uncertain"].includes(a.status))
+      return json("illegal_state", 409);
+    await tx`DELETE FROM actions WHERE id=${id}`;
+    return json("deleted");
+  }
   if (verb === "reconcile") {
     const { happened } = body;
     if (a.status !== "outcome_uncertain" || typeof happened !== "boolean")
@@ -121,64 +145,176 @@ async function setStop(tx: SQL, who: OperationIdentity, stopped: boolean) {
   return json("ok", 200, { stopped });
 }
 
+/** Catalogue entries become the same permission records that MCP tools use. */
+function catalogueTools(provider: Provider, before: StoredTool[] = []): StoredTool[] {
+  const connector: Connector = CONNECTORS[provider];
+  return Object.entries(connector.operations).map(([name, o]) => {
+    const tool = {
+      name,
+      description: o.description,
+      inputSchema: { required: o.required, optional: o.optional ?? [], path: o.path },
+      destructiveHint: false,
+    };
+    const hash = toolHash(tool);
+    const old = before.find((b) => b.name === name && b.hash === hash);
+    return { ...tool, hash, mode: o.effect, enabled: old?.enabled ?? false };
+  });
+}
+
+/** Secrets are sealed to tenant, destination and row, so ciphertext is useless anywhere else. */
+async function storeConnection(
+  tx: SQL,
+  who: OperationIdentity,
+  tier: Tier,
+  c: { kind: "mcp" | Provider; name: string; url: string; secret: string },
+) {
+  const [count] = await tx`SELECT count(*)::int AS n FROM mcp_connections`;
+  if (count.n >= actionLimits(tier).connections) return json("connection_limit", 409);
+  const id = crypto.randomUUID();
+  let sealed: { nonce: string; ciphertext: string } | null = null;
+  if (c.secret) {
+    const vault = vaultConfig();
+    if (!vault) return json("vault_not_configured", 503);
+    sealed = await seal(vault.raw, { ...who, provider: "mcp:" + c.url, version: id }, c.secret);
+  }
+  const app = c.kind === "mcp" ? null : catalogueTools(c.kind);
+  await tx`INSERT INTO mcp_connections(id,customer_id,workspace_id,kind,name,url,secret_nonce,secret_ciphertext,status,tools)
+    VALUES(${id},${who.customer_id},${who.workspace_id},${c.kind},${c.name},${c.url},${sealed?.nonce ?? null},${sealed?.ciphertext ?? null},
+    ${app ? "ready" : "pending"},${JSON.stringify(app ?? [])}::text::jsonb)`;
+  return json(app ? "ready" : "pending", 201, { id });
+}
+
 async function saveConnection(tx: SQL, who: OperationIdentity, tier: Tier, body: Input) {
-  const { name, url, token = "" } = body;
-  const target = publicUrl(url, ["https:"]);
+  const { provider = "mcp", name, url, token = "" } = body;
   if (
     typeof name !== "string" ||
     !name.trim() ||
     name.length > 80 ||
-    !target ||
     typeof token !== "string" ||
     token.length > 4000 ||
     /[\r\n]/.test(token)
   )
     return json("invalid_connection", 400);
-  const [count] = await tx`SELECT count(*)::int AS n FROM mcp_connections`;
-  if (count.n >= actionLimits(tier).connections) return json("connection_limit", 409);
-  const id = crypto.randomUUID();
-  let sealed: { nonce: string; ciphertext: string } | null = null;
-  if (token) {
-    const vault = vaultConfig();
-    if (!vault) return json("vault_not_configured", 503);
-    // Binding to tenant, URL and row means the ciphertext is useless anywhere else.
-    sealed = await seal(vault.raw, { ...who, provider: "mcp:" + target.href, version: id }, token);
+  if (provider === "mcp") {
+    const target = publicUrl(url, ["https:"]);
+    if (!target) return json("invalid_connection", 400);
+    return storeConnection(tx, who, tier, {
+      kind: "mcp",
+      name: name.trim(),
+      url: target.href,
+      secret: token,
+    });
   }
-  await tx`INSERT INTO mcp_connections(id,customer_id,workspace_id,name,url,secret_nonce,secret_ciphertext)
-    VALUES(${id},${who.customer_id},${who.workspace_id},${name.trim()},${target.href},${sealed?.nonce ?? null},${sealed?.ciphertext ?? null})`;
-  return json("pending", 201, { id });
+  // Google accounts are only connected through Google's own consent screen.
+  if (!isProvider(provider) || provider === "google" || !token)
+    return json("invalid_connection", 400);
+  return storeConnection(tx, who, tier, {
+    kind: provider,
+    name: name.trim(),
+    url: CONNECTORS[provider].origin + "/",
+    secret: token,
+  });
+}
+
+async function startGoogle(tx: SQL, who: OperationIdentity) {
+  const app = googleApp();
+  const appUrl = Bun.env["PUBLIC_APP_URL"];
+  if (!app || !appUrl || !vaultConfig()) return json("google_not_configured", 503);
+  const state = randomSecret();
+  const verifier = randomSecret();
+  await tx`INSERT INTO oauth_attempts(state_hash,customer_id,workspace_id,verifier)
+    VALUES(${sha256(state)},${who.customer_id},${who.workspace_id},${verifier})`;
+  return json("redirect", 200, { url: await authorizationUrl(app, appUrl, state, verifier) });
+}
+
+/** The provider call happens between two short transactions, never while holding a lock. */
+async function finishGoogle(db: SQL, who: OperationIdentity, body: Input, send: Send) {
+  const app = googleApp();
+  const appUrl = Bun.env["PUBLIC_APP_URL"];
+  const { code, state } = body;
+  if (!app || !appUrl) return json("google_not_configured", 503);
+  if (typeof code !== "string" || !code || typeof state !== "string" || !state)
+    return json("invalid_request", 400);
+  // Deleting on read makes the state single use; RLS limits it to the customer who began.
+  const [attempt] = await scoped(
+    db,
+    who,
+    async (tx) =>
+      tx`DELETE FROM oauth_attempts WHERE state_hash=${sha256(state)} AND expires_at>now() RETURNING verifier`,
+  );
+  if (!attempt) return json("authorization_expired", 409);
+  const refresh = await exchangeCode(app, appUrl, code, attempt.verifier, send).catch(() => null);
+  if (!refresh) return json("authorization_failed", 502);
+  return scoped(db, who, async (tx) => {
+    const [w] = await tx`SELECT tier FROM workspaces WHERE id=${who.workspace_id} FOR UPDATE`;
+    return storeConnection(tx, who, w.tier as Tier, {
+      kind: "google",
+      name: "Google",
+      url: CONNECTORS.google.origin + "/",
+      secret: refresh,
+    });
+  });
 }
 
 async function connectionCommand(tx: SQL, id: string, verb: string, body: Input) {
-  const [c] = await tx`SELECT tools FROM mcp_connections WHERE id=${id} FOR UPDATE`;
+  const [c] = await tx`SELECT kind,tools FROM mcp_connections WHERE id=${id} FOR UPDATE`;
   if (!c) return json("not_found", 404);
   if (verb === "disconnect") {
     await tx`DELETE FROM mcp_connections WHERE id=${id}`;
     return json("disconnected");
   }
+  const tools = fromJson<StoredTool[]>(c.tools);
   if (verb === "refresh") {
-    await tx`UPDATE mcp_connections SET status='pending' WHERE id=${id}`;
+    if (isProvider(c.kind))
+      await tx`UPDATE mcp_connections SET tools=${JSON.stringify(catalogueTools(c.kind, tools))}::text::jsonb WHERE id=${id}`;
+    else await tx`UPDATE mcp_connections SET status='pending' WHERE id=${id}`;
     return json("pending");
   }
   const { tool, enabled, mode } = body;
-  const tools = fromJson<StoredTool[]>(c.tools);
   const found = tools.find((t) => t.name === tool);
   if (!found || typeof enabled !== "boolean" || (mode !== "read" && mode !== "change"))
     return json("invalid_tool", 400);
-  Object.assign(found, { enabled, mode });
+  // For catalogued apps the effect is a fact of the operation, not a customer setting.
+  Object.assign(found, { enabled, ...(c.kind === "mcp" ? { mode } : {}) });
   await tx`UPDATE mcp_connections SET tools=${JSON.stringify(tools)}::text::jsonb,updated_at=now() WHERE id=${id}`;
   return json("saved");
+}
+
+async function saveWatch(tx: SQL, who: OperationIdentity, tier: Tier, body: Input) {
+  const target = publicUrl(body["url"]);
+  const hours = body["cadenceHours"];
+  if (!target || (hours !== 1 && hours !== 24 && hours !== 168)) return json("invalid_watch", 400);
+  const limit = actionLimits(tier).watches;
+  if (!limit) return json("upgrade_required", 403);
+  const [count] = await tx`SELECT count(*)::int AS n FROM action_watches`;
+  if (count.n >= limit) return json("watch_limit", 409);
+  await tx`INSERT INTO action_watches(customer_id,workspace_id,url,cadence_hours)
+    VALUES(${who.customer_id},${who.workspace_id},${target.href},${hours})
+    ON CONFLICT(workspace_id,url) DO UPDATE SET cadence_hours=${hours}`;
+  return json("saved", 201);
 }
 
 async function overview(tx: SQL, who: OperationIdentity, tier: Tier) {
   const actions =
     await tx`SELECT id,tool,input,risk,digest,status,code,created_at FROM actions ORDER BY created_at DESC LIMIT 30`;
   const connections =
-    await tx`SELECT id,name,url,status,tools FROM mcp_connections ORDER BY created_at`;
+    await tx`SELECT id,kind,name,url,status,tools FROM mcp_connections ORDER BY created_at`;
+  const watches =
+    await tx`SELECT id,url,cadence_hours,next_at FROM action_watches ORDER BY created_at`;
   return json("ok", 200, {
     control: await control(tx, who),
     limits: actionLimits(tier),
     canWrite: hasFeature(tier, "actions.write"),
+    watches,
+    providers: Object.entries(CONNECTORS).map(([id, c]) => ({
+      id,
+      label: c.label,
+      operations: Object.entries(c.operations as Connector["operations"]).map(([name, o]) => ({
+        name,
+        required: o.required,
+      })),
+    })),
+    googleAvailable: !!googleApp(),
     actions: actions.map((a: { input: unknown }) => ({ ...a, input: fromJson(a.input) })),
     connections: connections.map((c: { tools: unknown }) => ({
       ...c,
@@ -231,6 +367,7 @@ export async function actions(
   req: Request,
   who: OperationIdentity,
   path: string,
+  send: Send = (url, init) => fetch(url, { ...init, redirect: "error" }),
 ): Promise<Response | null> {
   if (path !== "/v1/actions" && !path.startsWith("/v1/actions/")) return null;
   let body: Input = {};
@@ -240,6 +377,8 @@ export async function actions(
       return json("invalid_request", 400);
     body = parsed as Input;
   } else if (req.method !== "GET") return json("method_not_allowed", 405);
+  if (path === "/v1/actions/oauth/finish" && req.method === "POST")
+    return finishGoogle(db, who, body, send);
   return scoped(db, who, async (tx) => {
     const [w] =
       await tx`SELECT tier,paused FROM workspaces WHERE id=${who.workspace_id} AND customer_id=${who.customer_id} FOR UPDATE`;
@@ -267,10 +406,17 @@ export async function actions(
     if (path === "/v1/actions/stop" && typeof body["stopped"] === "boolean")
       return setStop(tx, who, body["stopped"]);
     if ((m = route(path, "/:id/cancel"))) return command(tx, who, m[1]!, "cancel", body);
+    if ((m = route(path, "/watches/:id/remove"))) {
+      const [row] = await tx`DELETE FROM action_watches WHERE id=${m[1]!} RETURNING id`;
+      return row ? json("removed") : json("not_found", 404);
+    }
+    if ((m = route(path, "/:id/delete"))) return command(tx, who, m[1]!, "delete", body);
     if ((m = route(path, "/connections/:id/disconnect")))
       return connectionCommand(tx, m[1]!, "disconnect", body);
     if (w.paused) return json("not_authorized", 403);
     if (path === "/v1/actions") return request(tx, who, tier, body);
+    if (path === "/v1/actions/oauth/google/start") return startGoogle(tx, who);
+    if (path === "/v1/actions/watches") return saveWatch(tx, who, tier, body);
     if (path === "/v1/actions/autonomy") {
       const { autonomy } = body;
       if (autonomy !== "ask_always" && autonomy !== "read_automatically")

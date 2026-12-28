@@ -4,6 +4,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useI18n } from "@/i18n";
 import { callApi } from "./api";
+import { LiveComposerTools } from "./LiveComposerTools";
 
 type Mission = {
   id: string;
@@ -75,6 +76,8 @@ export function LiveWorkforce() {
   const [data, setData] = useState<Overview | null>(null);
   const [open, setOpen] = useState<{ id: string; detail: Detail } | null>(null);
   const [objective, setObjective] = useState("");
+  const [assist, setAssist] = useState(false);
+  const [attached, setAttached] = useState<{ name: string; text: string } | null>(null);
   const [teamId, setTeamId] = useState("");
   const [detailText, setDetailText] = useState("");
   const [notice, setNotice] = useState("");
@@ -151,6 +154,18 @@ export function LiveWorkforce() {
         placeholder={t("Describe the outcome you want")}
         maxLength={4000}
       />
+      <LiveComposerTools
+        busy={busy}
+        document={attached}
+        onDocument={setAttached}
+        onTranscript={(said) => setObjective((v) => `${v} ${said}`.trim().slice(0, 4000))}
+      />
+      {!teamId && (
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={assist} onChange={(e) => setAssist(e.target.checked)} />
+          {t("Let AI choose the specialists (uses one model call)")}
+        </label>
+      )}
       <div className="flex flex-wrap gap-2">
         {data.teams.length > 0 && (
           <select
@@ -174,11 +189,15 @@ export function LiveWorkforce() {
               const result = await callApi("workforce/missions", {
                 requestId: crypto.randomUUID(),
                 objective,
-                ...(teamId ? { teamId } : {}),
+                ...(teamId ? { teamId } : assist ? { assist: true } : {}),
+                ...(attached ? { documentText: attached.text } : {}),
               });
               if (result.code === "direct")
                 setNotice(t("This is a simple question. Ask it in the assistant above."));
-              else setObjective("");
+              else {
+                setObjective("");
+                setAttached(null);
+              }
             })
           }
         >

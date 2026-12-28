@@ -5,6 +5,7 @@ import {
   canonical,
   mcpRisk,
   TOOLS,
+  usesConnection,
   type ActionInput,
   type ActionStatus,
   type McpToolGrant,
@@ -66,10 +67,54 @@ export async function move(
 
 export async function mcpTool(tx: SQL, connectionId: string, name: string) {
   const [c] =
-    await tx`SELECT id,url,secret_nonce,secret_ciphertext,status,tools FROM mcp_connections WHERE id=${connectionId}`;
+    await tx`SELECT id,kind,url,secret_nonce,secret_ciphertext,status,tools FROM mcp_connections WHERE id=${connectionId}`;
   if (!c || c.status !== "ready") return null;
   const tool = fromJson<StoredTool[]>(c.tools).find((t) => t.name === name);
   return tool ? { connection: c, tool } : null;
+}
+
+export interface StoredConnection {
+  id: string;
+  kind: string;
+  url: string;
+  nonce: string | null;
+  ciphertext: string | null;
+}
+
+/** Old evidence is removed automatically; the action and its history remain. */
+export const EVIDENCE_DAYS = 30;
+
+/** Turns due watches into ordinary read actions, so they obey the same limits and stop. */
+async function scheduleWatches(tx: SQL, who: OperationIdentity, now: Date) {
+  const due =
+    await tx`SELECT id,url,cadence_hours FROM action_watches WHERE next_at<=${now.toISOString()} ORDER BY next_at LIMIT 5 FOR UPDATE`;
+  for (const w of due) {
+    const input = { url: w.url as string };
+    const [a] =
+      await tx`INSERT INTO actions(customer_id,workspace_id,request_id,tool,input,risk,digest,status,approved_at,watch_id)
+      VALUES(${who.customer_id},${who.workspace_id},${crypto.randomUUID()},'browser.read',${JSON.stringify(input)}::text::jsonb,1,
+      ${digestOf("browser.read", input)},'queued',now(),${w.id}) RETURNING id`;
+    await note(tx, who, a.id, "requested", { decision: "watch" });
+    await tx`UPDATE action_watches SET next_at=${new Date(now.getTime() + w.cadence_hours * 3_600_000).toISOString()} WHERE id=${w.id}`;
+  }
+}
+
+/** Notifies only on a real change in page text, once per distinct version. */
+async function compareWatch(
+  tx: SQL,
+  who: OperationIdentity,
+  watchId: string,
+  evidence: Evidence[],
+) {
+  const text = evidence.find((e) => e.kind === "text")?.content;
+  const [w] = await tx`SELECT url,last_sha FROM action_watches WHERE id=${watchId} FOR UPDATE`;
+  if (!w || text === undefined) return;
+  const hash = sha256(text);
+  if (w.last_sha && w.last_sha !== hash)
+    await tx`INSERT INTO workspace_notifications(customer_id,workspace_id,scope,source_key,title,body)
+      VALUES(${who.customer_id},${who.workspace_id},'personal',${`watch:${watchId}:${hash}`},'A watched page changed',${w.url})
+      ON CONFLICT(workspace_id,source_key) DO NOTHING`;
+  await tx`UPDATE action_watches SET last_sha=${hash} WHERE id=${watchId}`;
 }
 
 interface Job {
@@ -77,7 +122,7 @@ interface Job {
   tool: ToolId;
   input: ActionInput;
   attempt: number;
-  connection?: { url: string; nonce: string | null; ciphertext: string | null; id: string };
+  connection?: StoredConnection;
 }
 
 /** Claims one action under the workspace lock, re-checking every permission at execution time. */
@@ -110,7 +155,10 @@ async function claim(
     for (const a of overdue) await move(tx, who, a.id, "expired");
     const [control] =
       await tx`SELECT stopped FROM action_controls WHERE workspace_id=${who.workspace_id}`;
+    await tx`DELETE FROM action_evidence WHERE created_at<now()-make_interval(days=>${EVIDENCE_DAYS})`;
+    await tx`DELETE FROM oauth_attempts WHERE expires_at<now()`;
     if (w.paused || control?.stopped) return null;
+    if (hasFeature(w.tier as Tier, "actions.write")) await scheduleWatches(tx, who, now);
     const [busy] = await tx`SELECT count(*)::int AS n FROM actions WHERE status='executing'`;
     if (busy.n) return null;
     const [a] =
@@ -127,13 +175,19 @@ async function claim(
     if (today.n >= actionLimits(tier).dailyActions) return refuse("daily_action_limit");
     let definition = "";
     let connection: Job["connection"];
-    if (tool === "mcp.call") {
+    if (usesConnection(tool)) {
       const call = input as { connectionId: string; tool: string };
       const found = await mcpTool(tx, call.connectionId, call.tool);
       if (!found || mcpRisk(found.tool) > a.risk) return refuse("tool_changed_or_disabled");
       definition = found.tool.hash;
       const c = found.connection;
-      connection = { id: c.id, url: c.url, nonce: c.secret_nonce, ciphertext: c.secret_ciphertext };
+      connection = {
+        id: c.id,
+        kind: c.kind,
+        url: c.url,
+        nonce: c.secret_nonce,
+        ciphertext: c.secret_ciphertext,
+      };
     }
     if (digestOf(tool, input, definition) !== a.digest) return refuse("approval_mismatch");
     await tx`UPDATE actions SET status='executing',attempt=attempt+1,lease_owner=${worker},
@@ -148,10 +202,10 @@ async function claim(
 /** Secrets are decrypted here, just before use, and only ever held in memory. */
 export async function openSecret(
   who: OperationIdentity,
-  c: { id: string; url: string; nonce: string | null; ciphertext: string | null },
+  c: StoredConnection,
   vaultKey: string | undefined,
 ): Promise<NonNullable<RuntimeContext["connection"]>> {
-  if (!c.ciphertext) return { url: c.url };
+  if (!c.ciphertext) return { url: c.url, kind: c.kind };
   if (!vaultKey) throw new ActionError("vault_unavailable", false);
   const secret = await unseal(
     vaultKey,
@@ -159,7 +213,7 @@ export async function openSecret(
     c.nonce!,
     c.ciphertext,
   );
-  return { url: c.url, secret };
+  return { url: c.url, kind: c.kind, secret };
 }
 
 export interface EngineOptions {
@@ -213,7 +267,7 @@ export async function runActions(
   }
   await scoped(db, who, async (tx) => {
     await tx`SELECT id FROM workspaces WHERE id=${who.workspace_id} FOR UPDATE`;
-    const [a] = await tx`SELECT risk FROM actions WHERE id=${job.id} AND status='executing'
+    const [a] = await tx`SELECT risk,watch_id FROM actions WHERE id=${job.id} AND status='executing'
       AND lease_owner=${worker} AND attempt=${job.attempt} FOR UPDATE`;
     if (!a) return;
     for (const e of evidence)
@@ -228,6 +282,7 @@ export async function runActions(
           ? "queued"
           : "failed";
     await move(tx, who, job.id, next, failure?.code ?? null);
+    if (next === "completed" && a.watch_id) await compareWatch(tx, who, a.watch_id, evidence);
   });
   console.info(
     JSON.stringify({

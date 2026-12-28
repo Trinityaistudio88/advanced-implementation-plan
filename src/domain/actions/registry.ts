@@ -4,7 +4,9 @@ import { publicUrl } from "./network";
 
 /** The one authoritative list of things the system can do outside itself. */
 export type Risk = 0 | 1 | 2 | 3 | 4 | 5;
-export type ToolId = "browser.read" | "browser.act" | "mcp.call";
+export type ToolId = "browser.read" | "browser.act" | "mcp.call" | "app.call";
+/** Tools that act through a saved connection share one permission model. */
+export const usesConnection = (tool: ToolId) => tool === "mcp.call" || tool === "app.call";
 
 export interface Tool {
   id: ToolId;
@@ -49,6 +51,16 @@ export const TOOLS: Record<ToolId, Tool> = {
     timeoutMs: 60_000,
     maxRetries: 0,
     verification: "server_reported_result",
+  },
+  "app.call": {
+    id: "app.call",
+    version: 1,
+    capability: "Run a catalogued operation in a connected app",
+    risk: 3,
+    sideEffects: true,
+    timeoutMs: 60_000,
+    maxRetries: 0,
+    verification: "provider_accepted_request",
   },
 };
 
@@ -98,7 +110,7 @@ function step(raw: unknown): Step | null {
 /** Returns a normalized copy containing only known fields, or null. */
 export function parseInput(tool: ToolId, raw: unknown): ActionInput | null {
   if (!object(raw)) return null;
-  if (tool === "mcp.call") {
+  if (usesConnection(tool)) {
     const { connectionId, tool: name, arguments: args = {} } = raw;
     if (!text(connectionId, 36) || !text(name, 128) || !object(args)) return null;
     return JSON.stringify(args).length <= 8000
@@ -142,11 +154,13 @@ export function mcpRisk(grant: McpToolGrant): Risk {
 export interface ActionLimits {
   dailyActions: number;
   connections: number;
+  watches: number;
 }
 export function actionLimits(tier: Tier): ActionLimits {
-  if (!hasFeature(tier, "actions.write")) return { dailyActions: 10, connections: 1 };
-  if (!hasFeature(tier, "orchestration.advanced")) return { dailyActions: 50, connections: 5 };
-  return { dailyActions: 200, connections: 20 };
+  if (!hasFeature(tier, "actions.write")) return { dailyActions: 10, connections: 1, watches: 0 };
+  if (!hasFeature(tier, "orchestration.advanced"))
+    return { dailyActions: 50, connections: 5, watches: 5 };
+  return { dailyActions: 200, connections: 20, watches: 20 };
 }
 
 export type ActionStatus =

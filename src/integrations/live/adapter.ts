@@ -2,6 +2,7 @@
  * Production adapter for everything the TRINITY backend can do today. Anything it cannot
  * do yet refuses openly: a simulated success on a live account would be a false record.
  */
+import { parseSafetyCommand, type SafetyCommand } from "@/domain/safety-commands";
 import { toast } from "sonner";
 import { buildChatPrompt } from "@/domain/live-chat";
 import { PERSONAL_SCOPE, type MemoryRecord, type Message, type Tier } from "@/domain/types";
@@ -166,6 +167,29 @@ function append(conversationId: string, message: Message) {
   }));
 }
 
+/** Returns the reply for a recognized safety command, after the server has carried it out. */
+async function runSafetyCommand(command: SafetyCommand): Promise<string> {
+  try {
+    if (command === "stop_actions") {
+      await callApi("actions/stop", { stopped: true });
+      return say(b("All actions are stopped.", "Todas las acciones están detenidas."));
+    }
+    const { missions } = await callApi("workforce");
+    const running = (missions as { id: string; status: string }[]).filter((m) =>
+      ["queued", "running", "verifying", "correcting"].includes(m.status),
+    );
+    for (const m of running) await callApi(`workforce/missions/${m.id}/pause`, {});
+    return say(b(`Missions paused: ${running.length}.`, `Misiones pausadas: ${running.length}.`));
+  } catch {
+    return say(
+      b(
+        "That did not work. Use the controls on screen.",
+        "No funcionó. Usa los controles de la pantalla.",
+      ),
+    );
+  }
+}
+
 const assistant: Services["assistant"] = {
   ...demoServices.assistant,
   async send({ text, onDelta, signal, attachments }) {
@@ -186,13 +210,19 @@ const assistant: Services["assistant"] = {
       );
     setState({ pulse: "processing" });
     let reply: string;
+    const command = parseSafetyCommand(text);
     try {
       // Memory is never attached silently; the customer selects it in the live workspace.
-      const result = await callApi("intelligence/chat", {
-        requestId: crypto.randomUUID(),
-        prompt: buildChatPrompt(history, text),
-      });
-      reply = String(result.text);
+      reply = command
+        ? await runSafetyCommand(command)
+        : String(
+            (
+              await callApi("intelligence/chat", {
+                requestId: crypto.randomUUID(),
+                prompt: buildChatPrompt(history, text),
+              })
+            ).text,
+          );
     } catch (e) {
       reply = say(CHAT_ERRORS[e instanceof Error ? e.message : ""] ?? CHAT_FAILED);
     }

@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { buildRequest } from "../domain/actions/connectors";
 import { isPrivateAddress, publicUrl } from "../domain/actions/network";
+import { parseSafetyCommand } from "../domain/safety-commands";
 import { canMove, canonical, decide, mcpRisk, parseInput, TOOLS } from "../domain/actions/registry";
 
 describe("network rules", () => {
@@ -76,5 +78,30 @@ describe("action policy", () => {
     for (const tool of Object.values(TOOLS)) if (tool.sideEffects) expect(tool.maxRetries).toBe(0);
     expect(canMove("completed", "queued")).toBe(false);
     expect(canMove("outcome_uncertain", "queued")).toBe(false);
+  });
+});
+
+describe("connectors and chat safety commands", () => {
+  it("builds one exact request and refuses anything outside the operation", () => {
+    expect(buildRequest("github", "list_issues", { owner: "a b", repo: "r" })).toEqual({
+      url: "https://api.github.com/repos/a%20b/r/issues",
+      method: "GET",
+    });
+    for (const args of [
+      { owner: "..", repo: "r" },
+      { owner: "a" },
+      { owner: "a", repo: "r", x: 1 },
+    ])
+      expect(buildRequest("github", "list_issues", args)).toBeNull();
+    expect(
+      buildRequest("google", "send_mail", { to: "a@b.co\r\nBcc: c@d.co", subject: "s", text: "t" }),
+    ).toBeNull();
+    expect(buildRequest("google", "nothing", {})).toBeNull();
+  });
+  it("only ever stops things, and only on an exact message", () => {
+    expect(parseSafetyCommand("Stop all actions.")).toBe("stop_actions");
+    expect(parseSafetyCommand("pausa las misiones")).toBe("pause_missions");
+    for (const text of ["how do I stop all actions?", "approve all actions", "allow actions"])
+      expect(parseSafetyCommand(text)).toBeNull();
   });
 });

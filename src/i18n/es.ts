@@ -1723,4 +1723,16 @@ export const es: Record<string, string> = {
   "No false claims": "Sin afirmaciones falsas",
   "Independent review": "Revisión independiente",
   "Correction requested": "Corrección solicitada",
+  "Watch it daily for changes": "Vigilar cambios a diario",
+  Watching: "Vigilando",
+  "Stop watching": "Dejar de vigilar",
+  "Connected apps and tool servers": "Apps y servidores de herramientas conectados",
+  "Connection name": "Nombre de la conexión",
+  "Access token": "Token de acceso",
+  "Connect Google": "Conectar Google",
+  "App to connect": "App a conectar",
+  "Tool server (MCP)": "Servidor de herramientas (MCP)",
+  Connect: "Conectar",
+  "Let AI choose the specialists (uses one model call)":
+    "Dejar que la IA elija especialistas (usa una llamada al modelo)",
 };

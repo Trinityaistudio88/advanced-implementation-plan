@@ -7,6 +7,8 @@ const MAX_TEXT = 20_000;
 export interface BrowserOptions {
   proxy: string;
   executablePath?: string;
+  /** Chromium's own process sandbox. Needs the seccomp profile when inside a container. */
+  sandbox?: boolean;
 }
 
 /** Deterministic browser execution: no model chooses or alters any step. */
@@ -16,6 +18,7 @@ export function browserRuntime(options: BrowserOptions): RuntimeAdapter {
     if (browser?.isConnected()) return browser;
     browser = await chromium.launch({
       ...(options.executablePath ? { executablePath: options.executablePath } : {}),
+      chromiumSandbox: options.sandbox ?? false,
       // "<-loopback>" stops Chromium from bypassing the guard for local addresses.
       proxy: { server: options.proxy, bypass: "<-loopback>" },
       args: ["--force-webrtc-ip-handling-policy=disable_non_proxied_udp"],

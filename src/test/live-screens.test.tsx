@@ -8,6 +8,9 @@ const overview = {
   control: { stopped: false, autonomy: "ask_always" },
   canWrite: true,
   connections: [],
+  watches: [],
+  providers: [],
+  googleAvailable: false,
   actions: [
     {
       id: "a1",

@@ -20,7 +20,10 @@ type Overview = {
   control: { stopped: boolean; autonomy: string };
   canWrite: boolean;
   actions: Action[];
-  connections: { id: string; name: string; status: string; tools: McpTool[] }[];
+  connections: { id: string; kind: string; name: string; status: string; tools: McpTool[] }[];
+  watches: { id: string; url: string; cadence_hours: number }[];
+  providers: { id: string; label: string; operations: { name: string; required: string[] }[] }[];
+  googleAvailable: boolean;
 };
 type Evidence = { id: string; kind: string; content: string | null };
 
@@ -50,6 +53,7 @@ export function LiveActions() {
   const [steps, setSteps] = useState("");
   const [expect, setExpect] = useState("");
   const [server, setServer] = useState({ name: "", url: "", token: "" });
+  const [provider, setProvider] = useState("mcp");
   const [call, setCall] = useState({ target: "", args: "{}" });
 
   const refresh = useCallback(async () => setData(await callApi("actions")), []);
@@ -90,8 +94,25 @@ export function LiveActions() {
   const enabled = data.connections.flatMap((c) =>
     c.tools
       .filter((x) => x.enabled)
-      .map((x) => ({ key: `${c.id}|${x.name}`, label: `${c.name}: ${x.name}` })),
+      .map((x) => ({
+        key: `${c.id}|${x.name}`,
+        label: `${c.name}: ${x.name}`,
+        tool: c.kind === "mcp" ? "mcp.call" : "app.call",
+        // A starting point with the required argument names already filled in.
+        template: JSON.stringify(
+          Object.fromEntries(
+            (
+              data.providers.find((p) => p.id === c.kind)?.operations.find((o) => o.name === x.name)
+                ?.required ?? []
+            ).map((k) => [k, ""]),
+          ),
+          null,
+          1,
+        ),
+      })),
   );
+  const fields =
+    provider === "mcp" ? (["name", "url", "token"] as const) : (["name", "token"] as const);
 
   return (
     <div className="grid gap-4 border-t pt-4">
@@ -133,6 +154,15 @@ export function LiveActions() {
         >
           {t("Read this page")}
         </Button>
+        {data.canWrite && (
+          <Button
+            variant="outline"
+            disabled={busy || !url.trim()}
+            onClick={() => void post("/watches", { url, cadenceHours: 24 })}
+          >
+            {t("Watch it daily for changes")}
+          </Button>
+        )}
       </div>
       {data.canWrite && (
         <details>
@@ -167,6 +197,17 @@ export function LiveActions() {
           </div>
         </details>
       )}
+
+      {data.watches.map((w) => (
+        <p key={w.id} className="flex items-center justify-between gap-2 text-sm">
+          <span className="break-all">
+            {t("Watching")}: {w.url}
+          </span>
+          <Button size="sm" variant="ghost" onClick={() => void post(`/watches/${w.id}/remove`)}>
+            {t("Stop watching")}
+          </Button>
+        </p>
+      ))}
 
       <ul className="grid gap-3">
         {data.actions.map((a) => (
@@ -218,6 +259,17 @@ export function LiveActions() {
                   </Button>
                 </>
               )}
+              {[
+                "completed",
+                "completed_with_limitations",
+                "failed",
+                "cancelled",
+                "expired",
+              ].includes(a.status) && (
+                <Button size="sm" variant="ghost" onClick={() => void post(`/${a.id}/delete`)}>
+                  {t("Delete")}
+                </Button>
+              )}
               <Button
                 size="sm"
                 variant="ghost"
@@ -258,7 +310,7 @@ export function LiveActions() {
 
       <details>
         <summary className="cursor-pointer font-medium">
-          {t("Connected tool servers (MCP)")}
+          {t("Connected apps and tool servers")}
         </summary>
         <div className="mt-3 grid gap-3 text-sm">
           {data.connections.map((c) => (
@@ -284,8 +336,13 @@ export function LiveActions() {
                     }
                   >
                     <option value="off">{t("Off")}</option>
-                    <option value="read">{t("Only reads")}</option>
-                    <option value="change">{t("Can change things")}</option>
+                    {/* App operations have a fixed effect; only tool servers are classified. */}
+                    {(c.kind === "mcp" || tool.mode === "read") && (
+                      <option value="read">{t("Only reads")}</option>
+                    )}
+                    {(c.kind === "mcp" || tool.mode === "change") && (
+                      <option value="change">{t("Can change things")}</option>
+                    )}
                   </select>
                 </div>
               ))}
@@ -307,11 +364,40 @@ export function LiveActions() {
               </div>
             </div>
           ))}
-          {(["name", "url", "token"] as const).map((field) => {
+          {data.googleAvailable && (
+            <Button
+              variant="outline"
+              disabled={busy}
+              onClick={() =>
+                void run(async () => {
+                  const result = await callApi("actions/oauth/google/start", {});
+                  window.location.assign(result.url);
+                })
+              }
+            >
+              {t("Connect Google")}
+            </Button>
+          )}
+          <select
+            className="rounded-md border bg-background p-2"
+            aria-label={t("App to connect")}
+            value={provider}
+            onChange={(e) => setProvider(e.target.value)}
+          >
+            <option value="mcp">{t("Tool server (MCP)")}</option>
+            {data.providers
+              .filter((p) => p.id !== "google")
+              .map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.label}
+                </option>
+              ))}
+          </select>
+          {fields.map((field) => {
             const text = {
-              name: t("Server name"),
+              name: t("Connection name"),
               url: t("Server address (https)"),
-              token: t("Access token (optional)"),
+              token: t("Access token"),
             }[field];
             return (
               <Input
@@ -326,15 +412,19 @@ export function LiveActions() {
             );
           })}
           <Button
-            disabled={busy || !server.name.trim() || !server.url.trim()}
+            disabled={
+              busy ||
+              !server.name.trim() ||
+              (provider === "mcp" ? !server.url.trim() : !server.token.trim())
+            }
             onClick={() =>
               void run(async () => {
-                await callApi("actions/connections", server);
+                await callApi("actions/connections", { ...server, provider });
                 setServer({ name: "", url: "", token: "" });
               })
             }
           >
-            {t("Connect server")}
+            {t("Connect")}
           </Button>
           {enabled.length > 0 && (
             <>
@@ -342,7 +432,12 @@ export function LiveActions() {
                 className="rounded-md border bg-background p-2"
                 aria-label={t("Tool")}
                 value={call.target}
-                onChange={(e) => setCall({ ...call, target: e.target.value })}
+                onChange={(e) =>
+                  setCall({
+                    target: e.target.value,
+                    args: enabled.find((x) => x.key === e.target.value)?.template ?? "{}",
+                  })
+                }
               >
                 <option value="">{t("Tool")}</option>
                 {enabled.map((x) => (
@@ -359,7 +454,7 @@ export function LiveActions() {
               <Button
                 disabled={busy || stopped || !call.target}
                 onClick={() =>
-                  void submit("mcp.call", () => {
+                  void submit(enabled.find((x) => x.key === call.target)!.tool, () => {
                     const [connectionId, tool] = call.target.split("|");
                     return { connectionId, tool, arguments: JSON.parse(call.args) };
                   })

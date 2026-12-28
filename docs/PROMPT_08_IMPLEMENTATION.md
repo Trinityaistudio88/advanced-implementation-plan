@@ -87,3 +87,19 @@ Scenarios: E (MCP), G (worker loss), I (approval changed), J (stop) are tested. 
 is only covered for private-network and credential attempts. A, B, C, D, F, K, L were not run.
 App connectors (Gmail, Calendar, Slack, GitHub and the rest) are **not implemented**, except where a
 provider offers its own MCP server with token authentication; OAuth is not supported.
+
+## Follow-up: app connectors, watches and hardening
+
+Verified against local fixtures only. No real GitHub, Slack, Notion, Telegram, Discord or Google
+account has been used.
+
+- Connectors: GitHub, Slack, Notion, Telegram, Discord (customer token) and Google (OAuth with
+  PKCE; needs `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `PUBLIC_APP_URL`). Each operation has a
+  fixed read/change effect; changes need approval.
+- Daily page watches that notify on change (Pro 5, Omni 20), 30-day evidence retention, record deletion.
+- Optional AI specialist selection (one metered call; keyword rules are the fallback).
+- Voice and document input on missions; chat can only stop actions or pause missions.
+- The browser service runs Chromium with its process sandbox under Playwright's seccomp profile.
+
+Still not built: desktop and mobile native control, local models, code execution agents, the other
+listed connectors, encryption of mission content at rest.
