@@ -93,14 +93,42 @@ function emit() {
   for (const l of listeners) l();
 }
 
+let live = false;
+
 function persist() {
   if (!hydrated || typeof window === "undefined") return;
   try {
+    if (live) {
+      // Account data must never reach browser storage: only interface choices are kept.
+      const saved = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? "null");
+      const { preferences, assistant, onboarded } = state;
+      const base = saved ?? createSeed(EPOCH);
+      window.localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({ ...base, preferences, assistant, onboarded }),
+      );
+      return;
+    }
     // Only fictional demonstration data and interface preferences are ever stored here.
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   } catch {
     // Storage can be full or blocked; the app keeps working for this session.
   }
+}
+
+export function isLive(): boolean {
+  return live;
+}
+
+/** Replaces the demonstration state with a signed-in account's state, for this page load only. */
+export function enterLive(next: AppState): void {
+  live = true;
+  state = next;
+  emit();
+}
+
+export function useLive(): boolean {
+  return useSyncExternalStore(subscribe, isLive, () => false);
 }
 
 export function getState(): AppState {

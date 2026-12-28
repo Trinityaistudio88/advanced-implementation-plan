@@ -1,3 +1,4 @@
+import { useLive } from "@/store/store";
 import { useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
 import { AlertTriangle, FlaskConical, Inbox, Loader2, Lock, PlugZap } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -7,6 +8,8 @@ import type { Confidence } from "@/domain/types";
 /** Marks anything simulated. Used wherever demo data or scripted behaviour is shown. */
 export function DemoTag({ children, className }: { children?: ReactNode; className?: string }) {
   const { t } = useI18n();
+  // A signed-in account never shows sample data, so the label would be untrue.
+  if (useLive()) return null;
   return (
     <span
       className={cn(
