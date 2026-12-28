@@ -41,8 +41,11 @@ test("inference enforces concurrent request idempotency and cap; refuses other c
  const ports=inferencePorts(db,a,1,async()=>{calls++;return {text:"test",usage:{input:2,output:3,cachedInput:0}}});
  expect(await ports.reserve({...id,customerId:b.customer_id},model,100)).toBeNull();
  expect(await ports.reserve(id,{...model,mode:"managed"},100)).toBeNull();
+ const settle=ports.settle;
+ ports.settle=async (...args)=>{try{await settle(...args);}catch(error){console.error("test settlement failed",error);throw error;}};
  const run=()=>routeIntelligence(ports,id,{tier:"pro",active:true,authorizedConnections:["local"],managedBalance:0},{task:"chat",preferredModel:"local",allowFallback:false,maxInputTokens:10,maxOutputTokens:10},[model],"test");
  const result=await Promise.all([run(),run()]);
+ console.info("concurrent inference result", result.map(x=>x.ok?"ok":x.code), "provider calls", calls);
  expect(result.filter(x=>x.ok)).toHaveLength(1);expect(calls).toBe(1);
  expect(await ports.reserve({...id,requestId:crypto.randomUUID()},model,100)).toBeNull();
  expect(await db`SELECT id FROM inference_runs`).toHaveLength(0);

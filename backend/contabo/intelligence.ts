@@ -25,7 +25,7 @@ async function scoped<T>(db:SQL,who:OperationIdentity,fn:(tx:any)=>Promise<T>){
 export function inferencePorts(db:SQL,who:OperationIdentity,daily:number,infer:RouterPorts["infer"]):RouterPorts{
  const transition=async(id:string,status:"settled"|"released"|"review",actual:number|null=null,usage:TokenUsage|null=null)=>{
   await scoped(db,who,async tx=>{
-   const [row]=await tx`UPDATE inference_runs SET status=${status},actual=${actual},usage=${usage?tx.json(usage):null}
+   const [row]=await tx`UPDATE inference_runs SET status=${status},actual=${actual},usage=${usage?JSON.stringify(usage):null}::jsonb
     WHERE id=${id} AND status='reserved' RETURNING id`;
    if(!row)throw new Error("reservation_transition_denied");
   });
