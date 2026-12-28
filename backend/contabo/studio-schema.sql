@@ -108,6 +108,10 @@ CREATE TABLE IF NOT EXISTS workflow_skill_versions (
  FOREIGN KEY(customer_id,workspace_id,skill_id) REFERENCES workflow_skills(customer_id,workspace_id,id)
  ON DELETE CASCADE
 );
+ALTER TABLE workflow_skills ADD COLUMN IF NOT EXISTS description text NOT NULL DEFAULT ''
+ CHECK(length(description)<=1000);
+-- The successful run a version was saved from, when it was saved from one.
+ALTER TABLE workflow_skill_versions ADD COLUMN IF NOT EXISTS source_run_id uuid;
 -- Long-running objectives above individual workflows. History is append-only.
 CREATE TABLE IF NOT EXISTS objectives (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

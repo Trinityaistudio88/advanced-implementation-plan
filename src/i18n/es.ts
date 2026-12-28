@@ -1824,7 +1824,6 @@ export const es: Record<string, string> = {
   "Reusable skill library": "Biblioteca de habilidades reutilizables",
   "Skills copy a pinned version into your draft. Nothing runs until you publish.":
     "Las habilidades copian una versión fija en tu borrador. Nada se ejecuta hasta que lo publiques.",
-  "Save as new skill": "Guardar como habilidad nueva",
   "Select skill": "Seleccionar habilidad",
   "Skill version": "Versión de habilidad",
   "Insert pinned skill": "Insertar habilidad de versión fija",
@@ -1948,4 +1947,20 @@ export const es: Record<string, string> = {
   "Notify me on this device": "Notificarme en este dispositivo",
   "Only the title is shown, and it may appear on your lock screen.":
     "Solo se muestra el título, y puede aparecer en tu pantalla de bloqueo.",
+  "Skill name": "Nombre de la habilidad",
+  "Skill description": "Descripción de la habilidad",
+  "Successful run to save": "Ejecución correcta para guardar",
+  "Save run as skill": "Guardar ejecución como habilidad",
+  "Save draft as skill": "Guardar borrador como habilidad",
+  "Import skill file": "Importar archivo de habilidad",
+  "Search skills": "Buscar habilidades",
+  "Export skill file": "Exportar archivo de habilidad",
+  "Latest version": "Última versión",
+  Tools: "Herramientas",
+  "Base risk level": "Nivel de riesgo base",
+  "Model steps": "Pasos con modelo",
+  "Tokens in the saved run": "Tokens en la ejecución guardada",
+  Inputs: "Entradas",
+  Outputs: "Salidas",
+  steps: "pasos",
 };

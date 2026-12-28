@@ -1,7 +1,8 @@
 import type { SQL } from "bun";
 import type { Tier } from "../../src/domain/types";
 import { insert } from "../../src/domain/workflow/edit";
-import { validate, type Definition } from "../../src/domain/workflow/graph";
+import { validate, type Definition, type States } from "../../src/domain/workflow/graph";
+import { describeSkill, parseBundle, SKILL_LIMITS } from "../../src/domain/workflow/skill";
 import { sha256 } from "./action-engine";
 import type { OperationIdentity } from "./operations";
 
@@ -17,11 +18,43 @@ const route = new RegExp(`^/v1/studio/skills/(${UUID})(?:/(versions|compile|arch
 const sized = (value: unknown) => JSON.stringify(value ?? null).length <= 16000;
 
 export async function listSkills(tx: SQL) {
-  const skills = await tx`SELECT s.id,s.name,s.created_at,
-      (SELECT max(v.version) FROM workflow_skill_versions v WHERE v.skill_id=s.id) AS version,
+  const skills =
+    await tx`SELECT s.id,s.name,s.description,s.created_at,l.version,l.definition,r.state,
       (SELECT jsonb_agg(v.version ORDER BY v.version DESC) FROM workflow_skill_versions v WHERE v.skill_id=s.id) AS versions
-      FROM workflow_skills s WHERE s.archived_at IS NULL ORDER BY s.created_at DESC`;
-  return skills.map((s: { versions: unknown }) => ({ ...s, versions: fromJson(s.versions) }));
+      FROM workflow_skills s
+      JOIN LATERAL (SELECT version,definition,source_run_id FROM workflow_skill_versions v
+        WHERE v.skill_id=s.id ORDER BY v.version DESC LIMIT 1) l ON true
+      LEFT JOIN workflow_runs r ON r.id=l.source_run_id
+      WHERE s.archived_at IS NULL ORDER BY s.created_at DESC`;
+  return skills.map(
+    ({
+      definition,
+      state,
+      versions,
+      ...s
+    }: {
+      definition: unknown;
+      state: unknown;
+      versions: unknown;
+    }) => ({
+      ...s,
+      versions: fromJson(versions),
+      manifest: describeSkill(fromJson<Definition>(definition)),
+      // Measured on the run the latest version was saved from; null when it was not saved from one.
+      provenTokens: state
+        ? Object.values(fromJson<States>(state)).reduce((sum, n) => sum + (n.tokens ?? 0), 0)
+        : null,
+    }),
+  );
+}
+
+/** The exact published steps of a run that succeeded, not whatever the draft says now. */
+async function provenRun(tx: SQL, runId: unknown) {
+  if (typeof runId !== "string" || !new RegExp(`^${UUID}$`, "i").test(runId)) return null;
+  const [row] = await tx`SELECT r.id,v.definition FROM workflow_runs r
+    JOIN workflow_versions v ON v.workflow_id=r.workflow_id AND v.version=r.version
+    WHERE r.id=${runId} AND r.status='completed'`;
+  return row ? { id: row.id as string, definition: fromJson<Definition>(row.definition) } : null;
 }
 
 /** All mutations happen inside Studio's existing tenant transaction and workspace lock.
@@ -42,7 +75,8 @@ export async function studioSkills(
   const id = match?.[1];
   const verb = match?.[2];
   if (method === "GET" && id && verb === "versions") {
-    const [skill] = await tx`SELECT id,name,archived_at FROM workflow_skills WHERE id=${id}`;
+    const [skill] =
+      await tx`SELECT id,name,description,archived_at FROM workflow_skills WHERE id=${id}`;
     if (!skill) return json("not_found", 404);
     const versions =
       await tx`SELECT version,definition,digest,created_at FROM workflow_skill_versions
@@ -105,18 +139,31 @@ export async function studioSkills(
     return json("compiled", 200, { definition: result, skillId: id, version, digest: row.digest });
   }
   if (!(path === "/v1/studio/skills" || (id && verb === "versions"))) return json("not_found", 404);
-  const source = body["definition"];
+  // Three sources, one path: the draft on screen, a successful run, or an imported file.
+  let { name, description = "", definition: source } = body;
+  let runId: string | null = null;
+  if (body["bundle"] !== undefined) {
+    const bundle = parseBundle(body["bundle"]);
+    if (!bundle) return json("invalid_skill_file", 400);
+    ({ name, description = "", definition: source } = bundle);
+  } else if (body["runId"] !== undefined) {
+    const run = await provenRun(tx, body["runId"]);
+    if (!run) return json("run_not_successful", 409);
+    ({ id: runId, definition: source } = run);
+  }
+  if (!sized(source)) return json("invalid_workflow", 400);
   const errors = validate(source);
-  if (errors.length || !sized(source)) return json("invalid_workflow", 400, { errors });
+  if (errors.length) return json("invalid_workflow", 400, { errors });
   // Triggers belong to the host workflow. Reusable content can never carry a webhook or schedule.
   const definition: Definition = { ...(source as Definition), trigger: { type: "manual" } };
   const serialized = JSON.stringify(definition);
   const digest = sha256(serialized);
   let skillId = id;
   if (!skillId) {
-    const name = body["name"];
-    if (typeof name !== "string" || !name.trim() || name.trim().length > 120)
+    if (typeof name !== "string" || !name.trim() || name.trim().length > SKILL_LIMITS.name)
       return json("invalid_name", 400);
+    if (typeof description !== "string" || description.length > SKILL_LIMITS.description)
+      return json("invalid_description", 400);
     const [count] =
       await tx`SELECT count(*)::int AS n FROM workflow_skills WHERE archived_at IS NULL`;
     if (count.n >= (tier === "omni" ? 100 : 20)) return json("skill_limit", 409);
@@ -124,8 +171,8 @@ export async function studioSkills(
       await tx`SELECT id FROM workflow_skills WHERE lower(name)=lower(${name.trim()})
       AND archived_at IS NULL`;
     if (duplicate) return json("duplicate_skill_name", 409, { id: duplicate.id });
-    const [skill] = await tx`INSERT INTO workflow_skills(customer_id,workspace_id,name)
-      VALUES(${who.customer_id},${who.workspace_id},${name.trim()}) RETURNING id`;
+    const [skill] = await tx`INSERT INTO workflow_skills(customer_id,workspace_id,name,description)
+      VALUES(${who.customer_id},${who.workspace_id},${name.trim()},${description.trim()}) RETURNING id`;
     skillId = skill.id as string;
   } else {
     const [skill] =
@@ -139,7 +186,7 @@ export async function studioSkills(
     return json("unchanged", 200, { id: skillId, version: last.version, digest });
   const version = (last?.version ?? 0) + 1;
   if (version > 50) return json("skill_version_limit", 409);
-  await tx`INSERT INTO workflow_skill_versions(skill_id,customer_id,workspace_id,version,definition,digest)
-    VALUES(${skillId},${who.customer_id},${who.workspace_id},${version},${serialized}::text::jsonb,${digest})`;
+  await tx`INSERT INTO workflow_skill_versions(skill_id,customer_id,workspace_id,version,definition,digest,source_run_id)
+    VALUES(${skillId},${who.customer_id},${who.workspace_id},${version},${serialized}::text::jsonb,${digest},${runId})`;
   return json("saved", 201, { id: skillId, version, digest });
 }

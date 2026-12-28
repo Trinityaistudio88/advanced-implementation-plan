@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Definition } from "../../src/domain/workflow/graph";
+import { toBundle } from "../../src/domain/workflow/skill";
 import { scoped } from "./gateway";
 import { webhook } from "./studio";
 import {
@@ -430,4 +431,54 @@ test("versioned skills compile a pinned reusable block without scheduling or exe
     404,
   );
   expect((await api(who, `/skills/${id}/versions`)).body.versions).toHaveLength(2);
+});
+
+test("a successful run becomes a described skill, and a skill file is validated on import", async () => {
+  const who = await fixture();
+  const other = await fixture();
+  const definition: Definition = {
+    schema: 1,
+    trigger: { type: "manual" },
+    nodes: [{ id: "note", type: "notify", label: "Note", config: { message: "Hi {{input.who}}" } }],
+    edges: [],
+  };
+  const id = (await api(who, "/workflows", { name: "Weekly audit", definition })).body.id;
+  await api(who, `/workflows/${id}/publish`, {});
+  const runId = (
+    await api(who, `/workflows/${id}/run`, { input: { who: "me" }, requestId: crypto.randomUUID() })
+  ).body.id;
+  const early = await api(who, "/skills", { name: "Too early", runId });
+  expect(early.body.code).toBe("run_not_successful");
+  await tick(who, later(1000));
+
+  // Editing the draft afterwards must not change what was proven.
+  const edited = structuredClone(definition);
+  edited.nodes[0]!.config = { message: "Changed" };
+  await api(who, `/workflows/${id}`, { name: "Weekly audit", definition: edited });
+  expect((await api(other, "/skills", { name: "Stolen", runId })).body.code).toBe(
+    "run_not_successful",
+  );
+  const saved = await api(who, "/skills", { name: "Audit", description: "Weekly", runId });
+  expect(saved.status).toBe(201);
+  const [skill] = (await api(who, "")).body.skills;
+  expect(skill).toMatchObject({ name: "Audit", description: "Weekly", provenTokens: 0 });
+  expect(skill.manifest).toMatchObject({ steps: 1, risk: 0, inputs: ["input.who"] });
+
+  const stored = (await api(who, `/skills/${saved.body.id}/versions`)).body.versions[0].definition;
+  expect(stored.nodes[0].config.message).toBe("Hi {{input.who}}");
+  const bundle = toBundle("Audit", "Weekly", stored);
+  const imported = await api(other, "/skills", { bundle });
+  expect(imported.status).toBe(201);
+  // Importing runs, schedules and permits nothing.
+  const theirs = (await api(other, "")).body;
+  expect([theirs.runs, theirs.workflows]).toEqual([[], []]);
+  expect(theirs.skills[0].provenTokens).toBeNull();
+
+  const refused = async (b: object) => (await api(other, "/skills", { bundle: b })).body.code;
+  expect(await refused({ ...bundle, name: "B", permissions: ["all"] })).toBe("invalid_skill_file");
+  expect(await refused({ ...bundle, name: "B", format: "other/1" })).toBe("invalid_skill_file");
+  const script = structuredClone(bundle);
+  script.name = "B";
+  script.definition.nodes[0]!.type = "script" as never;
+  expect(await refused(script)).toBe("invalid_workflow");
 });
