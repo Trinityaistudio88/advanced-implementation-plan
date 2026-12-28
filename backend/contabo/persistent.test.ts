@@ -908,8 +908,12 @@ test("proactive dated-task alerts are scoped, one-time and stop after completion
   expect((await processWorkspace(db, who, at)).notices).toBe(1);
   expect((await processWorkspace(db, who, at)).notices).toBe(0);
   expect(await inbox(other)).toHaveLength(0);
-  await scoped(db, who, async (tx) => tx`UPDATE operation_items SET completed_at=now()
-    WHERE scope='personal'`);
+  await scoped(
+    db,
+    who,
+    async (tx) => tx`UPDATE operation_items SET completed_at=now()
+    WHERE scope='personal'`,
+  );
   const after = new Date(at.getTime() + 7_200_000);
   expect((await processWorkspace(db, who, after)).notices).toBe(0);
   await db`UPDATE workspaces SET tier='pro' WHERE id=${who.workspace_id}`;
