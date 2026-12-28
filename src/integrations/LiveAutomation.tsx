@@ -12,8 +12,9 @@ type Snapshot = {
   schedules: Routine[];
   notifications: Notice[];
   canSchedule: boolean;
-  preferences: InboxPreferences;
-  held: number;
+  // Absent until the backend is upgraded; the screen ships before it does.
+  preferences?: InboxPreferences;
+  held?: number;
 };
 const api = (path = "", data?: object) => callApi("automation" + path, data);
 export function LiveAutomation() {
@@ -63,11 +64,13 @@ export function LiveAutomation() {
         <p role="status">{t("Live automation unavailable.")}</p>
       ) : (
         <>
-          <LiveInboxPreferences
-            saved={snapshot.preferences}
-            onSave={(next) => void run(async () => void (await api("/preferences", next)))}
-          />
-          {snapshot.held > 0 && (
+          {snapshot.preferences && (
+            <LiveInboxPreferences
+              saved={snapshot.preferences}
+              onSave={(next) => void run(async () => void (await api("/preferences", next)))}
+            />
+          )}
+          {!!snapshot.held && (
             <p role="status">
               {t("Held until quiet hours end")}: {snapshot.held}
             </p>
