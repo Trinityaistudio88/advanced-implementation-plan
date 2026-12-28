@@ -25,7 +25,7 @@ import { PULSE_LABELS } from "@/pulse/states";
 import { TrinityPulse } from "@/pulse/TrinityPulse";
 import { services } from "@/services";
 import { openCommand, setDemoPanel } from "@/shell/ui-store";
-import { useApp } from "@/store/store";
+import { useApp, useLive } from "@/store/store";
 
 // The home route ships no og:image, so serve-time hosting can inject the
 // project's social preview (explicit og:image or latest screenshot).
@@ -65,6 +65,7 @@ function useGreeting(): string {
 }
 
 function Home() {
+  const live = useLive();
   const { t, tx, lang } = useI18n();
   const { ask } = Route.useSearch();
   const navigate = Route.useNavigate();
@@ -205,15 +206,17 @@ function Home() {
   return (
     <div className="mx-auto max-w-2xl">
       <section className="flex flex-col items-center text-center">
-        <div className="mb-1">
-          <button
-            type="button"
-            onClick={() => setDemoPanel(true)}
-            className="cursor-pointer rounded-full"
-          >
-            <DemoTag>{t("Demonstration environment")}</DemoTag>
-          </button>
-        </div>
+        {!live && (
+          <div className="mb-1">
+            <button
+              type="button"
+              onClick={() => setDemoPanel(true)}
+              className="cursor-pointer rounded-full"
+            >
+              <DemoTag>{t("Demonstration environment")}</DemoTag>
+            </button>
+          </div>
+        )}
         <TrinityPulse className="w-60 max-w-[68vw] sm:w-72" />
         <h1 className="font-display -mt-3 text-3xl sm:text-[2.75rem]">{greeting}</h1>
         <p className="font-editorial mt-3 text-xl text-foreground/85 sm:text-2xl">

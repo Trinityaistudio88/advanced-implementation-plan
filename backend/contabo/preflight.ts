@@ -1,0 +1,51 @@
+/**
+ * Commissioning check: docker compose run --rm api bun backend/contabo/preflight.ts
+ * Prints what is missing and never prints a setting's value. Exits 1 on a required failure.
+ */
+import { workerHealth } from "./health";
+import { workerDatabase } from "./tenant-loop";
+
+export interface Check {
+  name: string;
+  ok: boolean;
+  required: boolean;
+}
+
+export function settingChecks(env: Record<string, string | undefined>): Check[] {
+  const has = (...keys: string[]) => keys.every((k) => !!env[k]);
+  const https = (key: string) => !!env[key]?.startsWith("https://");
+  const check = (name: string, ok: boolean, required = false) => ({ name, ok, required });
+  return [
+    check("app_address", https("PUBLIC_APP_URL"), true),
+    check("sign_in_email", https("AUTH_DELIVERY_URL") && has("AUTH_DELIVERY_TOKEN"), true),
+    check("secret_vault", /^[0-9a-f]{64}$/i.test(env["TRINITY_BYOK_VAULT_KEY"] ?? ""), true),
+    check("stripe_test", has("STRIPE_TEST_SECRET", "STRIPE_TEST_WEBHOOK_SECRET")),
+    check("stripe_prices", has("STRIPE_TEST_PRICE_IDS_JSON")),
+    check("model_prices_for_money_limits", has("TRINITY_MODEL_PRICES_JSON")),
+    check("push", has("TRINITY_PUSH_VAPID_PUBLIC", "TRINITY_PUSH_VAPID_PRIVATE")),
+    check("notice_email", https("NOTIFY_DELIVERY_URL") && has("NOTIFY_DELIVERY_TOKEN")),
+    check("metrics", (env["TRINITY_METRICS_TOKEN"]?.length ?? 0) >= 32),
+    check("ghl_sales", has("TRINITY_GHL_WEBHOOK_SECRET")),
+    check("support_email", has("TRINITY_SUPPORT_EMAIL")),
+  ];
+}
+
+if (import.meta.main) {
+  const checks = settingChecks(Bun.env);
+  const db = workerDatabase(1);
+  try {
+    // Fails when a schema file has not been applied since the last update.
+    await db`SELECT emailed_at FROM workspace_notifications LIMIT 0`;
+    await db`SELECT days_before FROM objective_workflows LIMIT 0`;
+    await db`SELECT 1 FROM ghl_sales LIMIT 0`;
+    checks.push({ name: "database_schema", ok: true, required: true });
+    for (const w of await workerHealth(db))
+      checks.push({ name: "worker_" + w.name, ok: w.alive, required: true });
+  } catch {
+    checks.push({ name: "database_schema", ok: false, required: true });
+  }
+  await db.close();
+  for (const c of checks)
+    console.info(`${c.ok ? "ok     " : c.required ? "MISSING" : "off    "} ${c.name}`);
+  process.exit(checks.some((c) => c.required && !c.ok) ? 1 : 0);
+}

@@ -1,6 +1,6 @@
 # Prompt 09C — implementation and certification report
 
-**Not certified complete.** The work is merged into `main` and passes CI. Nothing is deployed, no
+**Not certified complete.** Current phone, security, speed and purchase status: `CERTIFICATION.md`. The work is merged into `main` and passes CI. Nothing is deployed, no
 production database was touched, and nothing has run against live accounts or real devices, so no
 product requirement is marked VERIFIED.
 
@@ -27,33 +27,33 @@ browser ──/v1──> api ──> PostgreSQL <── worker (schedules, inbox
 
 ## Certification matrix by requirement
 
-| §   | Requirement                 | Status | Evidence or gap                                                                                                                                                                            |
-| --- | --------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 1   | Extend the existing system  | V      | No new app, queue, router, memory or workforce; no package dependencies added                                                                                                              |
-| 2   | Repository audit            | P      | Targeted review only (above)                                                                                                                                                               |
-| 3   | One automation architecture | INLV   | Every trigger goes through `startRun`; every effect through the action engine. No Hermes adapter                                                                                           |
-| 4   | Durable execution           | INLV   | Leases, idempotency, checkpoints; killed-worker drill. Fewer named states than the spec lists                                                                                              |
-| 5   | Workflow graphs             | P      | Branch, loop over items, nested, wait, approval, question, verify, memory, format, failure path. No generic API, database, device or media node; no typed inputs or outputs                |
-| 6   | Natural-language compiler   | P      | Draft and change with AI, validated, then reviewed and published. No cost estimate or permission preview; "stop for two weeks" is a button                                                 |
-| 7   | Triggers                    | P      | Dates, cron with time zones, webhooks, GitHub events, watching a read, after another run. No relative-deadline or device triggers; no holiday calendar                                     |
-| 8   | Persistent missions         | P      | Objectives with criteria, evidence, deadline, priority, risks, next action, autopilot. No per-objective budget or decision log screen                                                      |
-| 9   | Agent orchestration         | INLV   | Existing workforce: parallel tasks, review, limits, owner's agent cap. No Hermes                                                                                                           |
-| 10  | Self-healing                | P      | Backoff, safe provider fallback, lease takeover, failure breaker, health view, no replay of unknown outcomes. Failures are not sorted into all nine classes; dead letters only in missions |
-| 11  | Governed self-repair        | P      | Repair drafts for workflows; pull requests of up to three owner-named files. No autonomous reproduce, test and deploy loop                                                                 |
-| 12  | Learning                    | P      | Owner notes per automation. No inferred-preference records with confidence                                                                                                                 |
-| 13  | Model and resource routing  | P      | Token and money limits, preferred and blocked models, agent cap, fallback. No response cache or premium escalation rules                                                                   |
-| 14  | Skills                      | P      | Versioned library, save a run, import and export, tested examples, start by name. No typed schemas or agent-restricted skills                                                              |
-| 15  | Cross-device                | P      | Same server state in any browser; push; approve anywhere. No device bridge or offline device queue; not tried on phones                                                                    |
-| 16  | Command Center              | P      | Counts, decisions, objectives, health, recovery, upcoming runs, canvas, Pulse. No mission control view or new personalisation                                                              |
-| 17  | Notifications               | P      | In-app and push, deduplicated, quiet hours, digest; deadline, budget and approval warnings. No email, messaging or voice channel; no escalation or security alerts                         |
-| 18  | Autonomy and approvals      | INLV   | Levels 0–4; scoped, expiring, revocable permissions; risk 4–5 always asks                                                                                                                  |
-| 19  | Evidence and verification   | P      | Run and action journals, verify step, advisory second model. No independent verifier for every consequential action                                                                        |
-| 20  | Database and API            | INLV   | Forced row-level security, additive schema, optional retention of read notices                                                                                                             |
-| 21  | Infrastructure              | P      | Supervision, graceful stop, heartbeats, encrypted backup and recovery guide. No metrics endpoint, resource monitoring or alert when a service stops                                        |
-| 22  | Security                    | P      | Isolation, encrypted secrets, signed webhooks, egress guard, emergency stop, logout. No outside security audit                                                                             |
-| 23  | Scenarios A–N               | P      | Table below                                                                                                                                                                                |
-| 24  | Quality gates               | P      | Tests, types, lint, build, upgrade rehearsals pass. Performance, load, screen readers and devices not tested                                                                               |
-| 25  | This report                 | V      | Present                                                                                                                                                                                    |
+| §   | Requirement                 | Status | Evidence or gap                                                                                                                                                                                  |
+| --- | --------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1   | Extend the existing system  | V      | No new app, queue, router, memory or workforce; no package dependencies added                                                                                                                    |
+| 2   | Repository audit            | P      | Targeted review only (above)                                                                                                                                                                     |
+| 3   | One automation architecture | INLV   | Every trigger goes through `startRun`; every effect through the action engine. No Hermes adapter                                                                                                 |
+| 4   | Durable execution           | INLV   | Leases, idempotency, checkpoints; killed-worker drill. Fewer named states than the spec lists                                                                                                    |
+| 5   | Workflow graphs             | P      | Branch, loop over items, nested, wait, approval, question, verify, memory, format, failure path, required typed inputs. No generic API, database, device or media node; no typed outputs         |
+| 6   | Natural-language compiler   | P      | Draft and change with AI, validated, then reviewed and published. No cost estimate or permission preview; "stop for two weeks" is a button                                                       |
+| 7   | Triggers                    | P      | Dates, cron with time zones, webhooks, GitHub events, watching a read, after another run, days before an objective deadline. No device triggers; no holiday calendar                             |
+| 8   | Persistent missions         | P      | Objectives with criteria, evidence, deadline, priority, risks, next action, autopilot. No per-objective budget or decision log screen                                                            |
+| 9   | Agent orchestration         | INLV   | Existing workforce: parallel tasks, review, limits, owner's agent cap. No Hermes                                                                                                                 |
+| 10  | Self-healing                | P      | Backoff, safe provider fallback, lease takeover, failure breaker, health view, ten failure classes, no replay of unknown outcomes. Dead letters only in missions                                 |
+| 11  | Governed self-repair        | P      | Repair drafts for workflows; pull requests of up to three owner-named files. No autonomous reproduce, test and deploy loop                                                                       |
+| 12  | Learning                    | P      | Owner notes per automation. No inferred-preference records with confidence                                                                                                                       |
+| 13  | Model and resource routing  | P      | Token and money limits, preferred and blocked models, agent cap, fallback. No response cache or premium escalation rules                                                                         |
+| 14  | Skills                      | P      | Versioned library, save a run, import and export, tested examples, start by name. No typed schemas or agent-restricted skills                                                                    |
+| 15  | Cross-device                | P      | Same server state in any browser; push; approve anywhere. No device bridge or offline device queue; not tried on phones                                                                          |
+| 16  | Command Center              | P      | Counts, decisions, objectives, health, recovery, upcoming runs, canvas, Pulse. No mission control view or new personalisation                                                                    |
+| 17  | Notifications               | P      | In-app, push and optional email of unread notices, deduplicated, quiet hours, digest; deadline, budget, approval and stopped-service warnings. No messaging or voice channel; no security alerts |
+| 18  | Autonomy and approvals      | INLV   | Levels 0–4; scoped, expiring, revocable permissions; risk 4–5 always asks                                                                                                                        |
+| 19  | Evidence and verification   | P      | Run and action journals, verify step, advisory second model. No independent verifier for every consequential action                                                                              |
+| 20  | Database and API            | INLV   | Forced row-level security, additive schema, optional retention of read notices                                                                                                                   |
+| 21  | Infrastructure              | P      | Supervision, graceful stop, heartbeats, `/health/workers`, request metrics, stopped-service notice, preflight, encrypted backup and recovery guide. No host resource monitoring                  |
+| 22  | Security                    | P      | Isolation, encrypted secrets, signed webhooks, egress guard, emergency stop, logout. No outside security audit                                                                                   |
+| 23  | Scenarios A–N               | P      | Table below                                                                                                                                                                                      |
+| 24  | Quality gates               | P      | Tests, types, lint, build, upgrade rehearsals pass. Performance, load, screen readers and devices not tested                                                                                     |
+| 25  | This report                 | V      | Present                                                                                                                                                                                          |
 
 ## Scenarios (§23)
 
@@ -151,8 +151,8 @@ Existing GitHub and Google connections must be refreshed and the new operations 
 
 | Check                                      | Result                                                 |
 | ------------------------------------------ | ------------------------------------------------------ |
-| `bun run test`                             | 226 passed                                             |
-| Backend integration tests (local Postgres) | 110 passed                                             |
+| `bun run test`                             | 236 passed                                             |
+| Backend integration tests (local Postgres) | 121 passed                                             |
 | `tsc` (web and backend)                    | Clean                                                  |
 | `bun run lint`                             | 0 errors, 15 warnings                                  |
 | `bun run build`                            | Succeeded                                              |

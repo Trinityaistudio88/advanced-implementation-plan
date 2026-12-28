@@ -45,6 +45,15 @@ function isH3SwallowedErrorBody(body: string): boolean {
   }
 }
 
+// No frame restriction here: the builder's preview shows the app in a frame, and the session
+// cookie is SameSite=Strict, so a foreign frame is signed out.
+function withSafeHeaders(response: Response): Response {
+  const out = new Response(response.body, response);
+  out.headers.set("x-content-type-options", "nosniff");
+  out.headers.set("referrer-policy", "strict-origin-when-cross-origin");
+  return out;
+}
+
 // Hosting compresses every response at the edge. Never compress a body (gzip, brotli,
 // CompressionStream) or set content-encoding here or in a server route: the body gets encoded
 // twice and renders garbled.
@@ -58,7 +67,7 @@ export default {
     try {
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);
-      return await normalizeCatastrophicSsrResponse(response);
+      return withSafeHeaders(await normalizeCatastrophicSsrResponse(response));
     } catch (error) {
       console.error(error);
       return new Response(renderErrorPage(), {

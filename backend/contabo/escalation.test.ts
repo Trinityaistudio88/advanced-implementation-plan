@@ -4,6 +4,7 @@ import { emailUnread } from "./escalation";
 import { scoped } from "./gateway";
 import { metrics, workerHealth } from "./health";
 import { saveInboxPreferences } from "./inbox-preferences";
+import { settingChecks } from "./preflight";
 import { objectives } from "./objectives";
 import { studio } from "./studio";
 import { db, fixture, model, setupStudioEnvironment } from "./studio-testkit";
@@ -124,4 +125,15 @@ test("a manual run without a declared value is refused", async () => {
   expect(refused.status).toBe(400);
   expect((await refused.json()).missing).toEqual(["email"]);
   expect((await run({ email: "a@b.co" })).status).toBe(201);
+});
+
+test("preflight reports missing settings without their values", () => {
+  const checks = settingChecks({
+    PUBLIC_APP_URL: "http://plain",
+    TRINITY_BYOK_VAULT_KEY: "a".repeat(64),
+  });
+  const state = Object.fromEntries(checks.map((c) => [c.name, c.ok]));
+  expect(state["app_address"]).toBe(false);
+  expect(state["secret_vault"]).toBe(true);
+  expect(JSON.stringify(checks)).not.toContain("aaaa");
 });
