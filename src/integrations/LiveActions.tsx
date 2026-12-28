@@ -5,6 +5,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { parseSteps } from "@/domain/actions/registry";
 import { useI18n } from "@/i18n";
 import { callApi } from "./api";
+import { LiveAuthorizations } from "./LiveAuthorizations";
 
 type Action = {
   id: string;
@@ -237,6 +238,24 @@ export function LiveActions() {
                   {t("Approve")}
                 </Button>
               )}
+              {a.status === "awaiting_approval" && a.risk <= 3 && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => {
+                    if (!window.confirm(t("Allow this without asking, up to 10 times for 7 days?")))
+                      return;
+                    void run(async () => {
+                      const base = `actions/${a.id}`;
+                      await callApi(`${base}/authorize`, { digest: a.digest, uses: 10, days: 7 });
+                      return callApi(`${base}/approve`, { digest: a.digest });
+                    });
+                  }}
+                >
+                  {t("Approve and allow again")}
+                </Button>
+              )}
               {["awaiting_approval", "queued", "executing"].includes(a.status) && (
                 <Button size="sm" variant="outline" onClick={() => void post(`/${a.id}/cancel`)}>
                   {t("Cancel")}
@@ -466,6 +485,7 @@ export function LiveActions() {
           )}
         </div>
       </details>
+      <LiveAuthorizations version={data.actions} />
     </div>
   );
 }

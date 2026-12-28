@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import type { Definition, WorkflowNode } from "../../src/domain/workflow/graph";
+import { actions } from "./actions";
 import { budget } from "./budget";
 import { complete, scoped } from "./gateway";
 import { objectives } from "./objectives";
@@ -457,4 +458,52 @@ test("a watch that would need approval is refused and then suspended", async () 
   expect(w.suspended_at).toBeTruthy();
   const actions = await rows(who, "actions");
   expect(actions.every((a: { status: string }) => a.status === "cancelled")).toBe(true);
+});
+
+interface ActionReply {
+  id: string;
+  code: string;
+  digest: string;
+  decision: string;
+  authorizations: unknown[];
+}
+async function act(who: Who, path: string, body?: object) {
+  const req = new Request(
+    "https://unit.test" + path,
+    body ? { method: "POST", body: JSON.stringify(body) } : {},
+  );
+  const res = (await actions(db, req, who, path))!;
+  return { status: res.status, body: (await res.json()) as ActionReply };
+}
+const read = (who: Who, url = "https://example.com/") =>
+  act(who, "/v1/actions", {
+    requestId: crypto.randomUUID(),
+    tool: "browser.read",
+    input: { url },
+  });
+
+test("a standing authorization covers only the same values, a set number of times", async () => {
+  const who = await fixture();
+  const first = (await read(who)).body;
+  const base = `/v1/actions/${first.id}/authorize`;
+  expect((await act(who, base, { digest: "wrong", uses: 2, days: 7 })).status).toBe(409);
+  expect((await act(who, base, { digest: first.digest, uses: 500, days: 7 })).status).toBe(400);
+  expect((await act(who, base, { digest: first.digest, uses: 2, days: 7 })).status).toBe(201);
+  expect((await read(who)).body.decision).toBe("standing_authorization");
+  expect((await read(who, "https://example.com/other")).body.code).toBe("awaiting_approval");
+  expect((await read(who)).body.code).toBe("queued");
+  // Both uses are spent.
+  expect((await read(who)).body.code).toBe("awaiting_approval");
+  const stranger = await fixture();
+  expect((await read(stranger)).body.code).toBe("awaiting_approval");
+});
+
+test("the emergency stop revokes every standing authorization", async () => {
+  const who = await fixture();
+  const first = (await read(who)).body;
+  await act(who, `/v1/actions/${first.id}/authorize`, { digest: first.digest, uses: 5, days: 1 });
+  await act(who, "/v1/actions/stop", { stopped: true });
+  await act(who, "/v1/actions/stop", { stopped: false });
+  expect((await read(who)).body.code).toBe("awaiting_approval");
+  expect((await act(who, "/v1/actions/authorizations")).body.authorizations).toEqual([]);
 });
