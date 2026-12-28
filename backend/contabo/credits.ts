@@ -1,7 +1,7 @@
 import type { SQL } from "bun";
-import { projectFulfillment, type VerifiedOrder } from "../../src/domain/fulfillment";
+import { projectFulfillment } from "../../src/domain/fulfillment";
 import { CREDIT_PACK } from "../../src/domain/intelligence-router";
-import type { Sku } from "../../src/domain/pricing";
+import { verifiedOrders } from "./orders";
 import type { OperationIdentity } from "./operations";
 
 export const PACK_MILLIUNITS = BigInt(CREDIT_PACK.referenceUnits) * 1000n;
@@ -10,30 +10,7 @@ export const PACK_MILLIUNITS = BigInt(CREDIT_PACK.referenceUnits) * 1000n;
  * Call with authenticated tenant context and workspace lock already held.
  * Credit revocation never erases historical spending. */
 export async function creditBalance(tx: SQL, who: OperationIdentity) {
-  const rows = await tx`SELECT id,customer_id,workspace_id,sequence,skus,payment_id,paid_minor,state
-    FROM checkout_orders WHERE customer_id=${who.customer_id} AND workspace_id=${who.workspace_id} AND payment_id IS NOT NULL`;
-  const orders: VerifiedOrder[] = rows.map(
-    (r: {
-      id: string;
-      customer_id: string;
-      workspace_id: string;
-      sequence: string | number | bigint;
-      skus: Sku[];
-      payment_id: string;
-      paid_minor: number;
-      state: VerifiedOrder["state"];
-    }) => ({
-      id: r.id,
-      customerId: r.customer_id,
-      workspaceId: r.workspace_id,
-      sequence: Number(r.sequence),
-      skus: r.skus,
-      paymentId: r.payment_id,
-      paidMinor: r.paid_minor,
-      currency: "USD",
-      state: r.state,
-    }),
-  );
+  const orders = await verifiedOrders(tx, who);
   const projection = projectFulfillment(who.customer_id, who.workspace_id, orders);
   const applied = new Set(projection.applied);
   const packs = orders.filter((o) => applied.has(o.id) && o.skus.includes("TRI-CREDIT-69")).length;

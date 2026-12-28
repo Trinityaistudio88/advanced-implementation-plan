@@ -72,7 +72,8 @@ export function inferencePorts(
         identity.customerId !== who.customer_id ||
         identity.workspaceId !== who.workspace_id ||
         (model.mode !== "self_hosted" && !(allowManaged && model.mode === "managed")) ||
-        !Number.isSafeInteger(maximum) || maximum <= 0
+        !Number.isSafeInteger(maximum) ||
+        maximum <= 0
       )
         return null;
       return scoped(db, who, async (tx) => {

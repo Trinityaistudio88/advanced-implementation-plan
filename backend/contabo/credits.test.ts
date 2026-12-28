@@ -32,8 +32,9 @@ async function fixture() {
 }
 type Who = Awaited<ReturnType<typeof fixture>>;
 async function order(who: Who, sku: Sku, state = "paid") {
-  const [r] = await db`INSERT INTO checkout_orders(customer_id,workspace_id,skus,price_ids,payment_id,paid_minor,state)
-    VALUES(${who.customer_id},${who.workspace_id},${JSON.stringify([sku])}::jsonb,'{}'::jsonb,${crypto.randomUUID()},${productBySku(sku)!.price.amount},${state}) RETURNING id`;
+  const [r] =
+    await db`INSERT INTO checkout_orders(customer_id,workspace_id,skus,price_ids,payment_id,paid_minor,state)
+    VALUES(${who.customer_id},${who.workspace_id},${JSON.stringify([sku])}::text::jsonb,'{}'::jsonb,${crypto.randomUUID()},${productBySku(sku)!.price.amount},${state}) RETURNING id`;
   return r.id;
 }
 const mock = async () => ({ text: "synthetic", usage: { input: 1, output: 1, cachedInput: 0 } });

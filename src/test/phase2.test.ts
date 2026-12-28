@@ -51,8 +51,9 @@ describe("upgrade pricing", () => {
     expect(dollars(quote?.credit.amount ?? 0)).toBe(19);
     expect(dollars(quote?.list.amount ?? 0)).toBe(99);
   });
-  it("lists the seven products with the QuickStart pack at $9", () => {
+  it("lists the eight products including QuickStart and the proposed credit pack", () => {
     expect(CATALOG.map((p) => p.sku).sort()).toEqual([
+      "TRI-CREDIT-69",
       "TRI-ESSENTIAL",
       "TRI-OMNI",
       "TRI-PACK-QUICKSTART",
@@ -61,6 +62,7 @@ describe("upgrade pricing", () => {
       "TRI-UP-ESS-PRO",
       "TRI-UP-PRO-OMNI",
     ]);
+    expect(dollars(CATALOG.find((p) => p.sku === "TRI-CREDIT-69")?.price.amount ?? 0)).toBe(69);
     expect(dollars(CATALOG.find((p) => p.sku === "TRI-PACK-QUICKSTART")?.price.amount ?? 0)).toBe(
       9,
     );

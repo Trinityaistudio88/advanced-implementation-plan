@@ -2,8 +2,9 @@ import { SQL } from "bun";
 import { operations } from "./operations";
 import { automation } from "./automation";
 import { intelligence } from "./intelligence";
+import { decodePacks, decodeSkus, verifiedOrders } from "./orders";
 import { buildOrder, type PackId, type Sku } from "../../src/domain/pricing";
-import { projectFulfillment, type VerifiedOrder } from "../../src/domain/fulfillment";
+import { projectFulfillment } from "../../src/domain/fulfillment";
 import {
   createStripeIntake,
   type CheckoutSnapshot,
@@ -71,32 +72,9 @@ async function identity(req: Request) {
   return row ?? null;
 }
 async function reproject(tx: SQL, customerId: string, workspaceId: string) {
-  const rows = await tx`SELECT id,customer_id,workspace_id,sequence,skus,payment_id,paid_minor,state
-    FROM checkout_orders WHERE customer_id=${customerId} AND workspace_id=${workspaceId} AND payment_id IS NOT NULL`;
-  const orders: VerifiedOrder[] = rows.map(
-    (r: {
-      id: string;
-      customer_id: string;
-      workspace_id: string;
-      sequence: number | string | bigint;
-      skus: Sku[];
-      payment_id: string;
-      paid_minor: number;
-      state: VerifiedOrder["state"];
-    }) => ({
-      id: r.id,
-      customerId: r.customer_id,
-      workspaceId: r.workspace_id,
-      sequence: Number(r.sequence),
-      skus: r.skus,
-      paymentId: r.payment_id,
-      paidMinor: r.paid_minor,
-      currency: "USD",
-      state: r.state,
-    }),
-  );
+  const orders = await verifiedOrders(tx, { customer_id: customerId, workspace_id: workspaceId });
   const projection = projectFulfillment(customerId, workspaceId, orders);
-  await tx`UPDATE workspaces SET tier=${projection.tier},packs=${JSON.stringify(projection.packs)}::jsonb WHERE id=${workspaceId} AND customer_id=${customerId}`;
+  await tx`UPDATE workspaces SET tier=${projection.tier},packs=${JSON.stringify(projection.packs)}::text::jsonb WHERE id=${workspaceId} AND customer_id=${customerId}`;
   return projection;
 }
 async function processorState(paymentId: string) {
@@ -114,7 +92,7 @@ async function processorState(paymentId: string) {
 const intake = createStripeIntake(
   {
     async findCheckout(sessionId): Promise<CheckoutSnapshot | null> {
-      const [r] = await db`SELECT * FROM checkout_orders WHERE session_id=${sessionId}`;
+      const [r] = await db`SELECT *,skus::text AS skus_json,price_ids::text AS price_ids_json FROM checkout_orders WHERE session_id=${sessionId}`;
       return r
         ? {
             id: r.id,
@@ -123,8 +101,8 @@ const intake = createStripeIntake(
             sequence: Number(r.sequence),
             checkoutSessionId: r.session_id,
             stripeCustomerId: r.stripe_customer_id,
-            skus: r.skus,
-            priceIds: r.price_ids,
+            skus: decodeSkus(r.skus_json),
+            priceIds: JSON.parse(r.price_ids_json),
           }
         : null;
     },
@@ -329,20 +307,20 @@ async function handle(req: Request) {
       return json("credit_pack_not_commissioned", 503);
     const snapshot = await db.begin(async (tx) => {
       const [w] =
-        await tx`SELECT * FROM workspaces WHERE id=${who.workspace_id} AND customer_id=${who.customer_id} FOR UPDATE`;
+        await tx`SELECT *,packs::text AS packs_json FROM workspaces WHERE id=${who.workspace_id} AND customer_id=${who.customer_id} FOR UPDATE`;
       const quote = buildOrder({
         currentTier: w.tier as Tier | null,
         targetTier,
         packs: packs as PackId[],
-        ownedPacks: w.packs,
+        ownedPacks: decodePacks(w.packs_json),
         creditPack,
       });
       if (!quote.ok || (!w.tier && !targetTier) || w.paused) return null;
       const skus = quote.value.items.map((i) => i.sku);
       if (skus.some((s) => !/^price_/.test(priceIds[s] ?? ""))) return null;
       const [order] = await tx`INSERT INTO checkout_orders(customer_id,workspace_id,skus,price_ids)
-        VALUES(${who.customer_id},${who.workspace_id},${JSON.stringify(skus)}::jsonb,${JSON.stringify(priceIds)}::jsonb)
-        ON CONFLICT(workspace_id) WHERE state='pending' DO NOTHING RETURNING *`;
+        VALUES(${who.customer_id},${who.workspace_id},${JSON.stringify(skus)}::text::jsonb,${JSON.stringify(priceIds)}::text::jsonb)
+        ON CONFLICT(workspace_id) WHERE state='pending' DO NOTHING RETURNING *,skus::text AS skus_json`;
       return order ?? null;
     });
     if (!snapshot) return json("checkout_unavailable_or_pending", 409);
@@ -358,7 +336,7 @@ async function handle(req: Request) {
       cancel_url: appUrl + "/plans",
       integration_identifier: "trinity-one-" + snapshot.id.replaceAll("-", "").slice(0, 8),
     });
-    snapshot.skus.forEach((sku: Sku, index: number) => {
+    decodeSkus(snapshot.skus_json).forEach((sku: Sku, index: number) => {
       form.set("line_items[" + index + "][price]", priceIds[sku]!);
       form.set("line_items[" + index + "][quantity]", "1");
     });

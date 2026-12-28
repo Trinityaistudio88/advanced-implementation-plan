@@ -400,7 +400,9 @@ export function LiveWorkspace() {
                 </div>
               </div>
               <p className="text-xs text-muted-foreground">
-                {t("Test credits only. Premium paid inference is not enabled. Reference units vary by model.")}
+                {t(
+                  "Test credits only. Premium paid inference is not enabled. Reference units vary by model.",
+                )}
               </p>
               {creditCheckout && (
                 <Button
