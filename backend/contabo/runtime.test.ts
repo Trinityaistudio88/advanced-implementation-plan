@@ -1,7 +1,7 @@
 import { SQL } from "bun";
 import { expect, test } from "bun:test";
 import { operations } from "./operations";
-import { inferencePorts } from "./intelligence";
+import { inferencePorts, intelligence } from "./intelligence";
 import { routeIntelligence } from "../../src/server/intelligence-router.server";
 import type { RoutableModel } from "../../src/domain/intelligence-router";
 const db = new SQL({
@@ -111,4 +111,29 @@ test("inference enforces concurrent request idempotency and cap; refuses other c
   expect(calls).toBe(1);
   expect(await ports.reserve({ ...id, requestId: crypto.randomUUID() }, model, 100)).toBeNull();
   expect(await db`SELECT id FROM inference_runs`).toHaveLength(0);
+});
+test("document context validation fails before any provider call", async () => {
+  const who = await fixture();
+  const path = "/v1/intelligence/chat";
+  const payload = {
+    requestId: crypto.randomUUID(),
+    prompt: "Summarize the document",
+    modelId: "unknown-test-model",
+  };
+  const invalid = await intelligence(
+    db,
+    request(path, { ...payload, documentText: "a".repeat(8001) }),
+    who,
+    path,
+  );
+  expect(invalid?.status).toBe(400);
+  expect((await invalid!.json()).code).toBe("invalid_document");
+  const valid = await intelligence(
+    db,
+    request(path, { ...payload, documentText: "plain text" }),
+    who,
+    path,
+  );
+  expect(valid?.status).toBe(403);
+  expect((await valid!.json()).code).toBe("model_not_authorized");
 });
