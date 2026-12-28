@@ -3,10 +3,10 @@ import { expect, test } from "bun:test";
 import { automation, processWorkspace } from "./automation";
 import { operations } from "./operations";
 const db = new SQL({
-  hostname: Bun.env.DB_HOST ?? "database",
+  hostname: Bun.env["DB_HOST"] ?? "database",
   database: "trinity_one",
   username: "trinity_one_app",
-  password: Bun.env.DB_PASSWORD ?? "",
+  password: Bun.env["DB_PASSWORD"] ?? "",
   max: 4,
 });
 async function fixture(tier = "pro") {

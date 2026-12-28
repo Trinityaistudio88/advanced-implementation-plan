@@ -17,6 +17,7 @@ services:
       - ./automation-schema.sql:/opt/trinity-one/automation-schema.sql:ro
       - ./credit-schema.sql:/opt/trinity-one/credit-schema.sql:ro
       - ./connections-schema.sql:/opt/trinity-one/connections-schema.sql:ro
+      - ./workforce-schema.sql:/opt/trinity-one/workforce-schema.sql:ro
     networks: [private]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U trinity_one_owner -d trinity_one"]
@@ -56,7 +57,13 @@ services:
       - "127.0.0.1:${TRINITY_ONE_HOST_PORT:-8185}:8080"
     networks: [private, outbound]
     healthcheck:
-      test: ["CMD", "bun", "-e", "const r=await fetch('http://127.0.0.1:8080/health');if(!r.ok)process.exit(1)"]
+      test:
+        [
+          "CMD",
+          "bun",
+          "-e",
+          "const r=await fetch('http://127.0.0.1:8080/health');if(!r.ok)process.exit(1)",
+        ]
       interval: 15s
       timeout: 5s
       retries: 5
@@ -67,7 +74,7 @@ services:
     build:
       context: ../..
       dockerfile: backend/contabo/Dockerfile
-    command: ["bun","backend/contabo/worker.ts"]
+    command: ["bun", "backend/contabo/worker.ts"]
     restart: unless-stopped
     environment:
       DB_HOST: database
@@ -79,6 +86,32 @@ services:
         condition: service_healthy
     networks: [private]
     mem_limit: 192m
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+  # Separate from the scheduler so only model-calling code gets egress and model credentials.
+  mission-worker:
+    build:
+      context: ../..
+      dockerfile: backend/contabo/Dockerfile
+    command: ["bun", "backend/contabo/mission-worker.ts"]
+    restart: unless-stopped
+    environment:
+      DB_HOST: database
+      DB_NAME: trinity_one
+      DB_USER: trinity_one_app
+      DB_PASSWORD: ${TRINITY_ONE_DB_APP_PASSWORD:?required}
+      TRINITY_BYOK_VAULT_KEY: ${TRINITY_BYOK_VAULT_KEY:-}
+      TRINITY_BYOK_MODELS_JSON: ${TRINITY_BYOK_MODELS_JSON:-}
+      TRINITY_INFERENCE_URL: ${TRINITY_INFERENCE_URL:-}
+      TRINITY_INFERENCE_TOKEN: ${TRINITY_INFERENCE_TOKEN:-}
+      TRINITY_INFERENCE_MODEL: ${TRINITY_INFERENCE_MODEL:-}
+      TRINITY_INFERENCE_MODELS_JSON: ${TRINITY_INFERENCE_MODELS_JSON:-}
+      TRINITY_INFERENCE_DAILY_LIMIT: ${TRINITY_INFERENCE_DAILY_LIMIT:-20}
+    depends_on:
+      database:
+        condition: service_healthy
+    networks: [private, outbound]
+    mem_limit: 256m
     security_opt: ["no-new-privileges:true"]
     cap_drop: ["ALL"]
 volumes:

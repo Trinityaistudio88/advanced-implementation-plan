@@ -16,6 +16,8 @@ jobs:
       - run: bun run test
       - run: bunx tsc --noEmit
         if: always()
+      - run: bunx tsc -p backend/contabo/tsconfig.json
+        if: always()
       - run: bun run build
         if: always()
       - run: bun run lint

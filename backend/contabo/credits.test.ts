@@ -6,10 +6,10 @@ import { productBySku, type Sku } from "../../src/domain/pricing";
 import type { RoutableModel } from "../../src/domain/intelligence-router";
 
 const db = new SQL({
-  hostname: Bun.env.DB_HOST ?? "database",
+  hostname: Bun.env["DB_HOST"] ?? "database",
   database: "trinity_one",
   username: "trinity_one_app",
-  password: Bun.env.DB_PASSWORD ?? "",
+  password: Bun.env["DB_PASSWORD"] ?? "",
   max: 4,
 });
 const model: RoutableModel = {
@@ -75,7 +75,7 @@ test("managed sandbox reservation prevents concurrent overspend, settles usage a
   const ids = results.filter((x): x is string => x !== null);
   expect(ids).toHaveLength(1);
   expect((await readCredits(db, a))?.held).toBe(String(maximum));
-  await ports.settle(ids[0], 100_000_000_000, { input: 100_000_000, output: 0, cachedInput: 0 });
+  await ports.settle(ids[0]!, 100_000_000_000, { input: 100_000_000, output: 0, cachedInput: 0 });
   expect((await readCredits(db, a))?.available).toBe("525000000000");
   const uncertain = await ports.reserve(request(a), model, maximum);
   expect(uncertain).not.toBeNull();

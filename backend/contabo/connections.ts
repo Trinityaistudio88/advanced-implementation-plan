@@ -15,9 +15,9 @@ const json = (code: string, status = 200, extra: object = {}) =>
 
 export function vaultConfig(env = Bun.env) {
   try {
-    const raw = env.TRINITY_BYOK_VAULT_KEY ?? "";
+    const raw = env["TRINITY_BYOK_VAULT_KEY"] ?? "";
     if (!/^[0-9a-f]{64}$/i.test(raw)) return null;
-    const parsed = JSON.parse(env.TRINITY_BYOK_MODELS_JSON ?? "{}");
+    const parsed = JSON.parse(env["TRINITY_BYOK_MODELS_JSON"] ?? "{}");
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
     const models: Record<Provider, string[]> = { openai: [], anthropic: [], google: [] };
     for (const [provider, entries] of Object.entries(parsed)) {
@@ -79,7 +79,7 @@ export async function connectionOptions(db: SQL, who: OperationIdentity, config 
   const rows = await scoped(db, who, async (tx) => tx`SELECT provider FROM provider_connections`);
   return providers.map((provider) => ({
     provider,
-    configured: rows.some((r) => r.provider === provider),
+    configured: rows.some((r: { provider: string }) => r.provider === provider),
     models: config?.models[provider] ?? [],
   }));
 }
@@ -157,7 +157,7 @@ export async function providerInference(
   let body: object;
   if (provider === "openai") {
     url = "https://api.openai.com/v1/chat/completions";
-    headers.authorization = "Bearer " + secret;
+    headers["authorization"] = "Bearer " + secret;
     body = {
       model,
       messages: [

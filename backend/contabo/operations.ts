@@ -49,8 +49,8 @@ export async function operations(
         command.trim(),
       );
       if (!match) return json("unsupported_command", 422);
-      const kind = match[1].toLowerCase(),
-        title = match[2].trim();
+      const kind = match[1]!.toLowerCase(),
+        title = match[2]!.trim();
       if (!title) return json("invalid_title", 400);
       const due =
         typeof dueAt === "string" && Number.isFinite(Date.parse(dueAt))

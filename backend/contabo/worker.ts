@@ -1,10 +1,10 @@
 import { SQL } from "bun";
 import { processWorkspace } from "./automation";
 const db = new SQL({
-  hostname: Bun.env.DB_HOST ?? "database",
-  database: Bun.env.DB_NAME ?? "trinity_one",
-  username: Bun.env.DB_USER ?? "trinity_one_app",
-  password: Bun.env.DB_PASSWORD ?? "",
+  hostname: Bun.env["DB_HOST"] ?? "database",
+  database: Bun.env["DB_NAME"] ?? "trinity_one",
+  username: Bun.env["DB_USER"] ?? "trinity_one_app",
+  password: Bun.env["DB_PASSWORD"] ?? "",
   max: 2,
 });
 let stopping = false;
