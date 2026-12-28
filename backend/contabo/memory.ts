@@ -8,7 +8,7 @@ export function validMemorySelection(ids:unknown):ids is string[]{
  * the locked workspace authorization apply even if a malicious client supplies foreign IDs. */
 export async function selectedMemory(db:SQL,who:OperationIdentity,ids:string[]){
  if(!validMemorySelection(ids))return null;
- return db.begin(async tx=>{
+ const result=await db.begin(async tx=>{
   const [w]=await tx`SELECT tier,paused FROM workspaces WHERE id=${who.workspace_id} AND customer_id=${who.customer_id} FOR UPDATE`;
   if(!w?.tier||w.paused)return null;
   await tx`SELECT set_config('trinity.customer_id',${who.customer_id},true),set_config('trinity.workspace_id',${who.workspace_id},true)`;
@@ -19,6 +19,7 @@ export async function selectedMemory(db:SQL,who:OperationIdentity,ids:string[]){
    context.push({id:r.id,content:r.content});
   }
   if(context.reduce((n,r)=>n+r.content.length,0)>10000)return null;
-  return context;
+  return {context};
  });
+ return result?.context??null;
 }
