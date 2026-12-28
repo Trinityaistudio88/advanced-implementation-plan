@@ -1,5 +1,5 @@
 import type { SQL } from "bun";
-export type OperationIdentity = { customer_id: string; workspace_id: string };
+export type OperationIdentity = { customer_id: string; workspace_id: string; session_id?: string };
 const uuid = (v: unknown): v is string =>
   typeof v === "string" &&
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);

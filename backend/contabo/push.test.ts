@@ -61,7 +61,10 @@ test("the sender identifies itself with a signature the public key verifies", as
 });
 
 async function setup() {
-  const who = await fixture();
+  const identity = await fixture();
+  const [session] = await db`INSERT INTO sessions(hash,customer_id,expires_at)
+    VALUES(${crypto.randomUUID().replaceAll("-", "") + crypto.randomUUID().replaceAll("-", "")},${identity.customer_id},now()+interval '7 days') RETURNING id`;
+  const who = { ...identity, session_id: session.id as string };
   const k = await keys("ECDSA");
   const vapid: VapidKeys = {
     publicKey: k.publicKey,
@@ -112,7 +115,7 @@ test("a notice reaches the device once, without its text, and nothing older floo
   await notify(s.who, "Approval waiting");
   expect(await s.push()).toBe(1);
   expect(await s.push()).toBe(0);
-  expect(s.sent.map((m) => m.message)).toEqual([{ title: "Approval waiting" }]);
+  expect(s.sent.map((m) => m.message)).toEqual([{ title: "TRINITY", body: "1 new notification" }]);
   expect(s.sent[0]!.to.endpoint).toBe(s.subscription.endpoint);
   for (let i = 0; i < 5; i++) await notify(s.who, "n" + i);
   await s.push();
@@ -153,4 +156,17 @@ test("another workspace never sees a subscription", async () => {
   const s = await setup();
   await s.join();
   expect(await devices(await fixture())).toHaveLength(0);
+});
+test("revoked or expired sessions cannot receive or re-register push subscriptions", async () => {
+  const s = await setup();
+  await s.join();
+  await db`UPDATE sessions SET revoked_at=now() WHERE id=${s.who.session_id}`;
+  await notify(s.who, "Private title");
+  expect(await s.push()).toBe(0);
+  expect((await s.join()).code).toBe("authentication_required");
+  const expired = await setup();
+  await expired.join();
+  await db`UPDATE sessions SET expires_at=now()-interval '1 second' WHERE id=${expired.who.session_id}`;
+  await notify(expired.who, "Private title");
+  expect(await expired.push()).toBe(0);
 });

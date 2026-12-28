@@ -11,6 +11,7 @@ import { LiveCommand } from "./LiveCommand";
 import { LiveBudget } from "./LiveBudget";
 import { LiveObjectives } from "./LiveObjectives";
 import { LiveWorkforce } from "./LiveWorkforce";
+import { LiveSessions } from "./LiveSessions";
 import { disablePush } from "./push";
 import { callApi } from "./api";
 import { connectLive } from "./live/adapter";
@@ -168,6 +169,7 @@ export function LiveWorkspace() {
           </Button>
         </div>
       )}
+      {(state === "ready" || state === "inactive") && <LiveSessions />}
       {state === "signedout" && (
         <div className="grid gap-2 sm:grid-cols-2">
           <Input

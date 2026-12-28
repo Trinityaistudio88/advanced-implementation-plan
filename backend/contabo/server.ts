@@ -1,4 +1,5 @@
 import { command } from "./command";
+import { guardian, revokeSessions } from "./guardian";
 import { SQL } from "bun";
 import { operations } from "./operations";
 import { automation } from "./automation";
@@ -74,7 +75,7 @@ async function identity(req: Request) {
   if (!token || !/^[a-f0-9]{64}$/.test(token)) return null;
   const h = await hashActivationToken(token);
   const [row] =
-    await db`SELECT c.id AS customer_id,c.email,w.id AS workspace_id,w.tier,w.packs,w.paused
+    await db`SELECT c.id AS customer_id,c.email,w.id AS workspace_id,w.tier,w.packs,w.paused,s.id AS session_id
     FROM sessions s JOIN customers c ON c.id=s.customer_id JOIN workspaces w ON w.customer_id=c.id
     WHERE s.hash=${h} AND s.expires_at>now() AND s.revoked_at IS NULL`;
   return row ?? null;
@@ -227,6 +228,7 @@ async function handle(req: Request) {
           authorization: "Bearer " + env["AUTH_DELIVERY_TOKEN"],
         },
         body: JSON.stringify({ email, token, expiresInMinutes: 15, product: "TRINITY-ONE" }),
+        redirect: "error",
         signal: AbortSignal.timeout(15000),
       });
       if (!r.ok) return json("delivery_unavailable", 503);
@@ -275,15 +277,7 @@ async function handle(req: Request) {
     return json("ok", 200, { paused });
   }
   if (path === "/v1/auth/logout" && req.method === "POST") {
-    const token = req.headers
-      .get("cookie")
-      ?.split(";")
-      .map((x) => x.trim())
-      .find((x) => x.startsWith("trinity_one_session="))
-      ?.slice("trinity_one_session=".length);
-    if (!token) return json("authentication_required", 401);
-    const hash = await hashActivationToken(token);
-    await db`UPDATE sessions SET revoked_at=now() WHERE hash=${hash} AND customer_id=${who.customer_id}`;
+    await revokeSessions(db, who, who.session_id);
     return new Response(JSON.stringify({ code: "signed_out" }), {
       headers: {
         "content-type": "application/json",
@@ -294,6 +288,7 @@ async function handle(req: Request) {
     });
   }
   const runtime =
+    (await guardian(db, req, who, path)) ??
     (await operations(db, req, who, path)) ??
     (await automation(db, req, who, path)) ??
     (await connections(db, req, who, path)) ??
