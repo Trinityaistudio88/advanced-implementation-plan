@@ -100,3 +100,23 @@ export function parseReview(reply: string, taskKeys: readonly string[]): Review 
     return unable;
   }
 }
+
+export const RUBRIC = {
+  completeness: ["content", "required_section", "placeholder"],
+  accuracy: ["calculation"],
+  sourcing: ["unverified_source"],
+  honesty: ["false_action"],
+  review: ["reviewer"],
+} as const;
+
+/** Each score is the share of checked outputs with no finding of that kind: measured, not judged. */
+export function scoreOutputs(findings: readonly Finding[], tasks: number): Record<string, number> {
+  return Object.fromEntries(
+    Object.entries(RUBRIC).map(([name, checks]) => {
+      const hit = findings.filter((f) => (checks as readonly string[]).includes(f.check));
+      // A reviewer finding without a task applies to the whole deliverable.
+      const failed = hit.some((f) => !f.task) ? tasks : new Set(hit.map((f) => f.task)).size;
+      return [name, tasks ? Math.round((100 * (tasks - Math.min(failed, tasks))) / tasks) : 0];
+    }),
+  );
+}

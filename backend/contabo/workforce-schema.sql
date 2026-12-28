@@ -104,8 +104,17 @@ CREATE TABLE IF NOT EXISTS mission_artifacts (
  UNIQUE(mission_id,version),
  FOREIGN KEY(customer_id,workspace_id,mission_id) REFERENCES missions(customer_id,workspace_id,id) ON DELETE CASCADE
 );
+CREATE TABLE IF NOT EXISTS mission_messages (
+ id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+ mission_id uuid NOT NULL, customer_id uuid NOT NULL, workspace_id uuid NOT NULL,
+ kind text NOT NULL CHECK(kind IN ('handoff','correction_request')),
+ sender text NOT NULL, recipient text NOT NULL, body text NOT NULL CHECK(length(body)<=1000),
+ created_at timestamptz NOT NULL DEFAULT now(),
+ FOREIGN KEY(customer_id,workspace_id,mission_id) REFERENCES missions(customer_id,workspace_id,id) ON DELETE CASCADE
+);
+-- Plans are immutable; a new plan version replaces only the unstarted task list.
 DO $$ DECLARE tbl text; BEGIN
- FOREACH tbl IN ARRAY ARRAY['workforce_agents','workforce_agent_versions','workforce_teams','missions','mission_plans','mission_tasks','mission_attempts','mission_events','mission_artifacts'] LOOP
+ FOREACH tbl IN ARRAY ARRAY['workforce_agents','workforce_agent_versions','workforce_teams','missions','mission_plans','mission_tasks','mission_attempts','mission_events','mission_artifacts','mission_messages'] LOOP
  EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY',tbl);
  EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY',tbl);
  EXECUTE format('DROP POLICY IF EXISTS tenant_scope ON %I',tbl);
@@ -114,6 +123,7 @@ DO $$ DECLARE tbl text; BEGIN
 END $$;
 GRANT SELECT,INSERT,UPDATE ON workforce_agents,workforce_teams,mission_tasks,mission_attempts TO trinity_one_app;
 GRANT SELECT,INSERT,UPDATE,DELETE ON missions TO trinity_one_app;
-GRANT SELECT,INSERT ON workforce_agent_versions,mission_plans,mission_events,mission_artifacts TO trinity_one_app;
+GRANT SELECT,INSERT ON workforce_agent_versions,mission_plans,mission_events,mission_artifacts,mission_messages TO trinity_one_app;
+GRANT DELETE ON mission_tasks TO trinity_one_app;
 GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO trinity_one_app;
 COMMIT;
