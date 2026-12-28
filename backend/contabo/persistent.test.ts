@@ -890,3 +890,33 @@ test("downgrading hides business plans, items and due lists without deleting the
   await db`UPDATE workspaces SET tier='pro' WHERE id=${who.workspace_id}`;
   expect((await send("/v1/operations")).items).toHaveLength(2);
 });
+
+test("proactive dated-task alerts are scoped, one-time and stop after completion", async () => {
+  const who = await fixture("essential");
+  const other = await fixture();
+  const at = new Date();
+  const laterToday = new Date(at.getTime() + 3_600_000).toISOString();
+  await scoped(db, who, async (tx) => {
+    for (const scope of ["personal", "business"]) {
+      const [plan] = await tx`INSERT INTO operation_plans(customer_id,workspace_id,request_id,
+        scope,kind,title,specialist,status,due_at) VALUES(${who.customer_id},${who.workspace_id},
+        ${crypto.randomUUID()},${scope},'task',${scope},'life','approved',${laterToday}) RETURNING id`;
+      await tx`INSERT INTO operation_items(customer_id,workspace_id,plan_id,scope,kind,title,due_at)
+        VALUES(${who.customer_id},${who.workspace_id},${plan.id},${scope},'task',${scope},${laterToday})`;
+    }
+  });
+  expect((await processWorkspace(db, who, at)).notices).toBe(1);
+  expect((await processWorkspace(db, who, at)).notices).toBe(0);
+  expect(await inbox(other)).toHaveLength(0);
+  await scoped(db, who, async (tx) => tx`UPDATE operation_items SET completed_at=now()
+    WHERE scope='personal'`);
+  const after = new Date(at.getTime() + 7_200_000);
+  expect((await processWorkspace(db, who, after)).notices).toBe(0);
+  await db`UPDATE workspaces SET tier='pro' WHERE id=${who.workspace_id}`;
+  expect((await processWorkspace(db, who, after)).notices).toBe(1);
+  expect((await processWorkspace(db, who, after)).notices).toBe(0);
+  expect(await inbox(who)).toMatchObject([
+    { title: "personal", body: "This item is due within 24 hours." },
+    { title: "business", body: "This item is overdue." },
+  ]);
+});

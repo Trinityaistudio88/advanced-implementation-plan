@@ -123,7 +123,7 @@ export async function processWorkspace(db: SQL, who: OperationIdentity, at = new
       if (n) notices++;
     }
     notices += await sendDigest(tx, who, at);
-    notices += await raiseWarnings(tx, who, at);
+    notices += await raiseWarnings(tx, who, at, enabled(w.tier));
     await applyRetention(tx, at);
     if (!enabled(w.tier)) return { runs, notices };
     const schedules =

@@ -31,3 +31,7 @@ A signed-in customer can list and resume a pending test checkout. A stored Strip
 - Retain deduplication notices while the source objective, reminder or approval remains active; remove eligible old, read notices after the source is closed.
 - Pass the existing model pricing configuration to API and mission worker; unknown prices continue to fail closed for monetary budgets.
 - Stream encrypted backups without plaintext dump files; CI rehearses a failed-dump path and an actual restore into an isolated disposable database. No production database has been touched.
+
+## Proactive intelligence follow-up
+
+Approved dated tasks and goals now receive an advance notice within 24 hours and a separate overdue notice, once each. Completed items stop generating notices; business notices require the active business entitlement and retain their original scope. This uses the existing durable scheduler, inbox, quiet hours and push mechanisms without paid inference or external side effects. It is a bounded rules-based feature, not a claim of fully personalized AI anticipation.

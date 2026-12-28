@@ -8,11 +8,11 @@ const MIN_RETENTION_DAYS = 30;
 
 /** Things the owner should hear about before they become a problem. Each has a stable key, so
  * it is said once. Call inside the tenant scope. */
-export async function raiseWarnings(tx: SQL, who: OperationIdentity, at: Date) {
-  const tell = async (key: string, title: string, body: string) => {
+export async function raiseWarnings(tx: SQL, who: OperationIdentity, at: Date, business: boolean) {
+  const tell = async (key: string, title: string, body: string, scope = "personal") => {
     const rows =
       await tx`INSERT INTO workspace_notifications(customer_id,workspace_id,scope,source_key,title,body)
-      VALUES(${who.customer_id},${who.workspace_id},'personal',${key},${title},${body})
+      VALUES(${who.customer_id},${who.workspace_id},${scope},${key},${title},${body})
       ON CONFLICT(workspace_id,source_key) DO NOTHING RETURNING id`;
     return rows.length;
   };
@@ -31,6 +31,25 @@ export async function raiseWarnings(tx: SQL, who: OperationIdentity, at: Date) {
       `deadline:${o.id}:${o.deadline}:${late ? "late" : "soon"}`,
       o.title,
       late ? "The deadline for this objective has passed." : "This objective is due soon.",
+    );
+  }
+  // Approved dated tasks and goals get one advance notice and one overdue notice.
+  // Reminders already use their dedicated delivery path and must not be duplicated here.
+  const now = at.toISOString();
+  const tomorrow = new Date(at.getTime() + 86_400_000).toISOString();
+  const items = await tx`SELECT i.id,i.title,i.scope,i.due_at FROM operation_items i
+    WHERE i.kind IN ('task','goal') AND i.completed_at IS NULL AND i.due_at<=${tomorrow}
+      AND (i.scope='personal' OR ${business})
+      AND NOT EXISTS(SELECT 1 FROM workspace_notifications n WHERE n.source_key=
+        'item:'||i.id::text||':'||CASE WHEN i.due_at<=${now} THEN 'late' ELSE 'soon' END)
+      ORDER BY i.due_at,i.id LIMIT 25`;
+  for (const item of items) {
+    const late = new Date(item.due_at).getTime() <= at.getTime();
+    told += await tell(
+      `item:${item.id}:${late ? "late" : "soon"}`,
+      item.title,
+      late ? "This item is overdue." : "This item is due within 24 hours.",
+      item.scope,
     );
   }
   for (const level of await budgetLevels(tx))
@@ -64,7 +83,8 @@ export async function applyRetention(tx: SQL, at: Date) {
     WHERE read_at IS NOT NULL AND created_at<${cutoff}
     -- Active notices are also the deduplication record. Do not recreate them after retention.
     AND NOT EXISTS(SELECT 1 FROM operation_items i WHERE i.completed_at IS NULL
-      AND workspace_notifications.source_key='reminder:'||i.id::text)
+      AND workspace_notifications.source_key IN ('reminder:'||i.id::text,
+        'item:'||i.id::text||':soon','item:'||i.id::text||':late'))
     AND NOT EXISTS(SELECT 1 FROM objectives o WHERE o.status='active'
       AND workspace_notifications.source_key IN (
         'deadline:'||o.id::text||':'||to_char(o.deadline,'YYYY-MM-DD')||':soon',
