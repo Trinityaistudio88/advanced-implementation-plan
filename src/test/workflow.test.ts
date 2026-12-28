@@ -157,3 +157,16 @@ describe("production admission", () => {
     );
   });
 });
+
+describe("skill compilation safety", () => {
+  it("preserves the stricter budget and refuses an invalid anchor", () => {
+    const block = {
+      ...TEMPLATES.find((t) => t.id === "morning_briefing")!.definition,
+      maxTokens: 700,
+    };
+    const target = { ...emptyDefinition(), maxTokens: 500 };
+    expect(insert(target, block).maxTokens).toBe(500);
+    expect(insert(emptyDefinition(), block).maxTokens).toBe(700);
+    expect(insert(target, block, "missing")).toBe(target);
+  });
+});

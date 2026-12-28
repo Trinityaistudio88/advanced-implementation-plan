@@ -84,6 +84,9 @@ export const disconnect = (d: Definition, from: string, to: string): Definition 
  * every internal reference is rewritten, so the copy can be edited and versioned on its own. */
 export function insert(d: Definition, block: Definition, after?: string): Definition {
   if (d.nodes.length + block.nodes.length > LIMITS.nodes) return d;
+  if (after && !d.nodes.some((n) => n.id === after)) return d;
+  const roots = block.nodes.filter((x) => !block.edges.some((e) => e.to === x.id));
+  if (d.edges.length + block.edges.length + (after ? roots.length : 0) > LIMITS.edges) return d;
   const taken = new Set(d.nodes.map((n) => n.id));
   const names = new Map<string, string>();
   for (const n of block.nodes) {
@@ -103,9 +106,10 @@ export function insert(d: Definition, block: Definition, after?: string): Defini
   }));
   const edges = block.edges.map((e) => ({ ...e, from: names.get(e.from)!, to: names.get(e.to)! }));
   let result = { ...d, nodes: [...d.nodes, ...nodes], edges: [...d.edges, ...edges] };
-  if (after)
-    for (const n of block.nodes.filter((x) => !block.edges.some((e) => e.to === x.id)))
-      result = connect(result, after, names.get(n.id)!);
+  // A reusable block cannot silently discard its original run token ceiling.
+  if (block.maxTokens !== undefined)
+    result = { ...result, maxTokens: Math.min(d.maxTokens ?? block.maxTokens, block.maxTokens) };
+  if (after) for (const n of roots) result = connect(result, after, names.get(n.id)!);
   return result;
 }
 

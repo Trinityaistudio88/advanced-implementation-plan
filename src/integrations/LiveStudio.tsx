@@ -69,6 +69,7 @@ interface Snapshot {
   stats: { completed: number; failed: number; open: number };
   health?: { workflow_id: string; completed: number; failed: number; seconds: number | null }[];
   templates: { id: string; name: string; description: string; definition: Definition }[];
+  skills?: { id: string; name: string; version: number; versions: number[] }[];
   workflows: Workflow[];
   runs: Run[];
 }
@@ -93,6 +94,8 @@ export function LiveStudio() {
   const [attached, setAttached] = useState<{ name: string; text: string } | null>(null);
   const [input, setInput] = useState("{}");
   const [samples, setSamples] = useState("{}");
+  const [skillId, setSkillId] = useState("");
+  const [skillVersion, setSkillVersion] = useState(0);
   const [failures, setFailures] = useState<string[]>([]);
   const [simulation, setSimulation] = useState<Trace | null>(null);
   const [evidence, setEvidence] = useState<{ id: string; detail: RunEvidence } | null>(null);
@@ -162,6 +165,7 @@ export function LiveStudio() {
   };
   const latest = data.runs.find((r) => r.workflow_id === editing?.id);
   const node = definition?.nodes.find((n) => n.id === selected);
+  const skill = data.skills?.find((s) => s.id === skillId);
   const problems = definition ? validate(definition) : [];
   const live = data.workflows.find((w) => w.id === editing?.id);
   // The saved draft is compared with what is on screen, so the review shows unsaved edits.
@@ -498,6 +502,111 @@ export function LiveStudio() {
               {changes.trigger ? ` · ${t("trigger")}` : ""}
             </p>
           ) : null}
+          <details className="rounded-md border p-3 text-sm">
+            <summary className="cursor-pointer font-medium">{t("Reusable skill library")}</summary>
+            <p className="mt-2 text-muted-foreground">
+              {t("Skills copy a pinned version into your draft. Nothing runs until you publish.")}
+            </p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy || !data.canWrite || problems.length > 0 || !editing.name.trim()}
+                onClick={() =>
+                  void run(async () => {
+                    const saved = await callApi("studio/skills", {
+                      name: editing.name,
+                      definition,
+                    });
+                    setSkillId(saved.id);
+                    setSkillVersion(saved.version);
+                  })
+                }
+              >
+                {t("Save as new skill")}
+              </Button>
+              <select
+                className={select}
+                aria-label={t("Select skill")}
+                value={skillId}
+                onChange={(e) => {
+                  setSkillId(e.target.value);
+                  setSkillVersion(data.skills?.find((s) => s.id === e.target.value)?.version ?? 0);
+                }}
+              >
+                <option value="">{t("Select skill")}</option>
+                {data.skills?.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name} · v{s.version}
+                  </option>
+                ))}
+              </select>
+              {skill && (
+                <>
+                  <select
+                    className={select}
+                    aria-label={t("Skill version")}
+                    value={skillVersion}
+                    onChange={(e) => setSkillVersion(Number(e.target.value))}
+                  >
+                    {skill.versions.map((version) => (
+                      <option key={version} value={version}>
+                        v{version}
+                      </option>
+                    ))}
+                  </select>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy || !data.canWrite || !skillVersion}
+                    onClick={() =>
+                      void run(async () => {
+                        const compiled = await callApi(`studio/skills/${skill.id}/compile`, {
+                          version: skillVersion,
+                          definition,
+                          ...(selected && definition.nodes.some((n) => n.id === selected)
+                            ? { after: selected }
+                            : {}),
+                        });
+                        change(compiled.definition);
+                      })
+                    }
+                  >
+                    {t("Insert pinned skill")}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy || !data.canWrite || problems.length > 0}
+                    onClick={() =>
+                      void run(async () => {
+                        const updated = await callApi(`studio/skills/${skill.id}/versions`, {
+                          definition,
+                        });
+                        setSkillVersion(updated.version);
+                      })
+                    }
+                  >
+                    {t("Save new skill version")}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={busy}
+                    onClick={() =>
+                      void run(async () => {
+                        await callApi(`studio/skills/${skill.id}/archive`, {});
+                        setSkillId("");
+                        setSkillVersion(0);
+                      })
+                    }
+                  >
+                    {t("Archive skill")}
+                  </Button>
+                </>
+              )}
+            </div>
+          </details>
           <label className="grid gap-1 text-sm">
             {t("Test input (JSON)")}
             <textarea

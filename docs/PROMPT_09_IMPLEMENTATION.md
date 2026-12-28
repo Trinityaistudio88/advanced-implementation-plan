@@ -85,8 +85,25 @@ frontend CI, schema-upgrade rehearsal and owner-authorized deployment.
 
 ### Remaining gates (not claimed implemented by 09A)
 
-Reusable, versioned skill registry and nested subworkflows; canonical reconciliation UX;
+Nested subworkflows and runtime skill invocations; canonical reconciliation UX;
 compensation for irreversible effects; per-provider/currency budgets and delegated allocation;
 event connectors, dead-letter/operator observability, controlled loops/map-reduce, staging and
 release management, production load/security tests, native-device commissioning and real external
 provider evidence. The existing graph is intentionally a bounded DAG, not a general code runner.
+
+## Slice 09B — Versioned reusable skill library
+
+- Tenant-scoped registry and immutable version rows. The application role can insert versions
+  but cannot update or delete them. Archive prevents future compilation without erasing history.
+- Save a valid workflow as a reusable skill (its trigger is normalized to manual), add a new
+  immutable version, select an exact version and compile into a host draft. No independent
+  execution, hidden model call, scheduling, or publication occurs during compilation.
+- The shared compiler allocates fresh node IDs, rewrites internal references, preserves the host
+  trigger and carries forward the stricter token ceiling. Reject invalid anchors, excess nodes
+  or edges and invalid compiled graphs. The existing workflow publisher remains the gate.
+- Bilingual editor controls for the library, version selection, insertion, version creation and
+  archive. Plans: 20 active skills for Pro, 100 for Omni, at most 50 versions per skill.
+- Integration regressions cover immutable versions, exact-version compilation, same-tenant
+  isolation, idempotent identical versions, archive behavior and zero execution at compile time.
+- This is compile-time reusable content, not dynamic nested execution or a third-party code
+  marketplace. Nested input/output contracts and runtime skill dependencies remain future work.

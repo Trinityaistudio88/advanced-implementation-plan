@@ -1821,4 +1821,13 @@ export const es: Record<string, string> = {
   "Reserved / actual tokens": "Tokens reservados / reales",
   "Approval history": "Historial de aprobaciones",
   "Execution timeline": "Cronología de ejecución",
+  "Reusable skill library": "Biblioteca de habilidades reutilizables",
+  "Skills copy a pinned version into your draft. Nothing runs until you publish.":
+    "Las habilidades copian una versión fija en tu borrador. Nada se ejecuta hasta que lo publiques.",
+  "Save as new skill": "Guardar como habilidad nueva",
+  "Select skill": "Seleccionar habilidad",
+  "Skill version": "Versión de habilidad",
+  "Insert pinned skill": "Insertar habilidad de versión fija",
+  "Save new skill version": "Guardar nueva versión de habilidad",
+  "Archive skill": "Archivar habilidad",
 };

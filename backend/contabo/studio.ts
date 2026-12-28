@@ -17,6 +17,7 @@ import { complete, scoped, type Complete } from "./gateway";
 import { randomSecret } from "./google-oauth";
 import type { OperationIdentity } from "./operations";
 import { event, startRun } from "./studio-engine";
+import { listSkills, studioSkills } from "./studio-skills";
 
 const json = (code: string, status = 200, extra: object = {}) =>
   Response.json(
@@ -65,6 +66,7 @@ async function overview(tx: SQL, canWrite: boolean) {
     canWrite,
     stats,
     templates: TEMPLATES,
+    skills: await listSkills(tx),
     workflows: workflows.map((w: { draft: unknown }) => ({
       ...w,
       draft: fromJson(w.draft),
@@ -358,7 +360,7 @@ export async function studio(
     body = raw as Input;
   } else if (req.method !== "GET") return json("method_not_allowed", 405);
   const write = req.method === "POST" && path !== "/v1/studio/simulate";
-  const stopping = req.method === "POST" && /\/(pause|cancel|disable|delete)$/.test(path);
+  const stopping = req.method === "POST" && /\/(pause|cancel|disable|delete|archive)$/.test(path);
   if (path === "/v1/studio/generate" && req.method === "POST") {
     const w = await scoped(db, who, (tx) => lockWorkspace(tx, who));
     if (!canExecuteStudio(w)) return json("not_authorized", 403);
@@ -397,6 +399,8 @@ export async function studio(
         simulate(definition, body["input"] ?? {}, samples as Record<string, unknown>, failures),
       );
     }
+    const skillResponse = await studioSkills(tx, who, tier, req.method, path, body);
+    if (skillResponse) return skillResponse;
     let m: RegExpExecArray | null;
     if (req.method === "GET") {
       if (path === "/v1/studio") return overview(tx, canExecuteStudio(w));
