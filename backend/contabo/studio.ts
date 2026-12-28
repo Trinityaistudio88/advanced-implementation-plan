@@ -19,6 +19,7 @@ import { cascade, event, startRun, withdraw } from "./studio-lifecycle";
 import { listSkills, studioSkills } from "./studio-skills";
 import { trace } from "./studio-trace";
 import { lessonRoutes, repair } from "./studio-learning";
+import { permitWorkflow } from "./studio-permissions";
 
 const json = (code: string, status = 200, extra: object = {}) =>
   Response.json(
@@ -425,6 +426,8 @@ export async function studio(
     if (skillResponse) return skillResponse;
     const lesson = await lessonRoutes(tx, who, req.method, path, body);
     if (lesson) return lesson;
+    const permit = /^\/v1\/studio\/workflows\/([0-9a-f-]{36})\/authorize$/.exec(path);
+    if (permit && req.method === "POST") return permitWorkflow(tx, who, permit[1]!, body);
     let m: RegExpExecArray | null;
     if (req.method === "GET") {
       if (path === "/v1/studio") return overview(tx, canExecuteStudio(w));

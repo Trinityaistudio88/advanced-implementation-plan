@@ -6,6 +6,7 @@ import {
 } from "../../../src/domain/actions/connectors";
 import type { ActionInput } from "../../../src/domain/actions/registry";
 import { googleAccessToken, type GoogleApp } from "../google-oauth";
+import { COMPOSITES, type Call } from "./composite";
 import { ActionError, type RuntimeAdapter } from "./contract";
 
 const MAX_RESULT = 20_000;
@@ -43,6 +44,37 @@ export function appRuntime(options: AppsOptions): RuntimeAdapter {
           : null;
         if (!access) throw new ActionError("authorization_expired", false);
         token = access;
+      }
+      const composite = COMPOSITES[`${provider}.${call.tool}`];
+      if (composite) {
+        let changed = false;
+        const api: Call = async (method, path, body) => {
+          try {
+            const reply = await send(connector.origin + path, {
+              method,
+              signal,
+              headers: {
+                ...connector.headers,
+                authorization: `Bearer ${token}`,
+                ...(body ? { "content-type": "application/json; charset=utf-8" } : {}),
+              },
+              ...(body ? { body: JSON.stringify(body) } : {}),
+            });
+            changed ||= method !== "GET" && reply.ok;
+            const text = await reply.text();
+            return { status: reply.status, json: text ? JSON.parse(text) : {} };
+          } catch {
+            throw new ActionError(
+              signal.aborted ? "stopped" : "provider_unreachable",
+              changed || method !== "GET",
+            );
+          }
+        };
+        const args = Object.fromEntries(
+          Object.entries(call.arguments).map(([k, v]) => [k, String(v)]),
+        );
+        const content = (await composite(api, args)).slice(0, MAX_RESULT);
+        return [{ kind: "result" as const, content }];
       }
       let url = request.url;
       if (connector.auth === "path") {

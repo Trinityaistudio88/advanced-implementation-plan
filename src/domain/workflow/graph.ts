@@ -97,6 +97,8 @@ export const LIMITS = {
   text: 4000,
   waitMinutes: 7 * 24 * 60,
   items: 20,
+  /** A model step may gather several sources, so its data allowance is larger. */
+  data: 12_000,
   watchMinutes: { min: 15, max: 24 * 60 },
 };
 
@@ -141,14 +143,14 @@ export function lookup(context: Context, path: string): unknown {
   return value;
 }
 
-export function interpolate(template: string, context: Context): string {
+export function interpolate(template: string, context: Context, max = LIMITS.text): string {
   return template
     .replace(REFERENCE, (_, path: string) => {
       const value = lookup(context, path);
       if (value === undefined || value === null) return "";
       return typeof value === "string" ? value : JSON.stringify(value);
     })
-    .slice(0, LIMITS.text);
+    .slice(0, max);
 }
 
 export function evaluate(condition: Condition, context: Context): boolean {
@@ -184,7 +186,10 @@ function nodeError(node: WorkflowNode): string | null {
     case "agent":
       return isText(c["objective"]) ? null : "objective_required";
     case "recall":
-      return isText(c["query"], 200) ? null : "query_required";
+      return isText(c["query"], 200) &&
+        [undefined, "memory", "tasks"].includes(c["source"] as string | undefined)
+        ? null
+        : "query_required";
     case "workflow":
       // Which workflow runs is fixed by a person; earlier data can only fill its input.
       return typeof c["workflowId"] === "string" &&

@@ -1,12 +1,21 @@
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
+import { TrinityPulse } from "@/pulse/TrinityPulse";
 import { callApi } from "./api";
 
 interface Command {
   paused: boolean;
   runs: { running: number; waiting: number; failed: number; completed: number };
-  attention: { kind: "approval" | "action" | "failed"; id: string; title: string }[];
+  attention: {
+    kind: "approval" | "action" | "failed";
+    id: string;
+    title: string;
+    node_id: string | null;
+    digest: string | null;
+    shown: string | null;
+    risk: number;
+  }[];
   automations: number;
   authorizations: number;
   objectives: { id: string; title: string; progress: { met: number; total: number } }[];
@@ -17,6 +26,16 @@ const KINDS = {
   action: "Action waiting",
   failed: "Failed",
 } as const;
+
+type Item = Command["attention"][number];
+
+function pulse(data: Command | null) {
+  if (!data) return "disconnected" as const;
+  if (data.paused) return "offline" as const;
+  if (data.attention.some((a) => a.kind !== "failed")) return "awaiting_approval" as const;
+  if (data.runs.running) return "executing" as const;
+  return data.runs.failed ? ("error" as const) : ("idle" as const);
+}
 
 export function LiveCommand() {
   const { t } = useI18n();
@@ -34,6 +53,23 @@ export function LiveCommand() {
     return () => window.clearInterval(timer);
   }, [refresh]);
 
+  const [notice, setNotice] = useState("");
+  const decide = async (a: Item, verb: "approve" | "reject") => {
+    try {
+      setNotice("");
+      if (a.kind === "approval")
+        await callApi(`studio/runs/${a.id}/${verb}`, { nodeId: a.node_id, digest: a.digest });
+      else
+        await callApi(
+          `actions/${a.id}/${verb === "approve" ? "approve" : "cancel"}`,
+          verb === "approve" ? { digest: a.digest } : {},
+        );
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : "request_failed");
+    }
+    await refresh();
+  };
+
   const counts = data && [
     [t("Running now"), data.runs.running],
     [t("Waiting"), data.runs.waiting],
@@ -45,6 +81,7 @@ export function LiveCommand() {
   return (
     <section className="grid gap-3 rounded-xl border p-4 text-sm" aria-label={t("Command Center")}>
       <div className="flex items-center gap-2">
+        <TrinityPulse state={pulse(data)} className="size-12 shrink-0" />
         <h3 className="mr-auto font-semibold">{t("Command Center")}</h3>
         <Button size="sm" variant="ghost" onClick={() => void refresh()}>
           {t("Refresh")}
@@ -67,13 +104,39 @@ export function LiveCommand() {
               </div>
             ))}
           </dl>
+          {notice && (
+            <p role="status" className="text-destructive">
+              {notice}
+            </p>
+          )}
           {data.attention.length === 0 ? (
             <p>{t("Nothing needs you right now.")}</p>
           ) : (
             <ul className="grid gap-1">
               {data.attention.map((a) => (
-                <li key={a.kind + a.id}>
-                  <strong>{t(KINDS[a.kind])}</strong>: {a.title}
+                <li key={a.kind + a.id + a.node_id} className="grid gap-1 rounded-md border p-2">
+                  <span>
+                    <strong>{t(KINDS[a.kind])}</strong>: {a.title}
+                  </span>
+                  {a.shown && (
+                    <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all text-xs">
+                      {a.shown}
+                    </pre>
+                  )}
+                  {a.kind !== "failed" && (
+                    <div className="flex flex-wrap gap-2">
+                      {a.risk < 4 ? (
+                        <Button size="sm" onClick={() => void decide(a, "approve")}>
+                          {t("Approve")}
+                        </Button>
+                      ) : (
+                        <span>{t("High risk: confirm it under Actions.")}</span>
+                      )}
+                      <Button size="sm" variant="ghost" onClick={() => void decide(a, "reject")}>
+                        {t("Reject")}
+                      </Button>
+                    </div>
+                  )}
                 </li>
               ))}
             </ul>

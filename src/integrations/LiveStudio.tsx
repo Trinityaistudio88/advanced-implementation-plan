@@ -27,6 +27,7 @@ import {
 import { classifyFailure, FAILURE_ADVICE } from "@/domain/workflow/failure";
 import { callApi } from "./api";
 import { LiveLessons } from "./LiveLessons";
+import { LivePlaybooks } from "./LivePlaybooks";
 import { LiveComposerTools } from "./LiveComposerTools";
 
 // The graph library loads only when the canvas is opened.
@@ -255,6 +256,7 @@ export function LiveStudio() {
               ))}
             </select>
           </div>
+          <LivePlaybooks onDraft={(name, draft) => openEditor(null, name, draft)} />
           <label className="grid gap-1 text-sm">
             {t("Import from a file")}
             <input
@@ -795,6 +797,26 @@ export function LiveStudio() {
                 </Button>
               </>
             )}
+            {w.enabled && data.canWrite && (
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={busy}
+                onClick={() => {
+                  if (
+                    !window.confirm(
+                      t(
+                        "Let this automation run its steps without asking, up to 30 times in 30 days? High-risk steps will still ask.",
+                      ),
+                    )
+                  )
+                    return;
+                  void post(`/workflows/${w.id}/authorize`, { uses: 30, days: 30 });
+                }}
+              >
+                {t("Allow unattended")}
+              </Button>
+            )}
             <Button size="sm" variant="outline" onClick={() => openEditor(w.id, w.name, w.draft)}>
               {t("Edit")}
             </Button>
@@ -1226,7 +1248,7 @@ const FIELDS: Record<NodeType, string[]> = {
   approval: ["message"],
   notify: ["message"],
   wait: ["minutes"],
-  recall: ["query"],
+  recall: ["query", "source"],
   workflow: ["input"],
   each: ["items"],
 };

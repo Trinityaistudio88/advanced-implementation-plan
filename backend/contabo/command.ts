@@ -29,13 +29,15 @@ export async function command(
       count(*) FILTER (WHERE status='failed' AND updated_at>=${since})::int AS failed,
       count(*) FILTER (WHERE status='completed' AND updated_at>=${since})::int AS completed
       FROM workflow_runs`;
+    // Each row carries the exact values being approved, so any signed-in device can decide.
     const attention = await tx`
-      SELECT 'approval' AS kind,a.run_id AS id,f.name AS title FROM workflow_approvals a
+      SELECT 'approval' AS kind,a.run_id AS id,f.name AS title,a.node_id,a.digest,
+        a.message AS shown,0 AS risk FROM workflow_approvals a
         JOIN workflow_runs r ON r.id=a.run_id AND r.status='waiting'
         JOIN workflows f ON f.id=r.workflow_id
         WHERE a.status='pending' AND a.expires_at>now()
-      UNION ALL SELECT 'action',id,tool FROM actions WHERE status='awaiting_approval'
-      UNION ALL SELECT 'failed',r.id,f.name FROM workflow_runs r JOIN workflows f ON f.id=r.workflow_id
+      UNION ALL SELECT 'action',id,tool,NULL,digest,input::text,risk FROM actions WHERE status='awaiting_approval'
+      UNION ALL SELECT 'failed',r.id,f.name,NULL,NULL,NULL,0 FROM workflow_runs r JOIN workflows f ON f.id=r.workflow_id
         WHERE r.status='failed' AND r.updated_at>=${since}
       LIMIT 25`;
     const [counts] = await tx`SELECT
