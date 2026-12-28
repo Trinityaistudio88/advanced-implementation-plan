@@ -8,6 +8,7 @@ import { studio, webhook } from "./studio";
 import { automation, processWorkspace } from "./automation";
 import { beat } from "./health";
 import { applyRetention } from "./warnings";
+import { isBlocked } from "./model-preferences";
 import { command } from "./command";
 import { runWorkflows } from "./studio-engine";
 import {
@@ -845,4 +846,31 @@ test("the overview reports which workers have been heard from", async () => {
   );
   expect(state["mission"]).toBe(true);
   expect(body.recovery).toEqual({ suspended: 0, unknown: 0, stuck: 0 });
+});
+
+test("model preferences are validated, stored, and a blocked model is refused", async () => {
+  const who = await fixture();
+  const post = async (extra: object) => {
+    const req = new Request("https://unit.test/v1/budget", {
+      method: "POST",
+      body: JSON.stringify({ daily: null, monthly: null, ...extra }),
+    });
+    return (await budget(db, req, who, "/v1/budget"))!;
+  };
+  expect((await post({ maxAgents: 0 })).status).toBe(400);
+  const saved = await (await post({ blocked: ["byok/openai/"], maxAgents: 1 })).json();
+  expect(saved.preferences).toEqual({ preferred: null, blocked: ["byok/openai/"], maxAgents: 1 });
+  // A request that omits a preference leaves it alone.
+  expect((await (await post({})).json()).preferences.maxAgents).toBe(1);
+  expect(isBlocked("byok/openai/gpt-x", saved.preferences.blocked)).toBe(true);
+  expect(
+    await complete(db, who, "omni", {
+      requestId: crypto.randomUUID(),
+      system: "s",
+      message: "m",
+      maxInputTokens: 10,
+      maxOutputTokens: 10,
+      modelId: "byok/openai/gpt-x",
+    }),
+  ).toEqual({ ok: false, code: "model_not_authorized" });
 });

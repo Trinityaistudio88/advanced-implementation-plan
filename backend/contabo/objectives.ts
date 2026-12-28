@@ -33,8 +33,8 @@ async function note(tx: SQL, who: OperationIdentity, id: string, kind: string, d
 
 async function overview(tx: SQL) {
   const rows =
-    await tx`SELECT id,title,criteria,deadline::text,next_action,status,updated_at,autopilot_per_day,autopilot_until
-    FROM objectives ORDER BY (status='active') DESC, updated_at DESC LIMIT 50`;
+    await tx`SELECT id,title,criteria,deadline::text,next_action,priority,risks,status,updated_at,autopilot_per_day,autopilot_until
+    FROM objectives ORDER BY (status='active') DESC, priority, updated_at DESC LIMIT 50`;
   const links = await tx`SELECT objective_id,workflow_id FROM objective_workflows`;
   // Only completed runs of linked workflows can serve as evidence.
   const runs = await tx`SELECT l.objective_id,r.id,w.name,r.updated_at FROM objective_workflows l
@@ -127,6 +127,16 @@ async function command(
       autopilot_until=CASE WHEN ${on} THEN now()+make_interval(days=>${days as number}) END
       WHERE id=${id}`;
     await note(tx, who, id, "autopilot", { perDay, days });
+  } else if (verb === "update" && body["nextAction"] === undefined) {
+    const { priority, risks } = body;
+    if (priority !== undefined && ![1, 2, 3].includes(priority as number))
+      return json("invalid_request", 400);
+    if (risks !== undefined && (typeof risks !== "string" || risks.length > 2000))
+      return json("invalid_request", 400);
+    if (priority === undefined && risks === undefined) return json("invalid_request", 400);
+    await tx`UPDATE objectives SET priority=COALESCE(${(priority as number) ?? null},priority),
+      risks=COALESCE(${(risks as string) ?? null},risks) WHERE id=${id}`;
+    await note(tx, who, id, "assessment", { priority, risks });
   } else if (verb === "update") {
     const next = body["nextAction"];
     if (typeof next !== "string" || next.length > OBJECTIVE_LIMITS.text)

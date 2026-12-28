@@ -17,6 +17,7 @@ import {
   vaultConfig,
   type Provider,
 } from "./connections";
+import { isBlocked, modelPreferences } from "./model-preferences";
 
 /** The single route to any model: chat and mission specialists both go through here, so
  * reservation, quota, settlement and ambiguity rules exist exactly once. */
@@ -166,8 +167,13 @@ export async function complete(
 ): Promise<CompletionResult> {
   const config = inferenceConfiguration();
   const vault = vaultConfig();
-  const chosen = input.modelId ?? config?.models[0];
-  if (typeof chosen !== "string") return { ok: false, code: "model_not_authorized" };
+  const prefs = await scoped(db, who, modelPreferences);
+  const allowed = (config?.models ?? []).filter((m) => !isBlocked(m, prefs.blocked));
+  // The owner's preferred model leads when the caller named none.
+  const preferred = allowed.find((m) => m === prefs.preferred);
+  const chosen = input.modelId ?? preferred ?? allowed[0];
+  if (typeof chosen !== "string" || isBlocked(chosen, prefs.blocked))
+    return { ok: false, code: "model_not_authorized" };
   const match = /^byok\/(openai|anthropic|google)\/([a-zA-Z0-9._-]{1,120})$/.exec(chosen);
   const provider = match?.[1] as Provider | undefined;
   if (provider && (!vault || !vault.models[provider].includes(match![2]!)))
@@ -191,7 +197,9 @@ export async function complete(
   // Another operator-configured model is tried only when the caller named none and the first
   // was refused before running. A customer's own provider is never swapped for another.
   const fallback = !input.modelId && !credential;
-  const candidates = fallback ? config!.models.map((id) => ({ ...model, id })) : [model];
+  const candidates = fallback
+    ? [chosen, ...allowed.filter((m) => m !== chosen)].map((id) => ({ ...model, id }))
+    : [model];
   const ports = inferencePorts(
     db,
     who,
