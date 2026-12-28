@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { parseSteps } from "../domain/actions/registry";
 import { LiveActions } from "../integrations/LiveActions";
+import { LiveStudio } from "../integrations/LiveStudio";
 
 const overview = {
   code: "ok",
@@ -55,5 +56,41 @@ describe("actions screen", () => {
       { action: "click", selector: "#go" },
       { action: "goto", url: "https://example.com" },
     ]);
+  });
+});
+
+describe("automation studio screen", () => {
+  it("shows an approval step's exact text and binds the decision to it", async () => {
+    const studio = {
+      code: "ok",
+      canWrite: true,
+      stats: { completed: 0, failed: 0, open: 1 },
+      templates: [],
+      workflows: [],
+      runs: [
+        {
+          id: "r1",
+          workflow_id: "w1",
+          name: "Report",
+          status: "waiting",
+          created_at: "2026-12-28T00:00:00Z",
+          state: { review: { status: "waiting", output: "Send this?", ref: "f".repeat(64) } },
+        },
+      ],
+    };
+    const send = vi.fn(async (_url: string, init?: RequestInit) =>
+      Response.json(init?.method ? { code: "queued" } : studio),
+    );
+    vi.stubGlobal("fetch", send);
+    render(<LiveStudio />);
+    expect(await screen.findByText("Send this?")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    await waitFor(() => {
+      const call = send.mock.calls.find(([url]) => url === "/v1/studio/runs/r1/approve");
+      expect(JSON.parse(String(call?.[1]?.body))).toEqual({
+        nodeId: "review",
+        digest: "f".repeat(64),
+      });
+    });
   });
 });

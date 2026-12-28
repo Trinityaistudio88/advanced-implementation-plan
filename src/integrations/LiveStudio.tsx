@@ -1,0 +1,710 @@
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { useI18n } from "@/i18n";
+import {
+  addNode,
+  connect,
+  disconnect,
+  emptyDefinition,
+  NODE_LABELS,
+  removeNode,
+  updateNode,
+} from "@/domain/workflow/edit";
+import {
+  NODE_TYPES,
+  OPERATORS,
+  validate,
+  type Branch,
+  type Definition,
+  type NodeType,
+  type States,
+  type Trigger,
+  type WorkflowNode,
+} from "@/domain/workflow/graph";
+import { callApi } from "./api";
+import { LiveComposerTools } from "./LiveComposerTools";
+
+// The graph library loads only when the canvas is opened.
+const StudioCanvas = lazy(() => import("./StudioCanvas"));
+
+interface Workflow {
+  id: string;
+  name: string;
+  draft: Definition;
+  active_version: number | null;
+  enabled: boolean;
+  next_at: string | null;
+}
+interface Run {
+  id: string;
+  workflow_id: string;
+  name: string;
+  status: string;
+  state: States;
+  created_at: string;
+}
+interface Snapshot {
+  canWrite: boolean;
+  stats: { completed: number; failed: number; open: number };
+  templates: { id: string; name: string; description: string; definition: Definition }[];
+  workflows: Workflow[];
+  runs: Run[];
+}
+interface Editing {
+  id: string | null;
+  name: string;
+  history: Definition[];
+  at: number;
+}
+
+const select = "rounded-md border bg-background p-2 text-sm";
+
+export function LiveStudio() {
+  const { t } = useI18n();
+  const [data, setData] = useState<Snapshot | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [editing, setEditing] = useState<Editing | null>(null);
+  const [selected, setSelected] = useState("");
+  const [canvas, setCanvas] = useState(false);
+  const [objective, setObjective] = useState("");
+  const [attached, setAttached] = useState<{ name: string; text: string } | null>(null);
+  const [input, setInput] = useState("{}");
+  const [hook, setHook] = useState<{ hookPath: string; hookSecret: string } | null>(null);
+
+  const refresh = useCallback(async () => setData(await callApi("studio")), []);
+  const run = useCallback(
+    async (work: () => Promise<unknown>) => {
+      setBusy(true);
+      setNotice("");
+      try {
+        await work();
+      } catch (e) {
+        setNotice(e instanceof Error ? e.message : "request_failed");
+      }
+      await refresh().catch(() => setNotice("request_failed"));
+      setBusy(false);
+    },
+    [refresh],
+  );
+  useEffect(() => void run(async () => {}), [run]);
+  const active = data?.runs.some((r) => ["queued", "running", "waiting"].includes(r.status));
+  useEffect(() => {
+    if (!active) return;
+    const timer = setInterval(() => void refresh().catch(() => {}), 4000);
+    return () => clearInterval(timer);
+  }, [active, refresh]);
+
+  if (!data)
+    return (
+      <p role="status" className="text-sm">
+        {notice || t("Loading automations…")}
+      </p>
+    );
+
+  const definition = editing?.history[editing.at];
+  const change = (next: Definition) =>
+    setEditing((e) =>
+      e && next !== e.history[e.at]
+        ? {
+            ...e,
+            history: [...e.history.slice(0, e.at + 1), next].slice(-50),
+            at: Math.min(e.at + 1, 49),
+          }
+        : e,
+    );
+  const openEditor = (id: string | null, name: string, draft: Definition) => {
+    setEditing({ id, name, history: [structuredClone(draft)], at: 0 });
+    setSelected(draft.nodes[0]?.id ?? "");
+    setHook(null);
+  };
+  const post = (path: string, body: object = {}) => run(() => callApi("studio" + path, body));
+  const saveDraft = async () => {
+    const body = { name: editing!.name, definition };
+    const result = await callApi(
+      editing!.id ? `studio/workflows/${editing!.id}` : "studio/workflows",
+      body,
+    );
+    setEditing({ ...editing!, id: result.id });
+    return result.id as string;
+  };
+  const latest = data.runs.find((r) => r.workflow_id === editing?.id);
+  const node = definition?.nodes.find((n) => n.id === selected);
+  const problems = definition ? validate(definition) : [];
+
+  return (
+    <div className="grid gap-4 border-t pt-4">
+      <h3 className="font-semibold">{t("Automation Studio")}</h3>
+      <p className="text-sm text-muted-foreground">
+        {t("Last 30 days")}: {data.stats.completed} {t("completed")} · {data.stats.failed}{" "}
+        {t("failed")} · {data.stats.open} {t("in progress")}
+      </p>
+
+      {data.canWrite ? (
+        <div className="grid gap-2">
+          <label className="text-sm font-medium" htmlFor="studio-objective">
+            {t("What would you like TRINITY to automate?")}
+          </label>
+          <textarea
+            id="studio-objective"
+            className="min-h-20 rounded-md border bg-background p-2 text-sm"
+            value={objective}
+            maxLength={2000}
+            onChange={(e) => setObjective(e.target.value)}
+          />
+          <LiveComposerTools
+            busy={busy}
+            document={attached}
+            onDocument={setAttached}
+            onTranscript={(said) => setObjective((v) => `${v} ${said}`.trim().slice(0, 2000))}
+          />
+          <div className="flex flex-wrap gap-2">
+            <Button
+              disabled={busy || !objective.trim()}
+              onClick={() =>
+                void run(async () => {
+                  const result = await callApi("studio/generate", {
+                    objective: [objective, attached?.text]
+                      .filter(Boolean)
+                      .join("\n\n")
+                      .slice(0, 2000),
+                    ...(editing && definition?.nodes.length ? { definition } : {}),
+                  });
+                  if (editing) change(result.definition);
+                  else openEditor(null, result.name, result.definition);
+                  setObjective("");
+                })
+              }
+            >
+              {editing ? t("Change with AI") : t("Draft with AI")}
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() => openEditor(null, t("New automation"), emptyDefinition())}
+            >
+              {t("Start empty")}
+            </Button>
+            <select
+              className={select}
+              aria-label={t("Templates")}
+              value=""
+              onChange={(e) => {
+                const found = data.templates.find((x) => x.id === e.target.value);
+                if (found) openEditor(null, t(found.name), found.definition);
+              }}
+            >
+              <option value="">{t("Templates")}</option>
+              {data.templates.map((x) => (
+                <option key={x.id} value={x.id}>
+                  {t(x.name)}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+      ) : (
+        <p className="text-sm">{t("Automations need the Pro plan.")}</p>
+      )}
+
+      {notice && (
+        <p role="status" className="text-sm text-destructive">
+          {notice}
+        </p>
+      )}
+
+      {editing && definition && (
+        <section className="grid gap-3 rounded-lg border p-3" aria-label={t("Editor")}>
+          <Input
+            aria-label={t("Automation name")}
+            value={editing.name}
+            onChange={(e) => setEditing({ ...editing, name: e.target.value })}
+          />
+          <TriggerFields
+            trigger={definition.trigger}
+            onChange={(trigger) => change({ ...definition, trigger })}
+          />
+          <div className="flex flex-wrap gap-2">
+            <select
+              className={select}
+              aria-label={t("Add a step")}
+              value=""
+              onChange={(e) => {
+                const type = e.target.value as NodeType;
+                const next = addNode(definition, type, t(NODE_LABELS[type]));
+                const added = next.nodes[next.nodes.length - 1]!;
+                change(selected ? connect(next, selected, added.id) : next);
+                setSelected(added.id);
+              }}
+            >
+              <option value="">{t("Add a step")}</option>
+              {NODE_TYPES.map((type) => (
+                <option key={type} value={type}>
+                  {t(NODE_LABELS[type])}
+                </option>
+              ))}
+            </select>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={!editing.at}
+              onClick={() => setEditing({ ...editing, at: editing.at - 1 })}
+            >
+              {t("Undo")}
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={editing.at >= editing.history.length - 1}
+              onClick={() => setEditing({ ...editing, at: editing.at + 1 })}
+            >
+              {t("Redo")}
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              aria-pressed={canvas}
+              onClick={() => setCanvas(!canvas)}
+            >
+              {canvas ? t("Hide canvas") : t("Show canvas")}
+            </Button>
+          </div>
+          {canvas && (
+            <Suspense fallback={<p role="status">{t("Loading canvas…")}</p>}>
+              <StudioCanvas
+                definition={definition}
+                onChange={change}
+                onSelect={setSelected}
+                states={latest?.state}
+              />
+            </Suspense>
+          )}
+          {/* The list is the accessible view of the same graph, and the main one on phones. */}
+          <ol className="grid gap-1">
+            {definition.nodes.map((n) => (
+              <li key={n.id}>
+                <button
+                  type="button"
+                  aria-current={n.id === selected}
+                  className={`w-full rounded-md border p-2 text-left text-sm ${n.id === selected ? "border-primary" : ""}`}
+                  onClick={() => setSelected(n.id)}
+                >
+                  <strong>{n.label}</strong> <span className="text-muted-foreground">({n.id})</span>
+                  {definition.edges
+                    .filter((e) => e.from === n.id)
+                    .map((e) => (
+                      <span key={e.to} className="block text-muted-foreground">
+                        → {e.to} {e.when ? `(${e.when})` : ""}
+                      </span>
+                    ))}
+                </button>
+              </li>
+            ))}
+          </ol>
+          {node && (
+            <Inspector
+              key={node.id}
+              node={node}
+              definition={definition}
+              onChange={change}
+              onRemove={() => {
+                change(removeNode(definition, node.id));
+                setSelected("");
+              }}
+            />
+          )}
+          {problems.length > 0 && (
+            <p className="text-sm text-destructive">
+              {t("Fix before publishing")}: {problems.join(", ")}
+            </p>
+          )}
+          <label className="grid gap-1 text-sm">
+            {t("Test input (JSON)")}
+            <textarea
+              className="rounded-md border bg-background p-2 font-mono text-xs"
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+            />
+          </label>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy || !definition.nodes.length}
+              onClick={() => void run(saveDraft)}
+            >
+              {t("Save draft")}
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy || problems.length > 0}
+              onClick={() =>
+                void run(async () => {
+                  const result = await callApi("studio/simulate", {
+                    definition,
+                    input: JSON.parse(input),
+                  });
+                  setNotice(
+                    `${t("Dry run (nothing was executed)")}: ${result.outcome} — ${result.trace.map((s: { id: string; status: string }) => `${s.id} ${s.status}`).join(", ")}`,
+                  );
+                })
+              }
+            >
+              {t("Dry run")}
+            </Button>
+            <Button
+              size="sm"
+              disabled={busy || problems.length > 0}
+              onClick={() =>
+                void run(async () => {
+                  const id = await saveDraft();
+                  const result = await callApi(`studio/workflows/${id}/publish`, {});
+                  setHook(result.hookSecret ? result : null);
+                })
+              }
+            >
+              {t("Publish and activate")}
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => setEditing(null)}>
+              {t("Close")}
+            </Button>
+          </div>
+          {hook && (
+            <p className="break-all text-sm">
+              {t("Save this signing secret now; it is not shown again.")}{" "}
+              <code>{hook.hookPath}</code> <code>{hook.hookSecret}</code>
+            </p>
+          )}
+        </section>
+      )}
+
+      <ul className="grid gap-2">
+        {data.workflows.map((w) => (
+          <li
+            key={w.id}
+            className="flex flex-wrap items-center gap-2 rounded-md border p-2 text-sm"
+          >
+            <strong className="mr-auto">{w.name}</strong>
+            <span className="text-muted-foreground">
+              {w.enabled ? `${t("Active")} v${w.active_version}` : t("Off")}
+              {w.next_at ? ` · ${new Date(w.next_at).toLocaleString()}` : ""}
+            </span>
+            <Button size="sm" variant="outline" onClick={() => openEditor(w.id, w.name, w.draft)}>
+              {t("Edit")}
+            </Button>
+            {w.enabled && (
+              <>
+                <Button
+                  size="sm"
+                  disabled={busy}
+                  onClick={() =>
+                    void run(() =>
+                      callApi(`studio/workflows/${w.id}/run`, {
+                        requestId: crypto.randomUUID(),
+                        input: JSON.parse(input),
+                      }),
+                    )
+                  }
+                >
+                  {t("Run now")}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => void post(`/workflows/${w.id}/disable`)}
+                >
+                  {t("Turn off")}
+                </Button>
+              </>
+            )}
+            {(w.active_version ?? 0) > 1 && (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() =>
+                  void post(`/workflows/${w.id}/rollback`, { version: w.active_version! - 1 })
+                }
+              >
+                {t("Previous version")}
+              </Button>
+            )}
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => void post(`/workflows/${w.id}/delete`)}
+            >
+              {t("Delete")}
+            </Button>
+          </li>
+        ))}
+      </ul>
+
+      <ul className="grid gap-2" aria-label={t("Recent runs")}>
+        {data.runs.map((r) => (
+          <li key={r.id} className="grid gap-2 rounded-md border p-2 text-sm">
+            <div className="flex flex-wrap items-center gap-2">
+              <strong className="mr-auto">{r.name}</strong>
+              <span>{r.status}</span>
+              {["queued", "running", "waiting"].includes(r.status) && (
+                <Button size="sm" variant="ghost" onClick={() => void post(`/runs/${r.id}/pause`)}>
+                  {t("Pause")}
+                </Button>
+              )}
+              {r.status === "paused" && (
+                <Button size="sm" variant="ghost" onClick={() => void post(`/runs/${r.id}/resume`)}>
+                  {t("Resume")}
+                </Button>
+              )}
+              {r.status === "failed" && (
+                <Button size="sm" variant="ghost" onClick={() => void post(`/runs/${r.id}/retry`)}>
+                  {t("Retry failed steps")}
+                </Button>
+              )}
+              {["queued", "running", "waiting", "paused"].includes(r.status) && (
+                <Button
+                  size="sm"
+                  variant="destructive"
+                  onClick={() => void post(`/runs/${r.id}/cancel`)}
+                >
+                  {t("Cancel")}
+                </Button>
+              )}
+            </div>
+            {Object.entries(r.state).map(([id, s]) => (
+              <div key={id}>
+                <span className="text-muted-foreground">
+                  {id}: {s.status}
+                  {s.error ? ` (${s.error})` : ""}
+                </span>
+                {/* Approval steps show exactly the text the decision is bound to. */}
+                {s.status === "waiting" && typeof s.output === "string" && s.ref && (
+                  <div className="mt-1 grid gap-2 rounded-md border border-primary p-2">
+                    <p className="whitespace-pre-wrap">{s.output}</p>
+                    <div className="flex gap-2">
+                      <Button
+                        size="sm"
+                        onClick={() =>
+                          void post(`/runs/${r.id}/approve`, { nodeId: id, digest: s.ref })
+                        }
+                      >
+                        {t("Approve")}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() =>
+                          void post(`/runs/${r.id}/reject`, { nodeId: id, digest: s.ref })
+                        }
+                      >
+                        {t("Reject")}
+                      </Button>
+                    </div>
+                  </div>
+                )}
+                {s.status === "waiting" && s.output === undefined && s.ref && (
+                  <p>
+                    {t("Waiting for your approval or its result under Actions or Specialists.")}
+                  </p>
+                )}
+              </div>
+            ))}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function TriggerFields({
+  trigger,
+  onChange,
+}: {
+  trigger: Trigger;
+  onChange: (t: Trigger) => void;
+}) {
+  const { t } = useI18n();
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const schedule = trigger.schedule ?? { at: "08:00", timezone: zone, days: [1, 2, 3, 4, 5] };
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-sm">
+      <select
+        className={select}
+        aria-label={t("Starts")}
+        value={trigger.type}
+        onChange={(e) => {
+          const type = e.target.value as Trigger["type"];
+          onChange(type === "schedule" ? { type, schedule } : { type });
+        }}
+      >
+        <option value="manual">{t("When I run it")}</option>
+        <option value="schedule">{t("On a schedule")}</option>
+        <option value="webhook">{t("On a signed event")}</option>
+      </select>
+      {trigger.type === "schedule" && (
+        <>
+          <input
+            type="time"
+            className={select}
+            aria-label={t("Time")}
+            value={schedule.at}
+            onChange={(e) =>
+              onChange({ type: "schedule", schedule: { ...schedule, at: e.target.value } })
+            }
+          />
+          <span>{schedule.timezone}</span>
+          {[0, 1, 2, 3, 4, 5, 6].map((day) => (
+            <label key={day} className="flex items-center gap-1">
+              <input
+                type="checkbox"
+                checked={schedule.days.includes(day)}
+                onChange={(e) =>
+                  onChange({
+                    type: "schedule",
+                    schedule: {
+                      ...schedule,
+                      days: e.target.checked
+                        ? [...schedule.days, day].sort()
+                        : schedule.days.filter((d) => d !== day),
+                    },
+                  })
+                }
+              />
+              {new Date(Date.UTC(2023, 0, 1 + day)).toLocaleDateString(undefined, {
+                weekday: "short",
+                timeZone: "UTC",
+              })}
+            </label>
+          ))}
+        </>
+      )}
+    </div>
+  );
+}
+
+const FIELDS: Record<NodeType, string[]> = {
+  ai: ["instructions", "data"],
+  agent: ["objective"],
+  action: [],
+  condition: ["left", "right"],
+  approval: ["message"],
+  notify: ["message"],
+  wait: ["minutes"],
+};
+
+function Inspector({
+  node,
+  definition,
+  onChange,
+  onRemove,
+}: {
+  node: WorkflowNode;
+  definition: Definition;
+  onChange: (d: Definition) => void;
+  onRemove: () => void;
+}) {
+  const { t } = useI18n();
+  const set = (key: string, value: unknown) =>
+    onChange(updateNode(definition, node.id, { config: { ...node.config, [key]: value } }));
+  const [advanced, setAdvanced] = useState(JSON.stringify(node.config["input"] ?? {}, null, 1));
+  const branches: Branch[] =
+    node.type === "condition" ? ["true", "false", "failure"] : ["success", "failure"];
+  return (
+    <div className="grid gap-2 rounded-md border p-2 text-sm">
+      <Input
+        aria-label={t("Step name")}
+        value={node.label}
+        onChange={(e) => onChange(updateNode(definition, node.id, { label: e.target.value }))}
+      />
+      {FIELDS[node.type].map((key) => (
+        <label key={key} className="grid gap-1">
+          {t(key)}
+          <textarea
+            className="rounded-md border bg-background p-2"
+            value={String(node.config[key] ?? "")}
+            onChange={(e) => set(key, key === "minutes" ? Number(e.target.value) : e.target.value)}
+          />
+        </label>
+      ))}
+      {node.type === "condition" && (
+        <select
+          className={select}
+          aria-label={t("Comparison")}
+          value={String(node.config["op"])}
+          onChange={(e) => set("op", e.target.value)}
+        >
+          {OPERATORS.map((op) => (
+            <option key={op} value={op}>
+              {op}
+            </option>
+          ))}
+        </select>
+      )}
+      {node.type === "action" && (
+        <>
+          <select
+            className={select}
+            aria-label={t("Tool")}
+            value={String(node.config["tool"])}
+            onChange={(e) => set("tool", e.target.value)}
+          >
+            {["browser.read", "browser.act", "app.call", "mcp.call"].map((tool) => (
+              <option key={tool} value={tool}>
+                {tool}
+              </option>
+            ))}
+          </select>
+          <label className="grid gap-1">
+            {t("Action input (JSON)")}
+            <textarea
+              className="rounded-md border bg-background p-2 font-mono text-xs"
+              value={advanced}
+              onChange={(e) => {
+                setAdvanced(e.target.value);
+                try {
+                  set("input", JSON.parse(e.target.value));
+                } catch {
+                  // Keeps the last valid value while the text is being typed.
+                }
+              }}
+            />
+          </label>
+        </>
+      )}
+      <fieldset className="grid gap-1">
+        <legend>{t("Then")}</legend>
+        {definition.nodes
+          .filter((n) => n.id !== node.id)
+          .map((other) => {
+            const edge = definition.edges.find((e) => e.from === node.id && e.to === other.id);
+            return (
+              <label key={other.id} className="flex items-center justify-between gap-2">
+                {other.label} ({other.id})
+                <select
+                  className={select}
+                  value={edge ? (edge.when ?? "success") : ""}
+                  onChange={(e) =>
+                    onChange(
+                      e.target.value
+                        ? connect(definition, node.id, other.id, e.target.value as Branch)
+                        : disconnect(definition, node.id, other.id),
+                    )
+                  }
+                >
+                  <option value="">{t("Not connected")}</option>
+                  {branches.map((b) => (
+                    <option key={b} value={b}>
+                      {t(b)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            );
+          })}
+      </fieldset>
+      <Button size="sm" variant="ghost" onClick={onRemove}>
+        {t("Remove step")}
+      </Button>
+    </div>
+  );
+}

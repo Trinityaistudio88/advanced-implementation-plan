@@ -191,3 +191,12 @@ test("all three provider adapters use fixed endpoints, own credential, no redire
     ),
   ).rejects.toThrow();
 });
+
+test("the vault stays usable when no customer model list is configured", () => {
+  // Compose passes unset variables through as empty strings.
+  const config = vaultConfig({
+    TRINITY_BYOK_VAULT_KEY: "a".repeat(64),
+    TRINITY_BYOK_MODELS_JSON: "",
+  });
+  expect(config?.models.openai).toEqual([]);
+});
