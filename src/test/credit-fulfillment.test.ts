@@ -76,11 +76,8 @@ describe("credit pack commercial contract", () => {
       "credit2",
     ]);
     expect(
-      projectFulfillment("customer", "workspace", [
-        base,
-        credit,
-        { ...next, state: "refunded" },
-      ]).applied,
+      projectFulfillment("customer", "workspace", [base, credit, { ...next, state: "refunded" }])
+        .applied,
     ).toEqual(["base", "credit1"]);
     expect(projectFulfillment("customer", "workspace", [credit, next]).applied).toEqual([]);
   });

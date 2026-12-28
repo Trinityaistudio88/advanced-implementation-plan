@@ -19,7 +19,8 @@ export function decodePacks(raw: string): PackId[] {
 
 /** Canonical verified order journal. Explicit JSON text avoids driver-specific JSON decoding. */
 export async function verifiedOrders(tx: SQL, who: OperationIdentity): Promise<VerifiedOrder[]> {
-  const rows = await tx`SELECT id,customer_id,workspace_id,sequence,skus::text AS skus_json,payment_id,paid_minor,state
+  const rows =
+    await tx`SELECT id,customer_id,workspace_id,sequence,skus::text AS skus_json,payment_id,paid_minor,state
     FROM checkout_orders WHERE customer_id=${who.customer_id} AND workspace_id=${who.workspace_id} AND payment_id IS NOT NULL`;
   return rows.map(
     (r: {

@@ -92,7 +92,8 @@ async function processorState(paymentId: string) {
 const intake = createStripeIntake(
   {
     async findCheckout(sessionId): Promise<CheckoutSnapshot | null> {
-      const [r] = await db`SELECT *,skus::text AS skus_json,price_ids::text AS price_ids_json FROM checkout_orders WHERE session_id=${sessionId}`;
+      const [r] =
+        await db`SELECT *,skus::text AS skus_json,price_ids::text AS price_ids_json FROM checkout_orders WHERE session_id=${sessionId}`;
       return r
         ? {
             id: r.id,
