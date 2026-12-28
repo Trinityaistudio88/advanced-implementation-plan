@@ -18,7 +18,7 @@ function configuration(){
   return {url:url.href,token,models:models as string[],daily};
  }catch{return null;}
 }
-async function scoped<T>(db:SQL,who:OperationIdentity,fn:(tx:any)=>Promise<T>){
+async function scoped<T>(db:SQL,who:OperationIdentity,fn:(tx:SQL)=>Promise<T>){
  return db.begin(async tx=>{
   await tx`SELECT set_config('trinity.customer_id',${who.customer_id},true),set_config('trinity.workspace_id',${who.workspace_id},true)`;
   return fn(tx);

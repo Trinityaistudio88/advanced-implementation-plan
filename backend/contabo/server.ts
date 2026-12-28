@@ -36,10 +36,10 @@ async function identity(req:Request) {
     WHERE s.hash=${h} AND s.expires_at>now() AND s.revoked_at IS NULL`;
   return row??null;
 }
-async function reproject(tx:any,customerId:string,workspaceId:string){
+async function reproject(tx:SQL,customerId:string,workspaceId:string){
   const rows=await tx`SELECT id,customer_id,workspace_id,sequence,skus,payment_id,paid_minor,state
     FROM checkout_orders WHERE customer_id=${customerId} AND workspace_id=${workspaceId} AND payment_id IS NOT NULL`;
-  const orders:VerifiedOrder[]=rows.map((r:any)=>({id:r.id,customerId:r.customer_id,workspaceId:r.workspace_id,
+  const orders:VerifiedOrder[]=rows.map((r:{id:string;customer_id:string;workspace_id:string;sequence:number|string|bigint;skus:Sku[];payment_id:string;paid_minor:number;state:VerifiedOrder['state']})=>({id:r.id,customerId:r.customer_id,workspaceId:r.workspace_id,
     sequence:Number(r.sequence),skus:r.skus,paymentId:r.payment_id,paidMinor:r.paid_minor,currency:"USD",state:r.state}));
   const projection=projectFulfillment(customerId,workspaceId,orders);
   await tx`UPDATE workspaces SET tier=${projection.tier},packs=${tx.json(projection.packs)} WHERE id=${workspaceId} AND customer_id=${customerId}`;
@@ -66,7 +66,7 @@ const intake=createStripeIntake({
     if(lines.has_more)throw new Error("pagination_required");
     return {id:s.id,customerId:s.customer,paymentId:s.payment_intent??"",livemode:s.livemode,status:s.payment_status==="paid"?"paid":"unpaid",
       paymentState:s.payment_status==="paid"?await processorState(s.payment_intent):"paid",currency:s.currency,totalMinor:s.amount_total,
-      items:lines.data.map((l:any)=>({priceId:l.price.id,quantity:l.quantity,subtotalMinor:l.amount_subtotal}))};
+      items:lines.data.map((l:{price:{id:string};quantity:number;amount_subtotal:number})=>({priceId:l.price.id,quantity:l.quantity,subtotalMinor:l.amount_subtotal}))};
   },
   async commit(eventId,order){
     return await db.begin(async tx=>{
