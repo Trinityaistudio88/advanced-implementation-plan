@@ -26,6 +26,7 @@ import {
 } from "@/domain/workflow/graph";
 import { classifyFailure, FAILURE_ADVICE } from "@/domain/workflow/failure";
 import { callApi } from "./api";
+import { LiveLessons } from "./LiveLessons";
 import { LiveComposerTools } from "./LiveComposerTools";
 
 // The graph library loads only when the canvas is opened.
@@ -90,6 +91,7 @@ export function LiveStudio() {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [editing, setEditing] = useState<Editing | null>(null);
+  const [fix, setFix] = useState({ workflowId: "", explanation: "", lesson: "" });
   const [selected, setSelected] = useState("");
   const [canvas, setCanvas] = useState(false);
   const [objective, setObjective] = useState("");
@@ -334,6 +336,18 @@ export function LiveStudio() {
             value={editing.name}
             onChange={(e) => setEditing({ ...editing, name: e.target.value })}
           />
+          {editing.id && fix.workflowId === editing.id && fix.explanation && (
+            <p role="status" className="text-sm">
+              {t("Suggested fix, not saved yet")}: {fix.explanation}
+            </p>
+          )}
+          {editing.id && (
+            <LiveLessons
+              key={editing.id}
+              workflowId={editing.id}
+              suggestion={fix.workflowId === editing.id ? fix.lesson : ""}
+            />
+          )}
           <TriggerFields
             trigger={definition.trigger}
             workflows={data.workflows.filter((w) => w.id !== editing.id && w.enabled)}
@@ -868,6 +882,26 @@ export function LiveStudio() {
                     {t("Retry failed steps")}
                   </Button>
                 )}
+              {r.status === "failed" && data.canWrite && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={busy}
+                  onClick={() =>
+                    void run(async () => {
+                      const result = await callApi(`studio/runs/${r.id}/repair`, {});
+                      openEditor(r.workflow_id, result.name, result.definition);
+                      setFix({
+                        workflowId: r.workflow_id,
+                        explanation: result.explanation,
+                        lesson: result.lesson,
+                      });
+                    })
+                  }
+                >
+                  {t("Suggest a fix")}
+                </Button>
+              )}
               {["queued", "running", "waiting", "paused", "failed"].includes(r.status) && (
                 <Button
                   size="sm"

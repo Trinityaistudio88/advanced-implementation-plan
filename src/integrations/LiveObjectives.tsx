@@ -28,6 +28,9 @@ export function LiveObjectives() {
   const [deadline, setDeadline] = useState("");
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState("");
+  const [verdicts, setVerdicts] = useState<
+    Record<string, { index: number; supported: boolean; reason: string }[]>
+  >({});
 
   const refresh = useCallback(async () => {
     const [list, studio] = await Promise.all([callApi("objectives"), callApi("studio")]);
@@ -118,6 +121,14 @@ export function LiveObjectives() {
                     {t("Evidence")}: {c.runId.slice(0, 8)}
                   </code>
                 )}
+                {verdicts[o.id]
+                  ?.filter((v) => v.index === index)
+                  .map((v) => (
+                    <span key={v.index} role="status" className="basis-full text-muted-foreground">
+                      {v.supported ? t("Evidence supports this") : t("Evidence does not show this")}
+                      : {v.reason}
+                    </span>
+                  ))}
                 {open && !c.runId && o.evidence.length > 0 && (
                   <select
                     className={select}
@@ -167,6 +178,19 @@ export function LiveObjectives() {
                     }
                   >
                     {t("Save next action")}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={!o.progress.met}
+                    onClick={() =>
+                      void callApi(`objectives/${o.id}/verify`, {}).then(
+                        (r) => setVerdicts((v) => ({ ...v, [o.id]: r.verdicts })),
+                        (e) => setNotice(e instanceof Error ? e.message : "request_failed"),
+                      )
+                    }
+                  >
+                    {t("Check evidence")}
                   </Button>
                   <Button
                     size="sm"

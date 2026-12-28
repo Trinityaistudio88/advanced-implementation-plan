@@ -18,6 +18,7 @@ import type { OperationIdentity } from "./operations";
 import { cascade, event, startRun, withdraw } from "./studio-lifecycle";
 import { listSkills, studioSkills } from "./studio-skills";
 import { trace } from "./studio-trace";
+import { lessonRoutes, repair } from "./studio-learning";
 
 const json = (code: string, status = 200, extra: object = {}) =>
   Response.json(
@@ -337,7 +338,7 @@ async function generate(db: SQL, who: OperationIdentity, tier: Tier, body: Input
   const result = await call(db, who, tier, {
     requestId: crypto.randomUUID(),
     system: `Design a workflow. Reply with JSON only: {"name":string,"definition":{"schema":1,"trigger":{"type":"manual"|"webhook"|"schedule","schedule":{"at":"HH:MM","timezone":IANA,"days":[0-6]}},"nodes":[{"id":lowercase_id,"type":T,"label":string,"config":{}}],"edges":[{"from":id,"to":id,"when":"success"|"failure"|"true"|"false"}]}}.
-Types and config: recall{query}; condition{left:path,op:"eq"|"neq"|"gt"|"lt"|"contains"|"exists",right}; ai{instructions,data}; agent{objective}; approval{message}; notify{message}; wait{minutes}; action{tool:"browser.read",input:{url}}.
+Types and config: recall{query}; condition{left:path,op:"eq"|"neq"|"gt"|"lt"|"contains"|"exists",right}; ai{instructions,data}; agent{objective}; approval{message}; notify{message}; wait{minutes}; action{tool:"browser.read",input:{url}}; each{items:"{{steps.id.output}}",workflowId} and workflow{workflowId} only when the request names an existing automation id.
 Use {{input.field}} and {{steps.id.output}} for data. No loops. No other node types or tools. Put an approval before anything that shares results.`,
     message: current
       ? `Change this workflow:\n${JSON.stringify(current)}\n\nRequest: ${objective}`
@@ -381,6 +382,12 @@ export async function studio(
     if (!canExecuteStudio(w)) return json("not_authorized", 403);
     return generate(db, who, w!.tier!, body, call);
   }
+  const fix = req.method === "POST" && /^\/v1\/studio\/runs\/([0-9a-f-]{36})\/repair$/.exec(path);
+  if (fix) {
+    const w = await scoped(db, who, (tx) => lockWorkspace(tx, who));
+    if (!canExecuteStudio(w)) return json("not_authorized", 403);
+    return repair(db, who, w!.tier!, fix[1]!, call);
+  }
   return scoped(db, who, async (tx) => {
     const w = await lockWorkspace(tx, who);
     if (!w) return json("not_authorized", 403);
@@ -416,6 +423,8 @@ export async function studio(
     }
     const skillResponse = await studioSkills(tx, who, tier, req.method, path, body);
     if (skillResponse) return skillResponse;
+    const lesson = await lessonRoutes(tx, who, req.method, path, body);
+    if (lesson) return lesson;
     let m: RegExpExecArray | null;
     if (req.method === "GET") {
       if (path === "/v1/studio") return overview(tx, canExecuteStudio(w));

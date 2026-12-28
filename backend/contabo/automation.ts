@@ -1,4 +1,6 @@
 import type { SQL } from "bun";
+import { parseInbox } from "../../src/domain/quiet-hours";
+import { heldSince, inboxPreferences, saveInboxPreferences, sendDigest } from "./inbox-preferences";
 import type { OperationIdentity } from "./operations";
 
 const uuid = (v: unknown): v is string =>
@@ -24,11 +26,22 @@ export async function automation(
     if (path === "/v1/automation" && req.method === "GET") {
       const schedules =
         await tx`SELECT id,scope,template,title,cadence_hours,next_at,enabled FROM automation_schedules WHERE scope='personal' OR ${enabled(w.tier)} ORDER BY created_at DESC LIMIT 50`;
+      const quiet = await heldSince(tx);
       const notifications =
-        await tx`SELECT id,scope,title,body,created_at,read_at FROM workspace_notifications WHERE scope='personal' OR ${enabled(w.tier)} ORDER BY created_at DESC LIMIT 100`;
+        await tx`SELECT id,scope,title,body,created_at,read_at FROM workspace_notifications WHERE (scope='personal' OR ${enabled(w.tier)}) AND created_at<${(quiet ?? new Date("9999-01-01")).toISOString()} ORDER BY created_at DESC LIMIT 100`;
+      const [held] = quiet
+        ? await tx`SELECT count(*)::int AS n FROM workspace_notifications WHERE (scope='personal' OR ${enabled(w.tier)}) AND created_at>=${quiet.toISOString()}`
+        : [{ n: 0 }];
       const runs =
         await tx`SELECT r.id,r.scheduled_at,r.executed_at,r.outcome,s.title FROM automation_runs r JOIN automation_schedules s ON s.id=r.schedule_id WHERE s.scope='personal' OR ${enabled(w.tier)} ORDER BY executed_at DESC LIMIT 50`;
-      return json("ok", 200, { schedules, notifications, runs, canSchedule: enabled(w.tier) });
+      return json("ok", 200, {
+        schedules,
+        notifications,
+        runs,
+        canSchedule: enabled(w.tier),
+        preferences: await inboxPreferences(tx),
+        held: held.n,
+      });
     }
     if (req.method !== "POST" || !input || typeof input !== "object")
       return json("invalid_request", 400);
@@ -37,6 +50,12 @@ export async function automation(
       const [n] =
         await tx`UPDATE workspace_notifications SET read_at=COALESCE(read_at,now()) WHERE id=${input.id} AND (scope='personal' OR ${enabled(w.tier)}) RETURNING id`;
       return n ? json("read") : json("not_found", 404);
+    }
+    if (path === "/v1/automation/preferences") {
+      const preferences = parseInbox(input);
+      if (!preferences) return json("invalid_preferences", 400);
+      await saveInboxPreferences(tx, who, preferences);
+      return json("saved");
     }
     if (!enabled(w.tier)) return json("upgrade_required", 403);
     if (path === "/v1/automation/create") {
@@ -91,6 +110,7 @@ export async function processWorkspace(db: SQL, who: OperationIdentity, at = new
         await tx`INSERT INTO workspace_notifications(customer_id,workspace_id,scope,source_key,title,body) VALUES(${who.customer_id},${who.workspace_id},${r.scope},${"reminder:" + r.id},${r.title},'Approved reminder is due.') ON CONFLICT(workspace_id,source_key) DO NOTHING RETURNING id`;
       if (n) notices++;
     }
+    notices += await sendDigest(tx, who, at);
     if (!enabled(w.tier)) return { runs, notices };
     const schedules =
       await tx`SELECT * FROM automation_schedules WHERE enabled AND next_at<=${now} ORDER BY next_at LIMIT 25 FOR UPDATE`;

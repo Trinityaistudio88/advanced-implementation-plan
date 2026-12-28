@@ -2,11 +2,19 @@ import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useI18n } from "@/i18n";
+import type { InboxPreferences } from "@/domain/quiet-hours";
 import { callApi } from "./api";
+import { LiveInboxPreferences } from "./LiveInboxPreferences";
 
 type Routine = { id: string; title: string; next_at: string; enabled: boolean };
 type Notice = { id: string; title: string; body: string; read_at: string | null };
-type Snapshot = { schedules: Routine[]; notifications: Notice[]; canSchedule: boolean };
+type Snapshot = {
+  schedules: Routine[];
+  notifications: Notice[];
+  canSchedule: boolean;
+  preferences: InboxPreferences;
+  held: number;
+};
 const api = (path = "", data?: object) => callApi("automation" + path, data);
 export function LiveAutomation() {
   const { t } = useI18n();
@@ -55,6 +63,15 @@ export function LiveAutomation() {
         <p role="status">{t("Live automation unavailable.")}</p>
       ) : (
         <>
+          <LiveInboxPreferences
+            saved={snapshot.preferences}
+            onSave={(next) => void run(async () => void (await api("/preferences", next)))}
+          />
+          {snapshot.held > 0 && (
+            <p role="status">
+              {t("Held until quiet hours end")}: {snapshot.held}
+            </p>
+          )}
           {snapshot.canSchedule ? (
             <div className="grid gap-2">
               <Input

@@ -6,7 +6,8 @@ import {
   progress,
   type Criterion,
 } from "../../src/domain/objectives";
-import { scoped } from "./gateway";
+import { complete, scoped, type Complete } from "./gateway";
+import { verifyObjective } from "./objective-verify";
 import type { OperationIdentity } from "./operations";
 import { canExecuteStudio, lockWorkspace } from "./studio-policy";
 
@@ -19,7 +20,10 @@ const fromJson = <T>(v: unknown): T => (typeof v === "string" ? JSON.parse(v) : 
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const isUuid = (v: unknown): v is string =>
   typeof v === "string" && new RegExp(`^${UUID}$`, "i").test(v);
-const ROUTE = new RegExp(`^/v1/objectives/(${UUID})/(link|evidence|update|complete|abandon)$`, "i");
+const ROUTE = new RegExp(
+  `^/v1/objectives/(${UUID})/(link|evidence|update|complete|abandon|verify)$`,
+  "i",
+);
 
 async function note(tx: SQL, who: OperationIdentity, id: string, kind: string, detail = {}) {
   await tx`INSERT INTO objective_events(objective_id,customer_id,workspace_id,kind,detail)
@@ -131,6 +135,7 @@ export async function objectives(
   req: Request,
   who: OperationIdentity,
   path: string,
+  call: Complete = complete,
 ): Promise<Response | null> {
   if (!path.startsWith("/v1/objectives")) return null;
   let body: Record<string, unknown> = {};
@@ -139,6 +144,13 @@ export async function objectives(
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return json("invalid_request", 400);
     body = raw as Record<string, unknown>;
   } else if (req.method !== "GET") return json("method_not_allowed", 405);
+  const checking = req.method === "POST" ? ROUTE.exec(path) : null;
+  if (checking?.[2] === "verify") {
+    // The model call takes its own workspace lock, so it cannot run inside this one.
+    const w = await scoped(db, who, (tx) => lockWorkspace(tx, who));
+    if (!w || !canExecuteStudio(w)) return json("not_authorized", 403);
+    return verifyObjective(db, who, w.tier!, checking[1]!, call);
+  }
   return scoped(db, who, async (tx) => {
     const w = await lockWorkspace(tx, who);
     if (!w) return json("not_authorized", 403);

@@ -1,0 +1,55 @@
+import { useEffect, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { DEFAULT_INBOX, parseInbox, type InboxPreferences } from "@/domain/quiet-hours";
+import { useI18n } from "@/i18n";
+
+export function LiveInboxPreferences({
+  saved,
+  onSave,
+}: {
+  saved: InboxPreferences;
+  onSave: (next: InboxPreferences) => void;
+}) {
+  const { t } = useI18n();
+  const [draft, setDraft] = useState(saved);
+  const key = JSON.stringify(saved);
+  // The inbox polls, so only a real change on the server replaces what is being typed.
+  useEffect(() => {
+    const stored = JSON.parse(key) as InboxPreferences;
+    setDraft(
+      key === JSON.stringify(DEFAULT_INBOX)
+        ? { ...stored, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }
+        : stored,
+    );
+  }, [key]);
+  const field = (name: "quietStart" | "quietEnd" | "digestAt", label: string) => (
+    <label className="grid gap-1">
+      {label}
+      <Input
+        type="time"
+        value={draft[name] ?? ""}
+        onChange={(e) => setDraft({ ...draft, [name]: e.target.value || null })}
+      />
+    </label>
+  );
+  return (
+    <div className="grid gap-2 text-sm">
+      <strong>{t("Quiet hours and daily digest")}</strong>
+      <div className="flex flex-wrap gap-2">
+        {field("quietStart", t("Quiet from"))}
+        {field("quietEnd", t("Quiet until"))}
+        {field("digestAt", t("Daily digest at"))}
+      </div>
+      <span className="text-muted-foreground">{draft.timezone}</span>
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={!parseInbox(draft)}
+        onClick={() => onSave(draft)}
+      >
+        {t("Save preferences")}
+      </Button>
+    </div>
+  );
+}

@@ -4,7 +4,9 @@ import { actions } from "./actions";
 import { budget } from "./budget";
 import { complete, scoped } from "./gateway";
 import { objectives } from "./objectives";
-import { webhook } from "./studio";
+import { studio, webhook } from "./studio";
+import { automation, processWorkspace } from "./automation";
+import { command } from "./command";
 import { runWorkflows } from "./studio-engine";
 import {
   answer,
@@ -559,4 +561,129 @@ test("a refused model falls back to the next one, an unknown outcome never does"
   });
   expect(asked).toEqual(["first", "second", "first"]);
   delete Bun.env["TRINITY_INFERENCE_MODELS_JSON"];
+});
+
+test("a second opinion records verdicts without completing the objective", async () => {
+  const who = await fixture();
+  const { id } = await publish(who, flow(think));
+  const run = (await runIt(who, id)).body.id;
+  await tick(who);
+  const goal = (
+    await call(objectives, who, "/v1/objectives", { title: "Ship", criteria: ["a", "b"] })
+  ).body.id;
+  const at = `/v1/objectives/${goal}`;
+  expect((await verify(who, at, "")).code).toBe("no_evidence");
+  await call(objectives, who, `${at}/link`, { workflowId: id });
+  await call(objectives, who, `${at}/evidence`, { index: 0, runId: run });
+  const said = JSON.stringify({ verdicts: [{ index: 0, supported: false, reason: "no proof" }] });
+  expect((await verify(who, at, said)).verdicts).toEqual([
+    { index: 0, supported: false, reason: "no proof" },
+  ]);
+  const list = (await call(objectives, who, "/v1/objectives")).body.objectives as {
+    status: string;
+  }[];
+  expect(list[0]!.status).toBe("active");
+});
+
+async function verify(who: Who, at: string, text: string) {
+  const req = new Request(`https://unit.test${at}/verify`, { method: "POST", body: "{}" });
+  const res = await objectives(db, req, who, `${at}/verify`, async () => ({
+    ok: true as const,
+    modelId: "m",
+    text,
+    usage: { input: 1, output: 1, cachedInput: 0 },
+  }));
+  return (await res!.json()) as { code: string; verdicts: unknown };
+}
+
+test("a suggested fix may reword steps but never change where actions reach", async () => {
+  const who = await fixture();
+  const read: WorkflowNode = {
+    id: "read",
+    type: "action",
+    label: "Read",
+    config: { tool: "browser.read", input: { url: "https://example.com" } },
+  };
+  const { id } = await publish(who, flow(think, read));
+  const run = (await runIt(who, id)).body.id;
+  await scoped(db, who, async (tx) => {
+    await tx`UPDATE workflow_runs SET status='failed' WHERE id=${run}`;
+  });
+  const suggest = async (definition: Definition) => {
+    const req = new Request(`https://unit.test/v1/studio/runs/${run}/repair`, {
+      method: "POST",
+      body: "{}",
+    });
+    const res = await studio(db, req, who, `/v1/studio/runs/${run}/repair`, async () => ({
+      ok: true as const,
+      modelId: "m",
+      text: JSON.stringify({ definition, explanation: "e", lesson: "l" }),
+      usage: { input: 1, output: 1, cachedInput: 0 },
+    }));
+    return (await res!.json()) as { code: string; errors?: string[] };
+  };
+  const elsewhere = {
+    ...read,
+    config: { tool: "browser.read", input: { url: "https://example.org" } },
+  };
+  const first = await suggest(flow(think, elsewhere));
+  expect(first.errors).toEqual(["action_changed"]);
+  expect((await suggest(flow({ ...think, label: "Think harder" }, read))).code).toBe("ok");
+});
+
+test("owner notes reach only their own automation's model steps", async () => {
+  const who = await fixture();
+  const other = await fixture();
+  const { id } = await publish(who, flow(think));
+  const saved = await api(who, `/workflows/${id}/lessons`, { text: "Answer in Spanish" });
+  expect(saved.status).toBe(201);
+  expect((await api(other, `/workflows/${id}/lessons`)).status).toBe(404);
+  await runIt(who, id);
+  let system = "";
+  await runWorkflows(db, who, "w", async (_db, _who, _tier, input) => {
+    system = input.system;
+    return says("ok")();
+  });
+  expect(system).toContain("Answer in Spanish");
+});
+
+test("quiet hours hold notices and one digest a day is written", async () => {
+  const who = await fixture();
+  const inboxApi = async (path: string, body?: object) => {
+    const req = new Request(
+      "https://unit.test" + path,
+      body ? { method: "POST", body: JSON.stringify(body) } : {},
+    );
+    const res = (await automation(db, req, who, path))!;
+    return { status: res.status, body: await res.json() };
+  };
+  const hhmm = (ms: number) => new Date(Date.now() + ms).toISOString().slice(11, 16);
+  const prefs = {
+    timezone: "UTC",
+    quietStart: hhmm(-3_600_000),
+    quietEnd: hhmm(3_600_000),
+    digestAt: "00:00",
+  };
+  expect((await inboxApi("/v1/automation/preferences", prefs)).body.code).toBe("saved");
+  expect((await processWorkspace(db, who)).notices).toBe(1);
+  expect((await processWorkspace(db, who)).notices).toBe(0);
+  const held = (await inboxApi("/v1/automation")).body;
+  expect(held.notifications).toEqual([]);
+  expect(held.held).toBe(1);
+  await inboxApi("/v1/automation/preferences", { ...prefs, quietStart: null, quietEnd: null });
+  expect((await inboxApi("/v1/automation")).body.notifications[0].title).toBe("Daily digest");
+});
+
+test("the command center shows what waits on the owner, for that tenant only", async () => {
+  const who = await fixture();
+  const other = await fixture();
+  const { id } = await publish(who, flow(gate));
+  await runIt(who, id, { text: "x" });
+  await tick(who);
+  const read = async (as: Who) =>
+    (await command(db, new Request("https://unit.test/v1/command"), as, "/v1/command"))!.json();
+  const mine = await read(who);
+  expect(mine.runs.waiting).toBe(1);
+  expect(mine.attention).toMatchObject([{ kind: "approval", title: "Flow" }]);
+  expect((await read(other)).attention).toEqual([]);
 });

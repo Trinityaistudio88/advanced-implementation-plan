@@ -1,3 +1,4 @@
+import { command } from "./command";
 import { SQL } from "bun";
 import { operations } from "./operations";
 import { automation } from "./automation";
@@ -301,7 +302,8 @@ async function handle(req: Request) {
     (await actions(db, req, who, path)) ??
     (await studio(db, req, who, path)) ??
     (await budget(db, req, who, path)) ??
-    (await objectives(db, req, who, path));
+    (await objectives(db, req, who, path)) ??
+    (await command(db, req, who, path));
   if (runtime) return runtime;
   if (path === "/v1/me" && req.method === "GET")
     return json("ok", 200, {

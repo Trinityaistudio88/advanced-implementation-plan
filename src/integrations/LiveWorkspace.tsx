@@ -7,6 +7,7 @@ import { useI18n } from "@/i18n";
 import { LiveAutomation } from "./LiveAutomation";
 import { LiveActions } from "./LiveActions";
 import { LiveStudio } from "./LiveStudio";
+import { LiveCommand } from "./LiveCommand";
 import { LiveBudget } from "./LiveBudget";
 import { LiveObjectives } from "./LiveObjectives";
 import { LiveWorkforce } from "./LiveWorkforce";
@@ -209,6 +210,7 @@ export function LiveWorkspace() {
       )}
       {state === "ready" && (
         <>
+          <LiveCommand />
           <LiveWorkforce />
           <LiveActions />
           <LiveStudio />

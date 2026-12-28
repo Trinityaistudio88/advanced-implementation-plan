@@ -29,16 +29,21 @@ CREATE TABLE IF NOT EXISTS workspace_notifications (
  UNIQUE(workspace_id,source_key),
  FOREIGN KEY(customer_id,workspace_id) REFERENCES workspaces(customer_id,id) ON DELETE CASCADE
 );
+CREATE TABLE IF NOT EXISTS inbox_preferences (
+ workspace_id uuid PRIMARY KEY, customer_id uuid NOT NULL,
+ timezone text NOT NULL, quiet_start text, quiet_end text, digest_at text,
+ FOREIGN KEY(customer_id,workspace_id) REFERENCES workspaces(customer_id,id) ON DELETE CASCADE
+);
 CREATE INDEX IF NOT EXISTS automation_due ON automation_schedules(workspace_id,next_at) WHERE enabled;
 CREATE INDEX IF NOT EXISTS notification_unread ON workspace_notifications(workspace_id,created_at) WHERE read_at IS NULL;
 DO $$ DECLARE tbl text; BEGIN
- FOREACH tbl IN ARRAY ARRAY['automation_schedules','automation_runs','workspace_notifications'] LOOP
+ FOREACH tbl IN ARRAY ARRAY['automation_schedules','automation_runs','workspace_notifications','inbox_preferences'] LOOP
  EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY',tbl);
  EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY',tbl);
  EXECUTE format('DROP POLICY IF EXISTS tenant_scope ON %I',tbl);
  EXECUTE format('CREATE POLICY tenant_scope ON %I TO trinity_one_app USING (customer_id::text=current_setting(''trinity.customer_id'',true) AND workspace_id::text=current_setting(''trinity.workspace_id'',true)) WITH CHECK (customer_id::text=current_setting(''trinity.customer_id'',true) AND workspace_id::text=current_setting(''trinity.workspace_id'',true))',tbl);
  END LOOP;
 END $$;
-GRANT SELECT,INSERT,UPDATE ON automation_schedules,workspace_notifications TO trinity_one_app;
+GRANT SELECT,INSERT,UPDATE ON automation_schedules,workspace_notifications,inbox_preferences TO trinity_one_app;
 GRANT SELECT,INSERT ON automation_runs TO trinity_one_app;
 COMMIT;
