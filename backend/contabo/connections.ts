@@ -17,7 +17,7 @@ export function vaultConfig(env = Bun.env) {
   try {
     const raw = env["TRINITY_BYOK_VAULT_KEY"] ?? "";
     if (!/^[0-9a-f]{64}$/i.test(raw)) return null;
-    const parsed = JSON.parse(env["TRINITY_BYOK_MODELS_JSON"] ?? "{}");
+    const parsed = JSON.parse(env["TRINITY_BYOK_MODELS_JSON"] || "{}");
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
     const models: Record<Provider, string[]> = { openai: [], anthropic: [], google: [] };
     for (const [provider, entries] of Object.entries(parsed)) {
