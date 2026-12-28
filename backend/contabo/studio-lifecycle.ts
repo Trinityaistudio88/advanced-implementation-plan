@@ -21,6 +21,41 @@ export async function event(
     VALUES(${runId},${who.customer_id},${who.workspace_id},${nodeId},${kind},${JSON.stringify(detail)}::text::jsonb)`;
 }
 
+/** `parent` links nested runs for pause and cancel; `depth` also counts follow-up runs, which
+ * are not children, so no chain of automations can grow without bound. */
+export async function startRun(
+  tx: SQL,
+  who: OperationIdentity,
+  workflow: { id: string; active_version: number },
+  triggerKey: string,
+  input: unknown,
+  lineage: { parent: string | null; depth: number } = { parent: null, depth: 0 },
+) {
+  const [row] =
+    await tx`INSERT INTO workflow_runs(customer_id,workspace_id,workflow_id,version,trigger_key,input,wake_at,parent_run_id,depth)
+    VALUES(${who.customer_id},${who.workspace_id},${workflow.id},${workflow.active_version},${triggerKey},${JSON.stringify(input ?? {})}::text::jsonb,date_trunc('milliseconds',clock_timestamp()),${lineage.parent},${lineage.depth})
+    ON CONFLICT(workflow_id,trigger_key) DO NOTHING RETURNING id`;
+  if (row) await event(tx, who, row.id, "queued");
+  return (row?.id as string | undefined) ?? null;
+}
+
+/** Stops automatic triggers once; the owner is told why and resumes them deliberately. */
+export async function suspend(
+  tx: SQL,
+  who: OperationIdentity,
+  workflow: { id: string; name: string },
+  key: string,
+) {
+  const [w] = await tx`UPDATE workflows SET suspended_at=now()
+    WHERE id=${workflow.id} AND suspended_at IS NULL RETURNING id`;
+  if (!w) return false;
+  await tx`INSERT INTO workspace_notifications(customer_id,workspace_id,scope,source_key,title,body)
+    VALUES(${who.customer_id},${who.workspace_id},'personal',${"workflow-suspended:" + key},${workflow.name},
+      'Automatic triggers were paused after repeated failures. Open Automation Studio to fix and resume.')
+    ON CONFLICT(workspace_id,source_key) DO NOTHING`;
+  return true;
+}
+
 /** Cancel children in the SAME workspace-locked transaction as the parent transition.
  * The invocation is persisted before delegation, so even a child whose result was never
  * checkpointed can be found. Legacy refs are included for safe upgrades. */

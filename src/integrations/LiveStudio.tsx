@@ -336,8 +336,27 @@ export function LiveStudio() {
           />
           <TriggerFields
             trigger={definition.trigger}
+            workflows={data.workflows.filter((w) => w.id !== editing.id && w.enabled)}
             onChange={(trigger) => change({ ...definition, trigger })}
           />
+          <select
+            className={select}
+            aria-label={t("If it fails, run")}
+            value={definition.onFailure ?? ""}
+            onChange={(e) => {
+              const { onFailure: _previous, ...rest } = definition;
+              change(e.target.value ? { ...rest, onFailure: e.target.value } : rest);
+            }}
+          >
+            <option value="">{t("If it fails, run")}</option>
+            {data.workflows
+              .filter((w) => w.id !== editing.id && w.enabled)
+              .map((w) => (
+                <option key={w.id} value={w.id}>
+                  {w.name}
+                </option>
+              ))}
+          </select>
           <div className="flex flex-wrap items-center gap-2 text-sm">
             {definition.trigger.type === "schedule" && (
               <select
@@ -963,10 +982,60 @@ export function LiveStudio() {
   );
 }
 
+function WatchFields({ trigger, onChange }: { trigger: Trigger; onChange: (t: Trigger) => void }) {
+  const { t } = useI18n();
+  const watch = trigger.watch!;
+  const [text, setText] = useState(JSON.stringify(watch.input));
+  const set = (patch: Partial<typeof watch>) =>
+    onChange({ type: "watch", watch: { ...watch, ...patch } });
+  return (
+    <>
+      <select
+        className={select}
+        aria-label={t("Tool")}
+        value={watch.tool}
+        onChange={(e) => set({ tool: e.target.value as typeof watch.tool })}
+      >
+        {["browser.read", "app.call", "mcp.call"].map((tool) => (
+          <option key={tool} value={tool}>
+            {tool}
+          </option>
+        ))}
+      </select>
+      <textarea
+        className="w-full rounded-md border bg-background p-2 font-mono text-xs"
+        aria-label={t("Action input (JSON)")}
+        value={text}
+        onChange={(e) => {
+          setText(e.target.value);
+          try {
+            set({ input: JSON.parse(e.target.value) });
+          } catch {
+            // Keeps the last valid value while the text is being typed.
+          }
+        }}
+      />
+      <label className="flex items-center gap-1">
+        {t("Check every (minutes)")}
+        <input
+          type="number"
+          min={15}
+          className={select}
+          value={watch.everyMinutes}
+          onChange={(e) => set({ everyMinutes: Number(e.target.value) })}
+        />
+      </label>
+      <span>{t("Only reads that are allowed to run without approval can be watched.")}</span>
+    </>
+  );
+}
+
 function TriggerFields({
   trigger,
+  workflows,
   onChange,
 }: {
+  workflows: { id: string; name: string }[];
   trigger: Trigger;
   onChange: (t: Trigger) => void;
 }) {
@@ -981,13 +1050,70 @@ function TriggerFields({
         value={trigger.type}
         onChange={(e) => {
           const type = e.target.value as Trigger["type"];
-          onChange(type === "schedule" ? { type, schedule } : { type });
+          if (type === "schedule") onChange({ type, schedule });
+          else if (type === "watch")
+            onChange({
+              type,
+              watch: { tool: "browser.read", input: { url: "" }, everyMinutes: 60 },
+            });
+          else if (type === "after") onChange({ type, after: { workflowId: "", on: "completed" } });
+          else onChange({ type });
         }}
       >
         <option value="manual">{t("When I run it")}</option>
         <option value="schedule">{t("On a schedule")}</option>
         <option value="webhook">{t("On a signed event")}</option>
+        <option value="watch">{t("When something changes")}</option>
+        <option value="after">{t("After another automation")}</option>
       </select>
+      {trigger.type === "webhook" && (
+        <label className="flex items-center gap-1">
+          <input
+            type="checkbox"
+            checked={trigger.source === "github"}
+            onChange={(e) =>
+              onChange(
+                e.target.checked ? { type: "webhook", source: "github" } : { type: "webhook" },
+              )
+            }
+          />
+          {t("Sent by GitHub")}
+        </label>
+      )}
+      {trigger.type === "watch" && <WatchFields trigger={trigger} onChange={onChange} />}
+      {trigger.type === "after" && (
+        <>
+          <select
+            className={select}
+            aria-label={t("Automation to follow")}
+            value={trigger.after!.workflowId}
+            onChange={(e) =>
+              onChange({ type: "after", after: { ...trigger.after!, workflowId: e.target.value } })
+            }
+          >
+            <option value="">{t("Automation to follow")}</option>
+            {workflows.map((w) => (
+              <option key={w.id} value={w.id}>
+                {w.name}
+              </option>
+            ))}
+          </select>
+          <select
+            className={select}
+            aria-label={t("Outcome")}
+            value={trigger.after!.on}
+            onChange={(e) =>
+              onChange({
+                type: "after",
+                after: { ...trigger.after!, on: e.target.value as "completed" | "failed" },
+              })
+            }
+          >
+            <option value="completed">{t("completed")}</option>
+            <option value="failed">{t("failed")}</option>
+          </select>
+        </>
+      )}
       {trigger.type === "schedule" && (
         <label className="flex items-center gap-1">
           <input
@@ -1068,6 +1194,7 @@ const FIELDS: Record<NodeType, string[]> = {
   wait: ["minutes"],
   recall: ["query"],
   workflow: ["input"],
+  each: ["items"],
 };
 
 function Inspector({
@@ -1106,7 +1233,7 @@ function Inspector({
           />
         </label>
       ))}
-      {node.type === "workflow" && (
+      {(node.type === "workflow" || node.type === "each") && (
         <select
           className={select}
           aria-label={t("Automation to run")}

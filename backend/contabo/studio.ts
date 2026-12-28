@@ -15,8 +15,7 @@ import { seal, unseal, vaultConfig } from "./connections";
 import { complete, scoped, type Complete } from "./gateway";
 import { randomSecret } from "./google-oauth";
 import type { OperationIdentity } from "./operations";
-import { startRun } from "./studio-engine";
-import { cascade, event, withdraw } from "./studio-lifecycle";
+import { cascade, event, startRun, withdraw } from "./studio-lifecycle";
 import { listSkills, studioSkills } from "./studio-skills";
 
 const json = (code: string, status = 200, extra: object = {}) =>
@@ -106,6 +105,12 @@ async function save(tx: SQL, who: OperationIdentity, tier: Tier, body: Input, id
   return json("saved", 201, { id: row.id, errors: validate(draft) });
 }
 
+/** Schedules wait for their slot; a watch takes its baseline reading straight away. */
+function firstDue({ trigger }: Definition) {
+  if (trigger.type === "schedule") return nextRun(trigger.schedule!, new Date()).toISOString();
+  return trigger.type === "watch" ? new Date().toISOString() : null;
+}
+
 /** Makes one version the live one and arms its trigger. */
 async function activate(
   tx: SQL,
@@ -114,9 +119,8 @@ async function activate(
   version: number,
   definition: Definition,
 ) {
-  const scheduled = definition.trigger.type === "schedule";
-  const next = scheduled ? nextRun(definition.trigger.schedule!, new Date()).toISOString() : null;
-  await tx`UPDATE workflows SET active_version=${version},enabled=true,next_at=${next},
+  await tx`UPDATE workflows SET active_version=${version},enabled=true,next_at=${firstDue(definition)},
+    watch_action=NULL,watch_digest=NULL,watch_failures=0,watch_error=NULL,
     suspended_at=NULL,resumed_at=now(),updated_at=now() WHERE id=${id}`;
   if (definition.trigger.type !== "webhook") return {};
   const [w] = await tx`SELECT hook_nonce FROM workflows WHERE id=${id}`;
@@ -151,12 +155,19 @@ async function workflowCommand(
     const errors = validate(draft);
     if (errors.length) return json("invalid_workflow", 400, { errors });
     // Nested targets must exist in this workspace; a workflow can never call itself.
-    for (const node of draft.nodes.filter((n) => n.type === "workflow")) {
-      const target = String(node.config["workflowId"]);
+    const references = [
+      ...draft.nodes
+        .filter((n) => n.type === "workflow" || n.type === "each")
+        .map((n) => [n.id, String(n.config["workflowId"])] as const),
+      ...(draft.onFailure ? [["failure", draft.onFailure] as const] : []),
+      ...(draft.trigger.type === "after"
+        ? [["trigger", draft.trigger.after!.workflowId] as const]
+        : []),
+    ];
+    for (const [where, target] of references) {
       const [found] =
         await tx`SELECT id FROM workflows WHERE id=${target} AND id<>${id} AND archived_at IS NULL`;
-      if (!found)
-        return json("invalid_workflow", 400, { errors: [`${node.id}:workflow_required`] });
+      if (!found) return json("invalid_workflow", 400, { errors: [`${where}:workflow_required`] });
     }
     const [last] =
       await tx`SELECT COALESCE(max(version),0)::int AS v FROM workflow_versions WHERE workflow_id=${id}`;
@@ -199,9 +210,8 @@ async function workflowCommand(
     const [v] = await tx`SELECT definition FROM workflow_versions
       WHERE workflow_id=${id} AND version=${w.active_version}`;
     const { trigger } = fromJson<Definition>(v.definition);
-    const next =
-      trigger.type === "schedule" ? nextRun(trigger.schedule!, new Date()).toISOString() : null;
-    await tx`UPDATE workflows SET suspended_at=NULL,resumed_at=now(),next_at=${next} WHERE id=${id}`;
+    await tx`UPDATE workflows SET suspended_at=NULL,resumed_at=now(),watch_action=NULL,
+      watch_failures=0,next_at=${firstDue({ trigger } as Definition)} WHERE id=${id}`;
     return json("resumed");
   }
   if (verb === "rotate-hook") return json("ok", 200, await rotateHook(tx, who, id));
@@ -466,20 +476,23 @@ export async function webhook(db: SQL, req: Request, path: string): Promise<Resp
   const [, customer, workspace, id] = HOOK.exec(path)!;
   const who = { customer_id: customer!, workspace_id: workspace! };
   const denied = json("not_authorized", 401);
-  const timestamp = req.headers.get("x-trinity-timestamp") ?? "";
-  const eventId = req.headers.get("x-trinity-event") ?? "";
-  const signature = req.headers.get("x-trinity-signature") ?? "";
   const raw = await req.text();
-  if (req.method !== "POST" || raw.length > 16_000 || !/^[\w-]{1,100}$/.test(eventId))
-    return denied;
-  if (!(Math.abs(Date.now() / 1000 - Number(timestamp)) <= 300)) return denied;
+  const github = req.headers.get("x-hub-signature-256");
+  const timestamp = req.headers.get("x-trinity-timestamp") ?? "";
+  // GitHub does not sign its delivery id, so replays are recognised by the signed body itself.
+  const eventId = github ? sha256(raw) : (req.headers.get("x-trinity-event") ?? "");
+  const signature = github ?? req.headers.get("x-trinity-signature") ?? "";
+  const limit = github ? 100_000 : 16_000;
+  if (req.method !== "POST" || raw.length > limit || !/^[\w-]{1,100}$/.test(eventId)) return denied;
+  if (!github && !(Math.abs(Date.now() / 1000 - Number(timestamp)) <= 300)) return denied;
   const vault = vaultConfig();
   if (!vault) return denied;
   return scoped(db, who, async (tx) => {
     const locked = await lockWorkspace(tx, who);
     if (!canExecuteStudio(locked)) return denied;
     const [w] =
-      await tx`SELECT w.id,w.active_version,w.hook_nonce,w.hook_ciphertext,w.suspended_at,s.tier,s.paused
+      await tx`SELECT w.id,w.active_version,w.hook_nonce,w.hook_ciphertext,w.suspended_at,s.tier,s.paused,
+      v.definition->'trigger'->>'source' AS source
       FROM workflows w JOIN workspaces s ON s.id=w.workspace_id
       JOIN workflow_versions v ON v.workflow_id=w.id AND v.version=w.active_version
       WHERE w.id=${id!} AND w.enabled AND w.archived_at IS NULL AND v.definition->'trigger'->>'type'='webhook'`;
@@ -491,9 +504,12 @@ export async function webhook(db: SQL, req: Request, path: string): Promise<Resp
       w.hook_nonce,
       w.hook_ciphertext,
     );
-    const expected = new Bun.CryptoHasher("sha256", secret)
-      .update(`${timestamp}.${eventId}.${raw}`)
+    // Each automation accepts exactly one signature format, chosen when it was published.
+    if ((w.source === "github") !== !!github) return denied;
+    const mac = new Bun.CryptoHasher("sha256", secret)
+      .update(github ? raw : `${timestamp}.${eventId}.${raw}`)
       .digest("hex");
+    const expected = github ? "sha256=" + mac : mac;
     if (sha256(expected) !== sha256(signature)) return denied;
     let input: unknown;
     try {
@@ -504,6 +520,11 @@ export async function webhook(db: SQL, req: Request, path: string): Promise<Resp
     // Only a verified sender learns this, so it can redeliver after the owner resumes.
     if (w.suspended_at) return json("suspended", 503);
     if (await overQuota(tx, w.tier as Tier)) return json("rate_limited", 429);
+    if (github)
+      input = {
+        event: req.headers.get("x-github-event") ?? "",
+        text: JSON.stringify(input).slice(0, 8000),
+      };
     const run = await startRun(tx, who, w as never, "hook:" + eventId, input);
     return json(run ? "accepted" : "duplicate", 202);
   });

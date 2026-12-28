@@ -3,6 +3,7 @@ import {
   advance,
   evaluate,
   interpolate,
+  items,
   nextRun,
   type Condition,
   type Definition,
@@ -17,14 +18,24 @@ import { complete, scoped, type Complete } from "./gateway";
 import type { OperationIdentity } from "./operations";
 import { workforce } from "./workforce";
 import { searchMemory } from "./memory";
-import { cascade, event } from "./studio-lifecycle";
+import { cascade, event, startRun, suspend } from "./studio-lifecycle";
+import { pollWatches } from "./studio-watch";
 import { canExecuteStudio, lockWorkspace, overQuota } from "./studio-policy";
 
 const AI_ATTEMPTS = 3;
 const WAIT_LIMIT_MS = 7 * 86_400_000;
 const MAX_DEPTH = 3;
+/** Steps whose work happens elsewhere, so a lost response is never blindly repeated. */
+const DELEGATING = ["action", "agent", "workflow", "each"];
 /** Consecutive failed automatic runs before a workflow stops triggering itself. */
 export const BREAKER_FAILURES = 3;
+const AUTOMATIC = /^(schedule|hook|watch|after):/;
+const outputs = (states: States) =>
+  Object.fromEntries(
+    Object.entries(states)
+      .filter(([, s]) => s.status === "completed")
+      .map(([id, s]) => [id, s.output]),
+  );
 const fromJson = <T>(v: unknown): T => (typeof v === "string" ? JSON.parse(v) : v) as T;
 
 /** Deterministic id per run and node: a restarted worker asks for the same work again and the
@@ -32,22 +43,6 @@ const fromJson = <T>(v: unknown): T => (typeof v === "string" ? JSON.parse(v) : 
 export function stableId(...parts: string[]) {
   const h = sha256(parts.join(":"));
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
-}
-
-export async function startRun(
-  tx: SQL,
-  who: OperationIdentity,
-  workflow: { id: string; active_version: number },
-  triggerKey: string,
-  input: unknown,
-  parent: { id: string; depth: number } | null = null,
-) {
-  const [row] =
-    await tx`INSERT INTO workflow_runs(customer_id,workspace_id,workflow_id,version,trigger_key,input,wake_at,parent_run_id,depth)
-    VALUES(${who.customer_id},${who.workspace_id},${workflow.id},${workflow.active_version},${triggerKey},${JSON.stringify(input ?? {})}::text::jsonb,date_trunc('milliseconds',clock_timestamp()),${parent?.id ?? null},${parent?.depth ?? 0})
-    ON CONFLICT(workflow_id,trigger_key) DO NOTHING RETURNING id`;
-  if (row) await event(tx, who, row.id, "queued");
-  return (row?.id as string | undefined) ?? null;
 }
 
 interface Run {
@@ -198,17 +193,17 @@ async function agentNode(
   return waiting(state, ref);
 }
 
-/** Starts one pinned child run and follows it. The stable trigger key means a restarted worker
- * finds the child it already started instead of starting another. */
-async function workflowNode(
+/** Starts one pinned child run, or finds the one already started under this key. The stable
+ * key means a restarted worker never starts the same delegated work twice. */
+async function delegate(
   db: SQL,
   who: OperationIdentity,
   run: Run,
   node: WorkflowNode,
-  state: NodeState,
+  key: string,
+  text: string,
 ) {
-  const key = "sub:" + state.requestId!;
-  const child = await scoped(db, who, async (tx) => {
+  return scoped(db, who, async (tx) => {
     if (!(await ownsLease(tx, who, run))) throw new Error("workflow_stopped");
     const find = () => tx`SELECT id,status,state FROM workflow_runs
       WHERE parent_run_id=${run.id} AND trigger_key=${key}`;
@@ -220,27 +215,78 @@ async function workflowNode(
       AND enabled AND archived_at IS NULL AND active_version IS NOT NULL`;
     if (!target) return "subworkflow_unavailable";
     if (await overQuota(tx, run.tier)) return "daily_run_limit";
-    const text = interpolate(String(node.config["input"] ?? ""), {
-      input: run.input,
-      steps: run.state,
-    });
-    await startRun(tx, who, target as never, key, { text }, { id: run.id, depth: run.depth + 1 });
+    await startRun(
+      tx,
+      who,
+      target as never,
+      key,
+      { text },
+      { parent: run.id, depth: run.depth + 1 },
+    );
     const [created] = await find();
     return created;
   });
+}
+
+const childFailed = (status: string) => status === "failed" || status === "cancelled";
+
+async function workflowNode(
+  db: SQL,
+  who: OperationIdentity,
+  run: Run,
+  node: WorkflowNode,
+  state: NodeState,
+) {
+  const text = interpolate(String(node.config["input"] ?? ""), {
+    input: run.input,
+    steps: run.state,
+  });
+  const child = await delegate(db, who, run, node, "sub:" + state.requestId!, text);
   if (typeof child === "string") return failed(state, child);
   const next = { ...state, ref: child.id as string };
-  if (child.status === "completed") {
-    const outputs = Object.fromEntries(
-      Object.entries(fromJson<States>(child.state))
-        .filter(([, s]) => s.status === "completed")
-        .map(([id, s]) => [id, s.output]),
-    );
-    return done(next, JSON.stringify(outputs).slice(0, 4000));
-  }
-  if (child.status === "failed" || child.status === "cancelled")
-    return failed(next, "subworkflow_" + child.status);
+  if (child.status === "completed")
+    return done(next, JSON.stringify(outputs(fromJson<States>(child.state))).slice(0, 4000));
+  if (childFailed(child.status)) return failed(next, "subworkflow_" + child.status);
   return waiting(state, next.ref);
+}
+
+/** One child per item, in order. A failed item stops the step, so later items are never run
+ * against a problem that has not been looked at. */
+async function eachNode(
+  db: SQL,
+  who: OperationIdentity,
+  run: Run,
+  node: WorkflowNode,
+  state: NodeState,
+) {
+  const list = items(
+    interpolate(String(node.config["items"]), { input: run.input, steps: run.state }),
+  );
+  const index = state.index ?? 0;
+  const results = state.results ?? [];
+  if (index >= list.length) return done(state, JSON.stringify(results).slice(0, 4000));
+  const child = await delegate(
+    db,
+    who,
+    run,
+    node,
+    `sub:${state.requestId!}:${index}`,
+    list[index]!,
+  );
+  if (typeof child === "string") return failed(state, child);
+  const ref = child.id as string;
+  if (childFailed(child.status)) return failed({ ...state, ref }, "subworkflow_" + child.status);
+  if (child.status !== "completed") return waiting(state, ref);
+  const collected = [
+    ...results,
+    JSON.stringify(outputs(fromJson<States>(child.state))).slice(0, 500),
+  ];
+  return index + 1 >= list.length
+    ? done(
+        { ...state, ref, index: index + 1, results: collected },
+        JSON.stringify(collected).slice(0, 4000),
+      )
+    : waiting({ ...state, index: index + 1, results: collected }, ref);
 }
 
 async function execute(
@@ -263,6 +309,8 @@ async function execute(
       return agentNode(db, who, run, node, state);
     case "workflow":
       return workflowNode(db, who, run, node, state);
+    case "each":
+      return eachNode(db, who, run, node, state);
     case "recall": {
       const found = await scoped(db, who, (tx) =>
         searchMemory(tx, interpolate(String(config["query"]), context)),
@@ -331,6 +379,7 @@ async function schedule(tx: SQL, who: OperationIdentity, tier: Tier, at: Date) {
   const due = await tx`SELECT w.id,w.active_version,w.next_at,v.definition FROM workflows w
     JOIN workflow_versions v ON v.workflow_id=w.id AND v.version=w.active_version
     WHERE w.enabled AND w.archived_at IS NULL AND w.suspended_at IS NULL
+    AND v.definition->'trigger'->>'type'='schedule'
     AND w.next_at<=${at.toISOString()} FOR UPDATE OF w`;
   for (const w of due) {
     const definition = fromJson<Definition>(w.definition);
@@ -455,9 +504,7 @@ async function prepare(db: SQL, who: OperationIdentity, run: Run, node: Workflow
     if (at.getTime() - Date.parse(state.startedAt!) > WAIT_LIMIT_MS && node.type !== "wait")
       state = failed(
         state,
-        node.type === "action" || node.type === "agent" || node.type === "workflow"
-          ? "child_outcome_unresolved"
-          : "expired",
+        DELEGATING.includes(node.type) ? "child_outcome_unresolved" : "expired",
       );
     if (state.status !== "failed" && node.type === "ai") {
       if (previous?.requestId) {
@@ -511,20 +558,11 @@ async function prepare(db: SQL, who: OperationIdentity, run: Run, node: Workflow
     }
     if (
       state.status !== "failed" &&
-      node.type === "agent" &&
+      ["agent", "workflow", "each"].includes(node.type) &&
       run.definition.maxTokens !== undefined
     )
       state = failed(state, "delegated_budget_not_supported");
-    if (
-      state.status !== "failed" &&
-      node.type === "workflow" &&
-      run.definition.maxTokens !== undefined
-    )
-      state = failed(state, "delegated_budget_not_supported");
-    if (
-      state.status !== "failed" &&
-      (node.type === "action" || node.type === "agent" || node.type === "workflow")
-    )
+    if (state.status !== "failed" && DELEGATING.includes(node.type))
       state = {
         ...state,
         requestId: stableId(run.id, node.id, String(run.generation)),
@@ -587,7 +625,7 @@ async function drive(db: SQL, who: OperationIdentity, run: Run, call: Complete, 
                   state,
                   node.type === "ai"
                     ? "reconciliation_required"
-                    : node.type === "action" || node.type === "agent" || node.type === "workflow"
+                    : DELEGATING.includes(node.type)
                       ? "child_outcome_unresolved"
                       : "step_error",
                 ),
@@ -630,6 +668,7 @@ async function finish(
     });
     if (outcome === "failed") await cascade(tx, who, run.id, "cancel");
     if (outcome === "failed") await tripBreaker(tx, who, run);
+    await followUp(tx, who, run, outcome);
     if (outcome === "failed")
       await tx`INSERT INTO workspace_notifications(customer_id,workspace_id,scope,source_key,title,body)
         VALUES(${who.customer_id},${who.workspace_id},'personal',${"workflow-failed:" + run.id},${run.name},'This automation failed. Open Automation Studio to see why.')
@@ -637,29 +676,59 @@ async function finish(
   });
 }
 
-/** Stops schedules and signed events from piling up failures. Manual runs and retries stay
- * available, so the owner can test a fix before resuming. */
+/** Stops automatic triggers from piling up failures. Manual runs and retries stay available,
+ * so the owner can test a fix before resuming. */
 async function tripBreaker(tx: SQL, who: OperationIdentity, run: Run) {
-  if (!/^(schedule|hook):/.test(run.trigger_key)) return;
+  if (!AUTOMATIC.test(run.trigger_key)) return;
   const recent =
     await tx`SELECT r.status FROM workflow_runs r JOIN workflows w ON w.id=r.workflow_id
     WHERE r.workflow_id=${run.workflow_id} AND r.status IN ('completed','failed')
-    AND (r.trigger_key LIKE 'schedule:%' OR r.trigger_key LIKE 'hook:%')
-    AND r.created_at>COALESCE(w.resumed_at,'-infinity')
+    AND r.trigger_key ~ ${AUTOMATIC.source} AND r.created_at>COALESCE(w.resumed_at,'-infinity')
     ORDER BY r.updated_at DESC LIMIT ${BREAKER_FAILURES}`;
   if (
     recent.length < BREAKER_FAILURES ||
     recent.some((r: { status: string }) => r.status !== "failed")
   )
     return;
-  const [w] = await tx`UPDATE workflows SET suspended_at=now()
-    WHERE id=${run.workflow_id} AND suspended_at IS NULL RETURNING id`;
-  if (!w) return;
-  await event(tx, who, run.id, "triggers_suspended");
-  await tx`INSERT INTO workspace_notifications(customer_id,workspace_id,scope,source_key,title,body)
-    VALUES(${who.customer_id},${who.workspace_id},'personal',${"workflow-suspended:" + run.id},${run.name},
-      'Automatic triggers were paused after repeated failures. Open Automation Studio to fix and resume.')
-    ON CONFLICT(workspace_id,source_key) DO NOTHING`;
+  if (await suspend(tx, who, { id: run.workflow_id, name: run.name }, run.id))
+    await event(tx, who, run.id, "triggers_suspended");
+}
+
+/** Starts the failure automation and any automation that waits for this one. Both keys include
+ * the generation, so a repeated finish starts nothing and a retried run is followed again. */
+async function followUp(
+  tx: SQL,
+  who: OperationIdentity,
+  run: Run,
+  outcome: "completed" | "failed",
+) {
+  if (run.depth >= MAX_DEPTH) return;
+  const targets: { id: string; active_version: number; key: string }[] = [];
+  const onFailure = run.definition.onFailure;
+  if (outcome === "failed" && onFailure && !run.trigger_key.startsWith("undo:")) {
+    const [w] = await tx`SELECT id,active_version FROM workflows WHERE id=${onFailure}
+      AND id<>${run.workflow_id} AND enabled AND archived_at IS NULL AND active_version IS NOT NULL`;
+    if (w) targets.push({ ...w, key: "undo:" });
+  }
+  const followers = await tx`SELECT w.id,w.active_version FROM workflows w
+    JOIN workflow_versions v ON v.workflow_id=w.id AND v.version=w.active_version
+    WHERE w.enabled AND w.archived_at IS NULL AND w.suspended_at IS NULL
+    AND v.definition->'trigger'->>'type'='after'
+    AND v.definition->'trigger'->'after'->>'workflowId'=${run.workflow_id}
+    AND v.definition->'trigger'->'after'->>'on'=${outcome}`;
+  for (const w of followers) targets.push({ ...w, key: "after:" });
+  const text = JSON.stringify(outputs(run.state)).slice(0, 4000);
+  for (const target of targets) {
+    if (await overQuota(tx, run.tier)) return;
+    await startRun(
+      tx,
+      who,
+      target,
+      `${target.key}${run.id}:${run.generation}`,
+      { text, runId: run.id },
+      { parent: null, depth: run.depth + 1 },
+    );
+  }
 }
 
 /** One bounded unit of work per tenant, driven by the shared tenant loop. */
@@ -670,6 +739,7 @@ export async function runWorkflows(
   call: Complete = complete,
   at = new Date(),
 ) {
+  await pollWatches(db, who, at);
   const run = await claim(db, who, worker, at);
   if (!run) return 0;
   const heartbeat = setInterval(() => {

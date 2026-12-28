@@ -13,6 +13,7 @@ export const NODE_TYPES = [
   "wait",
   "recall",
   "workflow",
+  "each",
 ] as const;
 export type NodeType = (typeof NODE_TYPES)[number];
 export type Branch = "success" | "failure" | "true" | "false";
@@ -44,8 +45,14 @@ export interface Schedule {
   cron?: string;
 }
 export interface Trigger {
-  type: "manual" | "schedule" | "webhook";
+  type: "manual" | "schedule" | "webhook" | "watch" | "after";
   schedule?: Schedule;
+  /** Webhook sender whose own signature format is accepted. */
+  source?: "github";
+  /** Poll a read-only action and start when its result changes. */
+  watch?: { tool: ToolId; input: Record<string, unknown>; everyMinutes: number };
+  /** Start when another automation finishes. */
+  after?: { workflowId: string; on: "completed" | "failed" };
   /** What a due run does while an earlier one is unfinished. Skipping is the safe default. */
   overlap?: "skip" | "queue";
 }
@@ -56,6 +63,8 @@ export interface Definition {
   edges: WorkflowEdge[];
   /** Hard stop for model use within one run. */
   maxTokens?: number;
+  /** Automation that undoes or reports a failed run. It receives the completed step outputs. */
+  onFailure?: string;
 }
 
 export type NodeStatus = "running" | "waiting" | "completed" | "failed" | "skipped";
@@ -72,6 +81,9 @@ export interface NodeState {
   inputTokens?: number;
   outputTokens?: number;
   reservedTokens?: number;
+  /** Progress of a repeating step. */
+  index?: number;
+  results?: string[];
 }
 export type States = Record<string, NodeState>;
 export interface Context {
@@ -84,7 +96,24 @@ export const LIMITS = {
   edges: 60,
   text: 4000,
   waitMinutes: 7 * 24 * 60,
+  items: 20,
+  watchMinutes: { min: 15, max: 24 * 60 },
 };
+
+/** A list is either a JSON array or one item per line, capped so a run stays bounded. */
+export function items(text: string): string[] {
+  let list: unknown[] | null = null;
+  try {
+    const parsed: unknown = JSON.parse(text);
+    if (Array.isArray(parsed)) list = parsed;
+  } catch {
+    /* plain text */
+  }
+  return (list ?? text.split("\n"))
+    .map((v) => (typeof v === "string" ? v : JSON.stringify(v)).trim())
+    .filter(Boolean)
+    .slice(0, LIMITS.items);
+}
 
 const ID = /^[a-z][a-z0-9_]{0,31}$/;
 const forbidden = (id: string) => Object.hasOwn(Object.prototype, id);
@@ -164,6 +193,12 @@ function nodeError(node: WorkflowNode): string | null {
           (typeof c["input"] === "string" && c["input"].length <= LIMITS.text))
         ? null
         : "workflow_required";
+    case "each":
+      return typeof c["workflowId"] === "string" &&
+        WORKFLOW_ID.test(c["workflowId"]) &&
+        isText(c["items"])
+        ? null
+        : "workflow_and_list_required";
     case "approval":
     case "notify":
       return isText(c["message"]) ? null : "message_required";
@@ -202,8 +237,25 @@ export function validate(raw: unknown): string[] {
     !(Number.isSafeInteger(maxTokens) && maxTokens > 0 && maxTokens <= 1_000_000)
   )
     errors.push("invalid_budget");
-  if (!isRecord(trigger) || !["manual", "schedule", "webhook"].includes(trigger.type))
+  const { onFailure } = raw as unknown as Definition;
+  if (onFailure !== undefined && !(typeof onFailure === "string" && WORKFLOW_ID.test(onFailure)))
+    errors.push("invalid_failure_automation");
+  if (
+    !isRecord(trigger) ||
+    !["manual", "schedule", "webhook", "watch", "after"].includes(trigger.type) ||
+    (trigger.source !== undefined && (trigger.type !== "webhook" || trigger.source !== "github"))
+  )
     errors.push("invalid_trigger");
+  else if (trigger.type === "watch" && !validWatch(trigger.watch)) errors.push("invalid_watch");
+  else if (
+    trigger.type === "after" &&
+    !(
+      isRecord(trigger.after) &&
+      WORKFLOW_ID.test(String(trigger.after.workflowId)) &&
+      ["completed", "failed"].includes(trigger.after.on)
+    )
+  )
+    errors.push("invalid_after");
   else if (trigger.type === "schedule" && !validSchedule(trigger.schedule))
     errors.push("invalid_schedule");
   else if (trigger.overlap !== undefined && !["skip", "queue"].includes(trigger.overlap))
@@ -223,7 +275,7 @@ export function validate(raw: unknown): string[] {
         !Number.isFinite(node.position.y))
     )
       errors.push(`${node.id}:invalid_position`);
-    if (maxTokens !== undefined && (node.type === "agent" || node.type === "workflow"))
+    if (maxTokens !== undefined && ["agent", "workflow", "each"].includes(node.type))
       errors.push(`${node.id}:delegated_budget_not_supported`);
     if (!NODE_TYPES.includes(node.type) || !isRecord(node.config) || !isText(node.label, 80))
       errors.push(`${node.id}:invalid_node`);
@@ -368,6 +420,20 @@ export function simulate(
       trace.push({ id, status, output });
     }
   }
+}
+
+/** What is watched is written by a person, exactly like an action destination. */
+function validWatch(w: unknown) {
+  if (!isRecord(w) || hasTemplate(w)) return false;
+  const every = w["everyMinutes"];
+  return (
+    Number.isInteger(every) &&
+    (every as number) >= LIMITS.watchMinutes.min &&
+    (every as number) <= LIMITS.watchMinutes.max &&
+    Object.hasOwn(TOOLS, String(w["tool"])) &&
+    w["tool"] !== "browser.act" &&
+    !!parseInput(w["tool"] as ToolId, w["input"])
+  );
 }
 
 export function validSchedule(s: unknown): s is Schedule {

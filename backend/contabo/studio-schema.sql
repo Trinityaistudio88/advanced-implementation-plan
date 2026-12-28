@@ -42,6 +42,11 @@ ALTER TABLE workflows ADD COLUMN IF NOT EXISTS archived_at timestamptz;
 -- Circuit breaker: automatic triggers stop after repeated failures until the owner resumes them.
 ALTER TABLE workflows ADD COLUMN IF NOT EXISTS suspended_at timestamptz;
 ALTER TABLE workflows ADD COLUMN IF NOT EXISTS resumed_at timestamptz;
+-- Watch triggers.
+ALTER TABLE workflows ADD COLUMN IF NOT EXISTS watch_action uuid;
+ALTER TABLE workflows ADD COLUMN IF NOT EXISTS watch_digest text;
+ALTER TABLE workflows ADD COLUMN IF NOT EXISTS watch_failures integer NOT NULL DEFAULT 0;
+ALTER TABLE workflows ADD COLUMN IF NOT EXISTS watch_error text;
 -- Nested runs.
 ALTER TABLE workflow_runs ADD COLUMN IF NOT EXISTS parent_run_id uuid;
 ALTER TABLE workflow_runs ADD COLUMN IF NOT EXISTS depth smallint NOT NULL DEFAULT 0;

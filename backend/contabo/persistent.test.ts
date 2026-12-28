@@ -311,3 +311,150 @@ test("an objective closes only on completed runs of its own automations", async 
   expect((await call(objectives, stranger, "/v1/objectives")).body.objectives).toEqual([]);
   expect((await call(objectives, stranger, `${base}/abandon`, {})).status).toBe(404);
 });
+
+const sayFlow = flow({
+  id: "say",
+  type: "notify",
+  label: "Say",
+  config: { message: "got {{input.text}}" },
+});
+const failing: WorkflowNode = {
+  id: "bad",
+  type: "workflow",
+  label: "Missing",
+  config: { workflowId: "00000000-0000-4000-8000-000000000000" },
+};
+
+test("a repeating step runs one child per item in order, then collects the results", async () => {
+  const who = await fixture();
+  const child = await publish(who, sayFlow);
+  const parent = await publish(
+    who,
+    flow({
+      id: "all",
+      type: "each",
+      label: "All",
+      config: { workflowId: child.id, items: "{{input.list}}" },
+    }),
+  );
+  const run = (await runIt(who, parent.id, { list: ["a", "b", "c"] })).body.id;
+  await drain(who, 0, 12);
+  const done = await getRun(who, run);
+  expect(done.run.status).toBe("completed");
+  expect(JSON.parse(done.run.state.all.output)).toHaveLength(3);
+  expect((await inbox(who)).map((n: { body: string }) => n.body)).toEqual([
+    "got a",
+    "got b",
+    "got c",
+  ]);
+});
+
+test("a failed run starts its failure automation and followers exactly once", async () => {
+  const who = await fixture();
+  const gone = await publish(who, sayFlow);
+  const undo = await publish(who, sayFlow);
+  const broken = await publish(who, {
+    ...flow({ ...failing, config: { workflowId: gone.id } }),
+    onFailure: undo.id,
+  });
+  const follower = await publish(who, {
+    ...sayFlow,
+    trigger: { type: "after", after: { workflowId: broken.id, on: "failed" } },
+  });
+  await api(who, `/workflows/${gone.id}/disable`, {});
+  await runIt(who, broken.id);
+  await drain(who);
+  const runs = await scoped(
+    db,
+    who,
+    (tx) => tx`SELECT workflow_id,status,depth,parent_run_id FROM workflow_runs`,
+  );
+  expect(runs.map((r: { workflow_id: string }) => r.workflow_id).sort()).toEqual(
+    [broken.id, undo.id, follower.id].sort(),
+  );
+  expect(runs.filter((r: { status: string }) => r.status === "completed")).toHaveLength(2);
+});
+
+test("a GitHub signature starts the automation once, and only that format", async () => {
+  const who = await fixture();
+  const hooked = await publish(who, {
+    ...sayFlow,
+    trigger: { type: "webhook", source: "github" },
+  });
+  const { hookPath, hookSecret } = hooked.published.body;
+  const body = JSON.stringify({ action: "opened" });
+  const send = async (headers: Record<string, string>) =>
+    (
+      await webhook(
+        db,
+        new Request("https://unit.test" + hookPath, { method: "POST", body, headers }),
+        hookPath,
+      )
+    ).status;
+  const sign = (text: string) =>
+    new Bun.CryptoHasher("sha256", hookSecret).update(text).digest("hex");
+  expect(await send({ "x-hub-signature-256": "sha256=" + sign("other") })).toBe(401);
+  const ts = String(Math.floor(Date.now() / 1000));
+  expect(
+    await send({
+      "x-trinity-timestamp": ts,
+      "x-trinity-event": "e",
+      "x-trinity-signature": sign(`${ts}.e.${body}`),
+    }),
+  ).toBe(401);
+  const good = { "x-hub-signature-256": "sha256=" + sign(body), "x-github-event": "issues" };
+  expect(await send(good)).toBe(202);
+  expect(await send({ ...good, "x-github-delivery": "replayed" })).toBe(202);
+  expect(await rows(who, "runs")).toHaveLength(1);
+});
+
+/** Plays the action worker: finishes the queued read with the given page text. */
+async function finishRead(who: Who, content: string) {
+  await scoped(db, who, async (tx) => {
+    const [a] = await tx`UPDATE actions SET status='completed' WHERE status='queued' RETURNING id`;
+    await tx`INSERT INTO action_evidence(action_id,customer_id,workspace_id,attempt,kind,content,sha256)
+      VALUES(${a.id},${who.customer_id},${who.workspace_id},1,'text',${content},'x')`;
+  });
+}
+const watching: Definition = {
+  ...sayFlow,
+  trigger: {
+    type: "watch",
+    watch: { tool: "browser.read", input: { url: "https://example.com/" }, everyMinutes: 15 },
+  },
+};
+
+test("a watch starts only when the content changes after the first reading", async () => {
+  const who = await fixture();
+  await scoped(
+    db,
+    who,
+    (tx) => tx`INSERT INTO action_controls(workspace_id,customer_id,autonomy)
+      VALUES(${who.workspace_id},${who.customer_id},'read_automatically')`,
+  );
+  await publish(who, watching);
+  let clock = 0;
+  const reading = async (content: string) => {
+    clock += 16 * 60_000;
+    await tick(who, later(clock));
+    await finishRead(who, content);
+    clock += 16_000;
+    await tick(who, later(clock));
+  };
+  await reading("price 10");
+  await reading("price 10");
+  expect(await rows(who, "runs")).toHaveLength(0);
+  await reading("price 12");
+  expect(await rows(who, "runs")).toHaveLength(1);
+});
+
+test("a watch that would need approval is refused and then suspended", async () => {
+  const who = await fixture();
+  await publish(who, watching);
+  for (let i = 1; i <= 4; i++) await tick(who, later(i * 16 * 60_000));
+  const [w] = await scoped(db, who, (tx) => tx`SELECT suspended_at,watch_error FROM workflows`);
+  expect(w.watch_error).toBe("watch_needs_automatic_reads");
+  expect(w.suspended_at).toBeTruthy();
+  const actions = await rows(who, "actions");
+  expect(actions.every((a: { status: string }) => a.status === "cancelled")).toBe(true);
+});
