@@ -1,10 +1,11 @@
 import type { SQL } from "bun";
 import {
   advance,
+  asksOwner,
+  dueAt,
   evaluate,
   interpolate,
   items,
-  nextRun,
   type Condition,
   type Definition,
   type NodeState,
@@ -20,8 +21,8 @@ import { lessonsFor } from "./studio-learning";
 import { pollMissions } from "./studio-missions";
 import type { OperationIdentity } from "./operations";
 import { workforce } from "./workforce";
-import { searchMemory } from "./memory";
-import { cascade, event, startRun, suspend } from "./studio-lifecycle";
+import { remember, searchMemory } from "./memory";
+import { AUTOMATIC, cascade, event, startRun, suspend } from "./studio-lifecycle";
 import { pollWatches } from "./studio-watch";
 import { canExecuteStudio, lockWorkspace, overQuota } from "./studio-policy";
 
@@ -32,7 +33,6 @@ const MAX_DEPTH = 3;
 const DELEGATING = ["action", "agent", "workflow", "each"];
 /** Consecutive failed automatic runs before a workflow stops triggering itself. */
 export const BREAKER_FAILURES = 3;
-const AUTOMATIC = /^(schedule|hook|watch|after|mission):/;
 const outputs = (states: States) =>
   Object.fromEntries(
     Object.entries(states)
@@ -293,6 +293,16 @@ async function eachNode(
     : waiting({ ...state, index: index + 1, results: collected }, ref);
 }
 
+/** The owner's answer arrives through the API, which completes the step. */
+function ownerDecision(run: Run, node: WorkflowNode, state: NodeState, message: string) {
+  if (state.status === "waiting") return state;
+  return {
+    ...waiting(state),
+    output: message,
+    ref: sha256(JSON.stringify([run.id, run.version, run.generation, node.id, message])),
+  };
+}
+
 async function execute(
   db: SQL,
   who: OperationIdentity,
@@ -323,15 +333,23 @@ async function execute(
       );
       return done(state, found.join("\n").slice(0, 4000));
     }
-    case "approval": {
-      if (state.status === "waiting") return state;
-      const message = interpolate(String(config["message"]), context);
-      // The customer's decision arrives through the API, which completes this node.
-      return {
-        ...waiting(state),
-        output: message,
-        ref: sha256(JSON.stringify([run.id, run.version, run.generation, node.id, message])),
-      };
+    case "verify":
+      return evaluate(config as unknown as Condition, context)
+        ? done(state, true)
+        : failed(state, "verification_failed");
+    case "format":
+      return done(state, interpolate(String(config["template"]), context));
+    case "approval":
+    case "ask":
+      return ownerDecision(run, node, state, interpolate(String(config["message"]), context));
+    case "remember": {
+      const content = interpolate(String(config["content"]), context);
+      if (asksOwner(node)) return ownerDecision(run, node, state, content);
+      await scoped(db, who, async (tx) => {
+        if (!(await ownsLease(tx, who, run))) throw new Error("workflow_stopped");
+        await remember(tx, who, content);
+      });
+      return done(state, content);
     }
     case "wait": {
       const until = Date.parse(state.startedAt!) + Number(config["minutes"]) * 60_000;
@@ -393,7 +411,7 @@ async function schedule(tx: SQL, who: OperationIdentity, tier: Tier, at: Date) {
       WHERE workflow_id=${w.id} AND status IN ('queued','running','waiting','paused')`;
     if ((!open.n || definition.trigger.overlap === "queue") && !(await overQuota(tx, tier)))
       await startRun(tx, who, w as never, "schedule:" + new Date(w.next_at).toISOString(), {});
-    await tx`UPDATE workflows SET next_at=${nextRun(definition.trigger.schedule!, at).toISOString()} WHERE id=${w.id}`;
+    await tx`UPDATE workflows SET next_at=${dueAt(definition.trigger.schedule!, at)?.toISOString() ?? null} WHERE id=${w.id}`;
   }
 }
 
@@ -494,13 +512,18 @@ async function checkpoint(
 ) {
   return scoped(db, who, async (tx) => {
     if (!(await ownsLease(tx, who, run))) return false;
-    if (node.type === "approval" && state.status === "waiting")
+    if (asksOwner(node) && state.status === "waiting") {
       await tx`INSERT INTO workflow_approvals(run_id,customer_id,workspace_id,node_id,generation,version,
-        digest,message,expires_at) VALUES(${run.id},${who.customer_id},${who.workspace_id},${node.id},
+        digest,message,expires_at,kind) VALUES(${run.id},${who.customer_id},${who.workspace_id},${node.id},
           ${run.generation},${run.version},${state.ref!},${String(state.output ?? "")},
-          ${new Date(Date.parse(state.startedAt!) + WAIT_LIMIT_MS).toISOString()})
+          ${new Date(Date.parse(state.startedAt!) + WAIT_LIMIT_MS).toISOString()},${node.type})
         ON CONFLICT(run_id,node_id,generation) DO NOTHING`;
-    if (node.type === "approval" && state.status === "failed")
+      await tx`INSERT INTO workspace_notifications(customer_id,workspace_id,scope,source_key,title,body)
+        VALUES(${who.customer_id},${who.workspace_id},'personal',${`decision:${run.id}:${node.id}:${run.generation}`},
+          ${run.name},'This automation is waiting for your decision.')
+        ON CONFLICT(workspace_id,source_key) DO NOTHING`;
+    }
+    if (asksOwner(node) && state.status === "failed")
       await tx`UPDATE workflow_approvals SET status='expired',decided_at=now()
         WHERE run_id=${run.id} AND node_id=${node.id} AND generation=${run.generation}
         AND status='pending'`;
@@ -599,7 +622,7 @@ async function prepare(db: SQL, who: OperationIdentity, run: Run, node: Workflow
         ON CONFLICT(request_id) DO UPDATE SET lease_owner=excluded.lease_owner,updated_at=now()
         WHERE workflow_invocations.status='reserved'`;
     // Preserve an existing pending approval state while polling, so its digest remains visible.
-    if (previous?.status === "waiting" && state.status !== "failed" && node.type === "approval")
+    if (previous?.status === "waiting" && state.status !== "failed" && asksOwner(node))
       return previous;
     await writeState(tx, who, run, node.id, state);
     return state;

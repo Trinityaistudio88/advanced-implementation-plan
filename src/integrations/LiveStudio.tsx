@@ -26,6 +26,7 @@ import {
 } from "@/domain/workflow/graph";
 import { classifyFailure, FAILURE_ADVICE } from "@/domain/workflow/failure";
 import { callApi } from "./api";
+import { LiveDecision } from "./LiveDecision";
 import { LiveSkills, type SkillSummary } from "./LiveSkills";
 import { LiveLessons } from "./LiveLessons";
 import { LivePlaybooks } from "./LivePlaybooks";
@@ -42,6 +43,7 @@ interface Workflow {
   enabled: boolean;
   next_at: string | null;
   suspended_at?: string | null;
+  snoozed_until?: string | null;
 }
 interface Run {
   id: string;
@@ -51,6 +53,7 @@ interface Run {
   state: States;
   created_at: string;
   pending_approvals?: string[];
+  questions?: string[];
 }
 interface Trace {
   outcome: string;
@@ -690,6 +693,32 @@ export function LiveStudio() {
               {w.enabled ? `${t("Active")} v${w.active_version}` : t("Off")}
               {w.next_at ? ` · ${new Date(w.next_at).toLocaleString()}` : ""}
             </span>
+            {w.enabled && data.canWrite && (
+              <select
+                className={select}
+                aria-label={`${t("Pause for")}: ${w.name}`}
+                value=""
+                disabled={busy}
+                onChange={(e) => {
+                  const days = Number(e.target.value);
+                  void post(`/workflows/${w.id}/snooze`, {
+                    until: days ? new Date(Date.now() + days * 86_400_000).toISOString() : null,
+                  });
+                }}
+              >
+                <option value="">
+                  {w.snoozed_until && Date.parse(w.snoozed_until) > Date.now()
+                    ? `${t("Paused until")} ${new Date(w.snoozed_until).toLocaleDateString()}`
+                    : t("Pause for")}
+                </option>
+                {[1, 7, 14, 30].map((days) => (
+                  <option key={days} value={days}>
+                    {days} {t("days")}
+                  </option>
+                ))}
+                <option value="0">{t("Resume now")}</option>
+              </select>
+            )}
             {w.suspended_at && (
               <>
                 <span role="status" className="text-destructive">
@@ -908,27 +937,13 @@ export function LiveStudio() {
                   r.pending_approvals?.includes(id) && (
                     <div className="mt-1 grid gap-2 rounded-md border border-primary p-2">
                       <p className="whitespace-pre-wrap">{s.output}</p>
-                      <div className="flex gap-2">
-                        <Button
-                          size="sm"
-                          disabled={!data.canWrite}
-                          onClick={() =>
-                            void post(`/runs/${r.id}/approve`, { nodeId: id, digest: s.ref })
-                          }
-                        >
-                          {t("Approve")}
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          disabled={!data.canWrite}
-                          onClick={() =>
-                            void post(`/runs/${r.id}/reject`, { nodeId: id, digest: s.ref })
-                          }
-                        >
-                          {t("Reject")}
-                        </Button>
-                      </div>
+                      <LiveDecision
+                        question={!!r.questions?.includes(id)}
+                        disabled={!data.canWrite}
+                        onDecide={(verb, text) =>
+                          void post(`/runs/${r.id}/${verb}`, { nodeId: id, digest: s.ref, text })
+                        }
+                      />
                     </div>
                   )}
                 {s.status === "waiting" && s.output === undefined && s.ref && (
@@ -1118,29 +1133,45 @@ function TriggerFields({
             }
           />
           <span>{schedule.timezone}</span>
-          {[0, 1, 2, 3, 4, 5, 6].map((day) => (
-            <label key={day} className="flex items-center gap-1">
-              <input
-                type="checkbox"
-                checked={schedule.days.includes(day)}
-                onChange={(e) =>
-                  onChange({
-                    type: "schedule",
-                    schedule: {
-                      ...schedule,
-                      days: e.target.checked
-                        ? [...schedule.days, day].sort()
-                        : schedule.days.filter((d) => d !== day),
-                    },
-                  })
-                }
-              />
-              {new Date(Date.UTC(2023, 0, 1 + day)).toLocaleDateString(undefined, {
-                weekday: "short",
-                timeZone: "UTC",
-              })}
-            </label>
-          ))}
+          <label className="flex items-center gap-1">
+            {t("Only on this date")}
+            <input
+              type="date"
+              className={select}
+              value={schedule.date ?? ""}
+              onChange={(e) => {
+                const { date: _date, ...repeating } = schedule;
+                onChange({
+                  type: "schedule",
+                  schedule: e.target.value ? { ...repeating, date: e.target.value } : repeating,
+                });
+              }}
+            />
+          </label>
+          {!schedule.date &&
+            [0, 1, 2, 3, 4, 5, 6].map((day) => (
+              <label key={day} className="flex items-center gap-1">
+                <input
+                  type="checkbox"
+                  checked={schedule.days.includes(day)}
+                  onChange={(e) =>
+                    onChange({
+                      type: "schedule",
+                      schedule: {
+                        ...schedule,
+                        days: e.target.checked
+                          ? [...schedule.days, day].sort()
+                          : schedule.days.filter((d) => d !== day),
+                      },
+                    })
+                  }
+                />
+                {new Date(Date.UTC(2023, 0, 1 + day)).toLocaleDateString(undefined, {
+                  weekday: "short",
+                  timeZone: "UTC",
+                })}
+              </label>
+            ))}
         </>
       )}
     </div>
@@ -1158,6 +1189,10 @@ const FIELDS: Record<NodeType, string[]> = {
   recall: ["query", "source"],
   workflow: ["input"],
   each: ["items"],
+  ask: ["message"],
+  remember: ["content"],
+  verify: ["left", "right"],
+  format: ["template"],
 };
 
 function Inspector({
@@ -1211,7 +1246,7 @@ function Inspector({
           ))}
         </select>
       )}
-      {node.type === "condition" && (
+      {(node.type === "condition" || node.type === "verify") && (
         <select
           className={select}
           aria-label={t("Comparison")}

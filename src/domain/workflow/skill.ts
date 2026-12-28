@@ -1,5 +1,5 @@
 import { TOOLS, type ToolId } from "../actions/registry";
-import type { Definition } from "./graph";
+import { asksOwner, type Definition } from "./graph";
 
 export const SKILL_FORMAT = "trinity.skill/1";
 export const SKILL_LIMITS = { name: 120, description: 1000 };
@@ -25,7 +25,7 @@ export function describeSkill(d: Definition) {
     /** Base level; a connected app's own operation can be rated higher when it runs. */
     risk: actions.reduce((top, a) => Math.max(top, TOOLS[a.tool]?.risk ?? 5), 0),
     actions,
-    approvals: d.nodes.filter((n) => n.type === "approval").length,
+    approvals: d.nodes.filter(asksOwner).length,
     modelSteps: d.nodes.filter((n) => n.type === "ai" || n.type === "agent").length,
     tokenLimit: d.maxTokens ?? null,
     inputs: [

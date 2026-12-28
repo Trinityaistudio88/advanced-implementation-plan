@@ -89,6 +89,9 @@ CREATE TABLE IF NOT EXISTS workflow_approvals (
  FOREIGN KEY(customer_id,workspace_id,run_id) REFERENCES workflow_runs(customer_id,workspace_id,id) ON DELETE CASCADE
 );
 
+ALTER TABLE workflow_approvals ADD COLUMN IF NOT EXISTS kind text NOT NULL DEFAULT 'approval';
+ALTER TABLE workflows ADD COLUMN IF NOT EXISTS snoozed_until timestamptz;
+
 -- Reusable skill definitions are immutable versioned blocks, not an alternate execution engine.
 CREATE TABLE IF NOT EXISTS workflow_skills (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

@@ -31,7 +31,7 @@ export async function command(
       FROM workflow_runs`;
     // Each row carries the exact values being approved, so any signed-in device can decide.
     const attention = await tx`
-      SELECT 'approval' AS kind,a.run_id AS id,f.name AS title,a.node_id,a.digest,
+      SELECT CASE WHEN a.kind='ask' THEN 'question' ELSE 'approval' END AS kind,a.run_id AS id,f.name AS title,a.node_id,a.digest,
         a.message AS shown,0 AS risk FROM workflow_approvals a
         JOIN workflow_runs r ON r.id=a.run_id AND r.status='waiting'
         JOIN workflows f ON f.id=r.workflow_id
