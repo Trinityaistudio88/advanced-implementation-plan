@@ -67,14 +67,15 @@ workers first, because old code does not know about child runs.
 
 ## Verification
 
-| Check                                       | Result                                       |
-| ------------------------------------------- | -------------------------------------------- |
-| `bun run test`                              | 204 passed                                   |
-| Backend integration tests (local Postgres)  | 73 passed on a fresh database                |
-| `tsc` (web and backend)                     | Clean                                        |
-| `bun run lint`                              | 0 errors, 15 warnings (same count as before) |
-| `bun run build`                             | Succeeded                                    |
-| New screens in a real browser, CI, live use | Not run here                                 |
+| Check                                      | Result                                       |
+| ------------------------------------------ | -------------------------------------------- |
+| `bun run test`                             | 204 passed                                   |
+| Backend integration tests (local Postgres) | 73 passed on a fresh database                |
+| `tsc` (web and backend)                    | Clean                                        |
+| `bun run lint`                             | 0 errors, 15 warnings (same count as before) |
+| `bun run build`                            | Succeeded                                    |
+| GitHub CI on 7ecf8e7 (verify, isolated)    | Both passed                                  |
+| New screens in a real browser, live use    | Not run                                      |
 
 `runtimes/actions.test.ts` "MCP tools start disabled…" is flaky: it failed in some runs, including
 one on unchanged `main`, and passed three times when run alone.
