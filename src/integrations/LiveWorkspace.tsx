@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { LiveComposerTools } from "./LiveComposerTools";
 import { useI18n } from "@/i18n";
 import { LiveAutomation } from "./LiveAutomation";
 
@@ -38,6 +40,7 @@ export function LiveWorkspace() {
   const [scope, setScope] = useState("personal");
   const [due, setDue] = useState("");
   const [question, setQuestion] = useState("");
+  const [document, setDocument] = useState<{ name: string; text: string } | null>(null);
   const [answer, setAnswer] = useState("");
   const [model, setModel] = useState<string | null>(null);
   const [models, setModels] = useState<string[]>([]);
@@ -131,6 +134,8 @@ export function LiveWorkspace() {
                 await call("guardian/pause", { paused: !paused });
                 setAnswer("");
                 setMemoryIds([]);
+                setDocument(null);
+                if ("speechSynthesis" in window) window.speechSynthesis.cancel();
                 setApiKey("");
                 setProviderConsent(false);
                 setMemories([]);
@@ -150,6 +155,7 @@ export function LiveWorkspace() {
                 setQuestion("");
                 setMemories([]);
                 setMemoryIds([]);
+                setDocument(null);
                 setApiKey("");
                 setProviderConsent(false);
                 setMemoryText("");
@@ -543,15 +549,25 @@ export function LiveWorkspace() {
               {model.startsWith("byok/") && (
                 <p className="text-sm text-muted-foreground">
                   {t(
-                    "Your request and selected memories will be sent to the chosen provider. Provider charges may apply.",
+                    "Your request, attachment and selected memories will be sent to the chosen provider. Provider charges may apply.",
                   )}
                 </p>
               )}
-              <Input
+              <Textarea
                 aria-label={t("Ask a question")}
                 value={question}
                 onChange={(e) => setQuestion(e.target.value)}
                 maxLength={6000}
+              />
+              <LiveComposerTools
+                busy={busy}
+                document={document}
+                onDocument={setDocument}
+                onTranscript={(transcript) => {
+                  setQuestion((draft) =>
+                    (draft ? draft + " " + transcript : transcript).slice(0, 6000),
+                  );
+                }}
               />
               <Button
                 disabled={busy || !question.trim()}
@@ -562,8 +578,10 @@ export function LiveWorkspace() {
                       prompt: question,
                       modelId: model,
                       memoryIds,
+                      documentText: document?.text ?? "",
                     });
                     setAnswer(r.text);
+                    setDocument(null);
                     setMemoryIds([]);
                   })
                 }

@@ -1621,6 +1621,22 @@ export const es: Record<string, string> = {
   "Save encrypted key": "Guardar clave cifrada",
   "Disconnect provider": "Desconectar proveedor",
   "Provider not yet available.": "Proveedor aún no disponible.",
-  "Your request and selected memories will be sent to the chosen provider. Provider charges may apply.":
-    "Tu solicitud y memorias seleccionadas se enviarán al proveedor elegido. Pueden aplicar cargos.",
+  "Your request, attachment and selected memories will be sent to the chosen provider. Provider charges may apply.":
+    "Tu solicitud, documento y memorias seleccionadas se enviarán al proveedor elegido. Pueden aplicar cargos.",
+  "Dictation unavailable. Check microphone permission or type instead.":
+    "Dictado no disponible. Verifica el permiso del micrófono o escribe.",
+  "Choose a small TXT, MD, CSV or JSON document.":
+    "Selecciona un documento TXT, MD, CSV o JSON pequeño.",
+  "Document is empty, too large or unreadable.":
+    "El documento está vacío, es demasiado grande o no se puede leer.",
+  "Dictation uses your browser's speech service. Review your draft before sending.":
+    "El dictado usa el servicio de voz de tu navegador. Revisa el texto antes de enviarlo.",
+  "Dictation language": "Idioma del dictado",
+  "Stop dictation": "Detener dictado",
+  "Start dictation": "Iniciar dictado",
+  "Dictation is not supported here.": "El dictado no es compatible aquí.",
+  "Attach a plain-text document": "Adjuntar un documento de texto",
+  "Up to 8,000 characters. The selected text is sent only when you submit your request.":
+    "Hasta 8.000 caracteres. El texto seleccionado solo se envía al enviar tu solicitud.",
+  "Remove document": "Quitar documento",
 };
