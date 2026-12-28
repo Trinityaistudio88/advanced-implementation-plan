@@ -1,4 +1,5 @@
 import type { SQL } from "bun";
+import { allowChild, allowInvocation } from "./studio-policy";
 import {
   buildRequest,
   CONNECTORS,
@@ -30,7 +31,13 @@ import type { OperationIdentity } from "./operations";
 const json = (code: string, status = 200, extra: object = {}) =>
   Response.json(
     { code, ...extra },
-    { status, headers: { "cache-control": "no-store", "x-content-type-options": "nosniff" } },
+    {
+      status,
+      headers: {
+        "cache-control": "no-store",
+        "x-content-type-options": "nosniff",
+      },
+    },
   );
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const uuid = (v: unknown): v is string =>
@@ -54,6 +61,7 @@ async function request(tx: SQL, who: OperationIdentity, tier: Tier, body: Input)
   const id = tool as ToolId;
   const input = parseInput(id, body["input"]);
   if (!input) return json("invalid_input", 400);
+  if (!(await allowInvocation(tx, requestId, "action"))) return json("workflow_stopped", 409);
   const [existing] = await tx`SELECT id FROM actions WHERE request_id=${requestId}`;
   if (existing) return json("duplicate_request", 409, { id: existing.id });
   const [recent] =
@@ -93,9 +101,10 @@ async function request(tx: SQL, who: OperationIdentity, tier: Tier, body: Input)
 }
 
 async function command(tx: SQL, who: OperationIdentity, id: string, verb: string, body: Input) {
-  const [a] = await tx`SELECT status,digest,risk FROM actions WHERE id=${id} FOR UPDATE`;
+  const [a] = await tx`SELECT status,digest,risk,request_id FROM actions WHERE id=${id} FOR UPDATE`;
   if (!a) return json("not_found", 404);
   if (verb === "approve") {
+    if (!(await allowChild(tx, a.request_id))) return json("workflow_stopped", 409);
     if (a.status !== "awaiting_approval") return json("illegal_state", 409);
     if ((await control(tx, who)).stopped) return json("actions_stopped", 409);
     // The customer approves the exact values they were shown, not merely an identifier.
@@ -152,7 +161,11 @@ function catalogueTools(provider: Provider, before: StoredTool[] = []): StoredTo
     const tool = {
       name,
       description: o.description,
-      inputSchema: { required: o.required, optional: o.optional ?? [], path: o.path },
+      inputSchema: {
+        required: o.required,
+        optional: o.optional ?? [],
+        path: o.path,
+      },
       destructiveHint: false,
     };
     const hash = toolHash(tool);
@@ -224,7 +237,9 @@ async function startGoogle(tx: SQL, who: OperationIdentity) {
   const verifier = randomSecret();
   await tx`INSERT INTO oauth_attempts(state_hash,customer_id,workspace_id,verifier)
     VALUES(${sha256(state)},${who.customer_id},${who.workspace_id},${verifier})`;
-  return json("redirect", 200, { url: await authorizationUrl(app, appUrl, state, verifier) });
+  return json("redirect", 200, {
+    url: await authorizationUrl(app, appUrl, state, verifier),
+  });
 }
 
 /** The provider call happens between two short transactions, never while holding a lock. */
@@ -315,7 +330,10 @@ async function overview(tx: SQL, who: OperationIdentity, tier: Tier) {
       })),
     })),
     googleAvailable: !!googleApp(),
-    actions: actions.map((a: { input: unknown }) => ({ ...a, input: fromJson(a.input) })),
+    actions: actions.map((a: { input: unknown }) => ({
+      ...a,
+      input: fromJson(a.input),
+    })),
     connections: connections.map((c: { tools: unknown }) => ({
       ...c,
       tools: fromJson<StoredTool[]>(c.tools).map(
@@ -342,7 +360,10 @@ async function detail(tx: SQL, id: string) {
     FROM action_evidence WHERE action_id=${id} ORDER BY created_at,kind`;
   return json("ok", 200, {
     action: { ...a, input: fromJson<ActionInput>(a.input) },
-    events: events.map((e: { detail: unknown }) => ({ ...e, detail: fromJson(e.detail) })),
+    events: events.map((e: { detail: unknown }) => ({
+      ...e,
+      detail: fromJson(e.detail),
+    })),
     evidence,
   });
 }

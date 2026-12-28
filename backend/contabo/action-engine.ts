@@ -1,4 +1,5 @@
 import type { SQL } from "bun";
+import { allowChild } from "./studio-policy";
 import {
   actionLimits,
   canMove,
@@ -162,8 +163,15 @@ async function claim(
     const [busy] = await tx`SELECT count(*)::int AS n FROM actions WHERE status='executing'`;
     if (busy.n) return null;
     const [a] =
-      await tx`SELECT id,tool,input,risk,digest,approved_at FROM actions WHERE status='queued' ORDER BY created_at LIMIT 1 FOR UPDATE`;
+      await tx`SELECT a.id,a.tool,a.input,a.risk,a.digest,a.approved_at,a.request_id FROM actions a
+      WHERE a.status='queued' AND NOT EXISTS(
+        SELECT 1 FROM workflow_invocations i JOIN workflow_runs r ON r.id=i.run_id
+        JOIN workflows f ON f.id=r.workflow_id
+        WHERE i.request_id=a.request_id AND (r.status NOT IN ('queued','running','waiting')
+          OR r.generation<>i.generation OR NOT f.enabled OR f.archived_at IS NOT NULL))
+      ORDER BY a.created_at LIMIT 1 FOR UPDATE OF a`;
     if (!a) return null;
+    if (!(await allowChild(tx, a.request_id))) return null;
     const tool = a.tool as ToolId;
     const input = fromJson<ActionInput>(a.input);
     const refuse = async (code: string) => (await move(tx, who, a.id, "failed", code), null);
@@ -195,7 +203,13 @@ async function claim(
       updated_at=now() WHERE id=${a.id}`;
     const [{ attempt }] = await tx`SELECT attempt FROM actions WHERE id=${a.id}`;
     await note(tx, who, a.id, "executing", { attempt });
-    return { id: a.id, tool, input, attempt, ...(connection ? { connection } : {}) };
+    return {
+      id: a.id,
+      tool,
+      input,
+      attempt,
+      ...(connection ? { connection } : {}),
+    };
   });
 }
 
@@ -237,11 +251,12 @@ export async function runActions(
   const timeout = setTimeout(() => stop.abort(), tool.timeoutMs);
   const watch = setInterval(() => {
     void scoped(db, who, async (tx) => {
-      const [row] = await tx`SELECT 1 FROM actions a JOIN workspaces w ON w.id=a.workspace_id
+      const [row] =
+        await tx`SELECT a.request_id FROM actions a JOIN workspaces w ON w.id=a.workspace_id
         LEFT JOIN action_controls c ON c.workspace_id=a.workspace_id
         WHERE a.id=${job.id} AND a.status='executing' AND NOT w.paused AND NOT COALESCE(c.stopped,false)
         AND NOT EXISTS(SELECT 1 FROM action_events e WHERE e.action_id=a.id AND e.kind='cancel_requested')`;
-      if (!row) stop.abort();
+      if (!row || !(await allowChild(tx, row.request_id))) stop.abort();
     }).catch(() => console.error(JSON.stringify({ event: "stop_check_failed", action: job.id })));
   }, options.pollMs ?? 1000);
   const started = Date.now();

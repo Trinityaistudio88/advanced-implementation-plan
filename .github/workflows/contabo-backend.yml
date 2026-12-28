@@ -27,6 +27,8 @@ jobs:
           printf 'TRINITY_BROWSER_TOKEN=%s\nTRINITY_ONE_DB_OWNER_PASSWORD=%s\nTRINITY_ONE_DB_APP_PASSWORD=%s\nSTRIPE_TEST_PRICE_IDS_JSON={}\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" > .env
       - run: docker compose config --quiet
       - run: docker compose up -d --build --wait
+      - name: Isolate deterministic fixtures from background consumers
+        run: docker compose stop worker mission-worker action-worker
       - run: docker compose exec -T api bun test backend/contabo/isolation.test.ts backend/contabo/runtime.test.ts backend/contabo/automation.test.ts backend/contabo/memory.test.ts backend/contabo/credits.test.ts backend/contabo/connections.test.ts backend/contabo/workforce.test.ts backend/contabo/studio.test.ts
       - name: Browser and MCP actions inside the worker image
         run: docker compose --profile test run --rm --build action-tests

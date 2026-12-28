@@ -1,3 +1,5 @@
+import { parseInput, TOOLS, type ToolId } from "../actions/registry";
+
 /** Workflow definitions are data, never code. The runtime and the simulator share `advance`,
  * so what a dry run shows is what the engine does. */
 export const NODE_TYPES = [
@@ -61,6 +63,10 @@ export interface NodeState {
   attempt?: number;
   startedAt?: string;
   tokens?: number;
+  requestId?: string;
+  inputTokens?: number;
+  outputTokens?: number;
+  reservedTokens?: number;
 }
 export type States = Record<string, NodeState>;
 export interface Context {
@@ -68,9 +74,19 @@ export interface Context {
   steps: States;
 }
 
-export const LIMITS = { nodes: 30, edges: 60, text: 4000, waitMinutes: 7 * 24 * 60 };
+export const LIMITS = {
+  nodes: 30,
+  edges: 60,
+  text: 4000,
+  waitMinutes: 7 * 24 * 60,
+};
 
 const ID = /^[a-z][a-z0-9_]{0,31}$/;
+const forbidden = (id: string) => Object.hasOwn(Object.prototype, id);
+const pathValid = (path: unknown): path is string =>
+  typeof path === "string" &&
+  /^(input|steps\.[a-z][a-z0-9_]{0,31}\.output)(\.[a-zA-Z0-9_]+)*$/.test(path) &&
+  !path.split(".").some(forbidden);
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === "object" && !Array.isArray(v);
 const isText = (v: unknown, max = LIMITS.text): v is string =>
@@ -82,6 +98,7 @@ const hasTemplate = (v: unknown) => JSON.stringify(v ?? "").includes("{{");
 export function lookup(context: Context, path: string): unknown {
   let value: unknown = context;
   for (const key of path.split(".")) {
+    if (forbidden(key)) return undefined;
     if (!isRecord(value) && !Array.isArray(value)) return undefined;
     if (!Object.hasOwn(value, key)) return undefined;
     value = (value as Record<string, unknown>)[key];
@@ -117,12 +134,18 @@ function nodeError(node: WorkflowNode): string | null {
   switch (node.type) {
     case "condition":
       return isText(c["left"], 200) &&
+        pathValid(c["left"]) &&
         OPERATORS.includes(c["op"] as Condition["op"]) &&
-        (c["op"] === "exists" || typeof c["right"] === "string")
+        (c["op"] === "exists" ||
+          (typeof c["right"] === "string" && c["right"].length <= LIMITS.text))
         ? null
         : "condition_incomplete";
     case "ai":
-      return isText(c["instructions"]) ? null : "instructions_required";
+      return isText(c["instructions"]) &&
+        (c["data"] === undefined ||
+          (typeof c["data"] === "string" && c["data"].length <= LIMITS.text))
+        ? null
+        : "instructions_required";
     case "agent":
       return isText(c["objective"]) ? null : "objective_required";
     case "approval":
@@ -142,7 +165,9 @@ function nodeError(node: WorkflowNode): string | null {
       // Destinations must be written by a person. Data from earlier steps may only fill the
       // arguments of a connected-app call, so fetched content cannot redirect a request.
       const { arguments: _args, ...fixed } = input;
-      return hasTemplate(c["tool"]) || hasTemplate(fixed) ? "destination_must_be_fixed" : null;
+      if (hasTemplate(c["tool"]) || hasTemplate(fixed)) return "destination_must_be_fixed";
+      if (!Object.hasOwn(TOOLS, String(c["tool"]))) return "unknown_tool";
+      return parseInput(c["tool"] as ToolId, input) ? null : "invalid_action_input";
     }
   }
 }
@@ -156,18 +181,34 @@ export function validate(raw: unknown): string[] {
   if (edges.length > LIMITS.edges) return ["edge_count"];
   const errors: string[] = [];
   const { maxTokens } = raw as unknown as Definition;
-  if (maxTokens !== undefined && !(Number.isInteger(maxTokens) && maxTokens > 0))
+  if (
+    maxTokens !== undefined &&
+    !(Number.isSafeInteger(maxTokens) && maxTokens > 0 && maxTokens <= 1_000_000)
+  )
     errors.push("invalid_budget");
   if (!isRecord(trigger) || !["manual", "schedule", "webhook"].includes(trigger.type))
     errors.push("invalid_trigger");
   else if (trigger.type === "schedule" && !validSchedule(trigger.schedule))
     errors.push("invalid_schedule");
+  else if (trigger.overlap !== undefined && !["skip", "queue"].includes(trigger.overlap))
+    errors.push("invalid_overlap");
   const ids = new Set<string>();
   for (const node of nodes) {
-    if (!isRecord(node) || typeof node.id !== "string" || !ID.test(node.id))
+    if (!isRecord(node) || typeof node.id !== "string" || !ID.test(node.id) || forbidden(node.id))
       return ["invalid_node_id"];
     if (ids.has(node.id)) errors.push(`${node.id}:duplicate_id`);
     ids.add(node.id);
+    if (
+      node.position !== undefined &&
+      (!isRecord(node.position) ||
+        typeof node.position.x !== "number" ||
+        !Number.isFinite(node.position.x) ||
+        typeof node.position.y !== "number" ||
+        !Number.isFinite(node.position.y))
+    )
+      errors.push(`${node.id}:invalid_position`);
+    if (maxTokens !== undefined && node.type === "agent")
+      errors.push(`${node.id}:delegated_budget_not_supported`);
     if (!NODE_TYPES.includes(node.type) || !isRecord(node.config) || !isText(node.label, 80))
       errors.push(`${node.id}:invalid_node`);
     else {
@@ -188,6 +229,28 @@ export function validate(raw: unknown): string[] {
     if (!allowed.includes(branch)) errors.push(`${e.from}:invalid_branch`);
   }
   if (!errors.length && !order(nodes, edges)) errors.push("cycle");
+  if (!errors.length) {
+    for (const node of nodes) {
+      const ancestors = new Set<string>();
+      const visit = (id: string) => {
+        for (const edge of edges.filter((e) => e.to === id)) {
+          if (ancestors.has(edge.from)) continue;
+          ancestors.add(edge.from);
+          visit(edge.from);
+        }
+      };
+      visit(node.id);
+      const paths: string[] = [];
+      if (node.type === "condition") paths.push(String(node.config["left"]));
+      const serialized = JSON.stringify(node.config);
+      for (const ref of serialized.matchAll(REFERENCE)) paths.push(ref[1]!);
+      for (const path of paths) {
+        if (!pathValid(path)) errors.push(`${node.id}:invalid_reference`);
+        else if (path.startsWith("steps.") && !ancestors.has(path.split(".")[1]!))
+          errors.push(`${node.id}:unbound_reference`);
+      }
+    }
+  }
   return errors;
 }
 
@@ -223,7 +286,7 @@ export function advance(definition: Definition, states: States) {
   const ready: string[] = [];
   const skipped: string[] = [];
   for (const id of order(definition.nodes, definition.edges) ?? []) {
-    if (next[id]) continue;
+    if (Object.hasOwn(next, id)) continue;
     const incoming = definition.edges.filter((e) => e.to === id);
     if (!incoming.every((e) => next[e.from] && SETTLED.includes(next[e.from]!.status))) continue;
     const reachable =
@@ -247,7 +310,8 @@ export function advance(definition: Definition, states: States) {
   const unhandled = definition.nodes.some(
     (n) =>
       next[n.id]?.status === "failed" &&
-      !definition.edges.some((e) => e.from === n.id && e.when === "failure"),
+      (["reconciliation_required", "child_outcome_unresolved"].includes(next[n.id]?.error ?? "") ||
+        !definition.edges.some((e) => e.from === n.id && e.when === "failure")),
   );
   const outcome = finished ? (unhandled ? ("failed" as const) : ("completed" as const)) : null;
   return { ready, skipped, outcome };
@@ -335,10 +399,15 @@ export function nextRun(schedule: Schedule, after: Date): Date {
       minute,
     );
     if (!schedule.days.includes(new Date(wall).getUTCDay())) continue;
-    // Two corrections converge on the zone offset, including DST boundaries.
-    let instant = wall - (local(wall) - wall);
-    instant -= local(instant) - wall;
-    if (instant > after.getTime()) return new Date(instant);
+    // Compute possible offsets from either side of the date. Verify the exact local time.
+    // A nonexistent wall time is skipped; an ambiguous wall time fires once at the earlier instant.
+    const offsets = new Set([wall - 86400000, wall, wall + 86400000].map((t) => local(t) - t));
+    const instants = [...offsets]
+      .map((zoneOffset) => wall - zoneOffset)
+      .filter((instant) => local(instant) === wall)
+      .sort((a, b) => a - b);
+    const instant = instants[0];
+    if (instant !== undefined && instant > after.getTime()) return new Date(instant);
   }
   throw new Error("no_next_run");
 }

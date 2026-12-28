@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  advance,
   interpolate,
   nextRun,
   simulate,
@@ -109,5 +110,50 @@ describe("reuse and review", () => {
     expect(twice.nodes[3]!.config["message"]).toBe("{{steps.brief_2.output}}");
     expect(validate(twice)).toEqual([]);
     expect(diff(once, twice)).toMatchObject({ added: ["brief_2", "send_2"], removed: [] });
+  });
+});
+
+describe("production admission", () => {
+  it("rejects reserved IDs, unsupported tools, and unbound references", () => {
+    expect(validate(flow([note("constructor")]))).toContain("invalid_node_id");
+    const action = {
+      id: "a",
+      type: "action" as const,
+      label: "a",
+      config: {
+        tool: "shell",
+        input: { url: "https://example.com/" },
+      },
+    };
+    expect(validate(flow([action]))).toContain("a:unknown_tool");
+    expect(
+      validate(flow([note("a"), { ...note("b"), config: { message: "{{steps.a.output}}" } }])),
+    ).toContain("b:unbound_reference");
+  });
+  it("disallows unbudgeted nested agent work inside a capped graph", () => {
+    const d = { ...TEMPLATES.find((t) => t.id === "research_report")!.definition, maxTokens: 1000 };
+    expect(validate(d)).toContain("team:delegated_budget_not_supported");
+  });
+  it("does not classify an ambiguous effect as successful after a recovery branch", () => {
+    const d = flow([note("a"), note("rescue")], [{ from: "a", to: "rescue", when: "failure" }]);
+    expect(
+      advance(d, {
+        a: { status: "failed", error: "reconciliation_required" },
+        rescue: { status: "completed" },
+      }).outcome,
+    ).toBe("failed");
+  });
+  it("skips a nonexistent DST hour, and fires an ambiguous hour only once", () => {
+    const daily = { at: "02:30", timezone: "America/New_York", days: [0, 1, 2, 3, 4, 5, 6] };
+    expect(nextRun(daily, new Date("2027-03-14T05:00:00Z")).toISOString()).toBe(
+      "2027-03-15T06:30:00.000Z",
+    );
+    const fall = { ...daily, at: "01:30" };
+    expect(nextRun(fall, new Date("2027-11-07T04:00:00Z")).toISOString()).toBe(
+      "2027-11-07T05:30:00.000Z",
+    );
+    expect(nextRun(fall, new Date("2027-11-07T05:31:00Z")).toISOString()).toBe(
+      "2027-11-08T06:30:00.000Z",
+    );
   });
 });

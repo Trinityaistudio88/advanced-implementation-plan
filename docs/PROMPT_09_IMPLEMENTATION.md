@@ -52,3 +52,41 @@ OpenTelemetry. Nothing is deployed.
   `x-trinity-signature`, the hex HMAC-SHA256 of `timestamp.event.body` with the workflow secret.
   Publishing a webhook workflow needs `TRINITY_BYOK_VAULT_KEY`.
 - Plans: Pro and Omni. Limits: 10/50 workflows, 100/500 runs per day, 30 steps.
+
+## Slice 09A — Runtime integrity and certification gates
+
+Implemented in this change; production rollout remains gated on isolated PostgreSQL CI,
+frontend CI, schema-upgrade rehearsal and owner-authorized deployment.
+
+- Serialize admission, leases, approval decisions and cancellation through the existing workspace
+  lock. Check current workspace tier, pause, enabled state and pinned generation at execution time.
+- Record model and delegated-effect intents before requesting external work. Refuse new work
+  for a stopped parent. Do not infer a successful effect from incomplete or unverified evidence.
+- Bind approvals to the pinned version, node, generation, message digest, pending status and
+  seven-day expiration; a child action cannot be approved through the workflow approval endpoint.
+- Archive deleted workflows, preserving versions, runs and events. Cancel pending children
+  transactionally, including durable intents whose child ID was never checkpointed. Already
+  submitted external effects cannot be guaranteed reversible.
+- Reserve a conservative UTF-8 byte/framing bound plus output capacity before each model request.
+  Serialize capped AI steps to release unused capacity between them; provider-reported usage
+  settles the ledger. Unexpected or interrupted usage requires reconciliation rather than blind
+  replay. This is not a provider-specific tokenizer or a currency budget. Delegated agent nodes
+  in capped graphs are rejected until nested budget propagation exists.
+- Validate action inputs against the authoritative registry, disallow unbound graph references,
+  reject prototype IDs and invalid positions/limits, and define deterministic DST gap/fold policy.
+- The dry-run endpoint accepts explicit samples and failure injection, never invokes real tools,
+  and returns a simulated trace. Run readback includes redacted invocation and approval metadata.
+- Deterministic integration fixtures run with production consumers stopped in the disposable CI
+  stack; explicit concurrent claim regression coverage tests multi-worker contention.
+- Migration: back up and verify no orphaned pinned version references before applying the updated
+  Contabo schema. Existing pending approvals lacking an approval row acquire one on the next
+  eligible worker poll. Test a restored database before deployment. Never apply to production
+  implicitly.
+
+### Remaining gates (not claimed implemented by 09A)
+
+Reusable, versioned skill registry and nested subworkflows; canonical reconciliation UX;
+compensation for irreversible effects; per-provider/currency budgets and delegated allocation;
+event connectors, dead-letter/operator observability, controlled loops/map-reduce, staging and
+release management, production load/security tests, native-device commissioning and real external
+provider evidence. The existing graph is intentionally a bounded DAG, not a general code runner.
