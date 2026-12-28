@@ -2,7 +2,14 @@ import type { SQL } from "bun";
 import type { Tier } from "../../src/domain/types";
 import { insert } from "../../src/domain/workflow/edit";
 import { validate, type Definition, type States } from "../../src/domain/workflow/graph";
-import { describeSkill, parseBundle, SKILL_LIMITS } from "../../src/domain/workflow/skill";
+import {
+  describeSkill,
+  failedExamples,
+  parseBundle,
+  parseExamples,
+  SKILL_LIMITS,
+  type SkillExample,
+} from "../../src/domain/workflow/skill";
 import { sha256 } from "./action-engine";
 import type { OperationIdentity } from "./operations";
 
@@ -19,10 +26,10 @@ const sized = (value: unknown) => JSON.stringify(value ?? null).length <= 16000;
 
 export async function listSkills(tx: SQL) {
   const skills =
-    await tx`SELECT s.id,s.name,s.description,s.created_at,l.version,l.definition,r.state,
+    await tx`SELECT s.id,s.name,s.description,s.created_at,l.version,l.definition,l.examples,r.state,
       (SELECT jsonb_agg(v.version ORDER BY v.version DESC) FROM workflow_skill_versions v WHERE v.skill_id=s.id) AS versions
       FROM workflow_skills s
-      JOIN LATERAL (SELECT version,definition,source_run_id FROM workflow_skill_versions v
+      JOIN LATERAL (SELECT version,definition,examples,source_run_id FROM workflow_skill_versions v
         WHERE v.skill_id=s.id ORDER BY v.version DESC LIMIT 1) l ON true
       LEFT JOIN workflow_runs r ON r.id=l.source_run_id
       WHERE s.archived_at IS NULL ORDER BY s.created_at DESC`;
@@ -31,14 +38,17 @@ export async function listSkills(tx: SQL) {
       definition,
       state,
       versions,
+      examples,
       ...s
     }: {
+      examples: unknown;
       definition: unknown;
       state: unknown;
       versions: unknown;
     }) => ({
       ...s,
       versions: fromJson(versions),
+      examples: fromJson<SkillExample[]>(examples),
       manifest: describeSkill(fromJson<Definition>(definition)),
       // Measured on the run the latest version was saved from; null when it was not saved from one.
       provenTokens: state
@@ -79,12 +89,13 @@ export async function studioSkills(
       await tx`SELECT id,name,description,archived_at FROM workflow_skills WHERE id=${id}`;
     if (!skill) return json("not_found", 404);
     const versions =
-      await tx`SELECT version,definition,digest,created_at FROM workflow_skill_versions
+      await tx`SELECT version,definition,examples,digest,created_at FROM workflow_skill_versions
       WHERE skill_id=${id} ORDER BY version DESC`;
     return json("ok", 200, {
       skill,
-      versions: versions.map((v: { definition: unknown }) => ({
+      versions: versions.map((v: { definition: unknown; examples: unknown }) => ({
         ...v,
+        examples: fromJson(v.examples),
         definition: fromJson(v.definition),
       })),
     });
@@ -142,22 +153,35 @@ export async function studioSkills(
   // Three sources, one path: the draft on screen, a successful run, or an imported file.
   let { name, description = "", definition: source } = body;
   let runId: string | null = null;
+  let examples = body["examples"];
   if (body["bundle"] !== undefined) {
     const bundle = parseBundle(body["bundle"]);
     if (!bundle) return json("invalid_skill_file", 400);
     ({ name, description = "", definition: source } = bundle);
+    examples = bundle.examples;
   } else if (body["runId"] !== undefined) {
     const run = await provenRun(tx, body["runId"]);
     if (!run) return json("run_not_successful", 409);
     ({ id: runId, definition: source } = run);
   }
+  // A new version keeps the previous steps and examples unless the request replaces them.
+  const [previous] = id
+    ? await tx`SELECT definition,examples FROM workflow_skill_versions WHERE skill_id=${id}
+        ORDER BY version DESC LIMIT 1`
+    : [];
+  if (previous) source ??= fromJson(previous.definition);
+  const tested = parseExamples(examples ?? (previous ? fromJson(previous.examples) : []));
+  if (!tested || !sized(tested)) return json("invalid_examples", 400);
   if (!sized(source)) return json("invalid_workflow", 400);
   const errors = validate(source);
   if (errors.length) return json("invalid_workflow", 400, { errors });
   // Triggers belong to the host workflow. Reusable content can never carry a webhook or schedule.
   const definition: Definition = { ...(source as Definition), trigger: { type: "manual" } };
+  const failed = failedExamples(definition, tested);
+  if (failed.length) return json("skill_tests_failed", 409, { failed });
   const serialized = JSON.stringify(definition);
-  const digest = sha256(serialized);
+  // Without examples the digest is that of the steps alone, as before they existed.
+  const digest = sha256(tested.length ? serialized + JSON.stringify(tested) : serialized);
   let skillId = id;
   if (!skillId) {
     if (typeof name !== "string" || !name.trim() || name.trim().length > SKILL_LIMITS.name)
@@ -186,7 +210,7 @@ export async function studioSkills(
     return json("unchanged", 200, { id: skillId, version: last.version, digest });
   const version = (last?.version ?? 0) + 1;
   if (version > 50) return json("skill_version_limit", 409);
-  await tx`INSERT INTO workflow_skill_versions(skill_id,customer_id,workspace_id,version,definition,digest,source_run_id)
-    VALUES(${skillId},${who.customer_id},${who.workspace_id},${version},${serialized}::text::jsonb,${digest},${runId})`;
+  await tx`INSERT INTO workflow_skill_versions(skill_id,customer_id,workspace_id,version,definition,digest,source_run_id,examples)
+    VALUES(${skillId},${who.customer_id},${who.workspace_id},${version},${serialized}::text::jsonb,${digest},${runId},${JSON.stringify(tested)}::text::jsonb)`;
   return json("saved", 201, { id: skillId, version, digest });
 }

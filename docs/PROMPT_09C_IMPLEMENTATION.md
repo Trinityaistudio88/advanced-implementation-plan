@@ -204,3 +204,12 @@ Pull request #9 (`claude/persistent-runtime-09c`) and the follow-up from
 - `backend/contabo/backup.sh` and `RECOVERY.md`. A backup and restore was rehearsed against a local
   PostgreSQL 16; it has not been run on the production server, and no schedule is installed there.
 - Upgrading needs `automation-schema.sql` applied again (adds `worker_heartbeats`).
+
+## Skill examples and activation
+
+- A skill version stores up to 10 examples (input and optional required text). Each is a dry run;
+  a version that fails one is refused. They travel with exported skill files.
+- "Use the <name> skill" (English or Spanish) returns that skill as a draft without a model call.
+  It still has to be reviewed and published.
+- Not built: typed input and output schemas, and skills restricted to one agent.
+- Upgrading needs `studio-schema.sql` applied again (adds `examples`).

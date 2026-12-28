@@ -7,6 +7,7 @@ import {
   type Definition,
   type States,
 } from "../../src/domain/workflow/graph";
+import { requestedSkill } from "../../src/domain/workflow/skill";
 import { TEMPLATES } from "../../src/domain/workflow/templates";
 import { hasFeature } from "../../src/domain/entitlements";
 import type { Tier } from "../../src/domain/types";
@@ -367,6 +368,22 @@ async function generate(db: SQL, who: OperationIdentity, tier: Tier, body: Input
     return json("invalid_request", 400);
   const current = body["definition"];
   if (current !== undefined && !small(current)) return json("invalid_request", 400);
+  if (current === undefined) {
+    // Asking for a saved skill by name needs no model: it becomes a draft to review and publish.
+    const saved: { id: string; name: string; version: number }[] = await scoped(
+      db,
+      who,
+      listSkills,
+    );
+    const skill = requestedSkill(objective, saved);
+    if (skill)
+      return scoped(db, who, async (tx) => {
+        const [row] = await tx`SELECT definition FROM workflow_skill_versions
+          WHERE skill_id=${skill.id} AND version=${skill.version}`;
+        const definition = fromJson<Definition>(row.definition);
+        return json("ok", 200, { name: skill.name, definition, skillId: skill.id });
+      });
+  }
   const result = await call(db, who, tier, {
     requestId: crypto.randomUUID(),
     system: `Design a workflow. Reply with JSON only: {"name":string,"definition":{"schema":1,"trigger":{"type":"manual"|"webhook"|"schedule","schedule":{"at":"HH:MM","timezone":IANA,"days":[0-6]}},"nodes":[{"id":lowercase_id,"type":T,"label":string,"config":{}}],"edges":[{"from":id,"to":id,"when":"success"|"failure"|"true"|"false"}]}}.
