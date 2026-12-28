@@ -24,6 +24,7 @@ import { hasFeature } from "../../src/domain/entitlements";
 import type { Tier } from "../../src/domain/types";
 import { digestOf, mcpTool, move, note, sha256, toolHash, type StoredTool } from "./action-engine";
 import { authorizationUrl, exchangeCode, googleApp, randomSecret } from "./google-oauth";
+import { authorized, grant, listAuthorizations, revoke } from "./authorizations";
 import { seal, vaultConfig } from "./connections";
 import { scoped } from "./gateway";
 import type { OperationIdentity } from "./operations";
@@ -91,13 +92,18 @@ async function request(tx: SQL, who: OperationIdentity, tier: Tier, body: Input)
   if (!hasFeature(tier, risk > 1 ? "actions.write" : "actions.read"))
     return json("upgrade_required", 403);
   const digest = digestOf(id, input, definition);
-  const status = decision === "automatic" ? "queued" : "awaiting_approval";
+  const standing =
+    decision === "approval" &&
+    (await authorized(tx, { tool: id, input, digest, risk }, definition));
+  const approved = decision === "automatic" || standing;
+  const status = approved ? "queued" : "awaiting_approval";
   const [row] =
     await tx`INSERT INTO actions(customer_id,workspace_id,request_id,tool,input,risk,digest,status,approved_at)
     VALUES(${who.customer_id},${who.workspace_id},${requestId},${id},${JSON.stringify(input)}::text::jsonb,${risk},${digest},${status},
-    ${decision === "automatic" ? new Date().toISOString() : null}) RETURNING id`;
-  await note(tx, who, row.id, "requested", { decision, risk });
-  return json(status, 201, { id: row.id, digest, risk, decision });
+    ${approved ? new Date().toISOString() : null}) RETURNING id`;
+  const how = standing ? "standing_authorization" : decision;
+  await note(tx, who, row.id, "requested", { decision: how, risk });
+  return json(status, 201, { id: row.id, digest, risk, decision: how });
 }
 
 async function command(tx: SQL, who: OperationIdentity, id: string, verb: string, body: Input) {
@@ -113,6 +119,32 @@ async function command(tx: SQL, who: OperationIdentity, id: string, verb: string
     await tx`UPDATE actions SET approved_at=now() WHERE id=${id}`;
     await move(tx, who, id, "queued");
     return json("queued");
+  }
+  if (verb === "authorize") {
+    if (a.status !== "awaiting_approval" && a.status !== "completed")
+      return json("illegal_state", 409);
+    if (body["digest"] !== a.digest) return json("approval_mismatch", 409);
+    const [shown] = await tx`SELECT tool,input FROM actions WHERE id=${id}`;
+    const input = fromJson<ActionInput>(shown.input);
+    let definition = "";
+    if (usesConnection(shown.tool as ToolId)) {
+      const call = input as { connectionId: string; tool: string };
+      const found = await mcpTool(tx, call.connectionId, call.tool);
+      if (!found) return json("tool_unavailable", 404);
+      definition = found.tool.hash;
+      // The connected tool changed since this action was shown.
+      if (digestOf(shown.tool as ToolId, input, definition) !== a.digest)
+        return json("approval_mismatch", 409);
+    }
+    const result = await grant(
+      tx,
+      who,
+      { tool: shown.tool, input, digest: a.digest, risk: a.risk },
+      definition,
+      body["uses"],
+      body["days"],
+    );
+    return json(result.code, result.status, result.id ? { id: result.id } : {});
   }
   if (verb === "cancel") {
     // A running action is only signalled; its worker records the evidence and what is known.
@@ -148,6 +180,7 @@ async function setStop(tx: SQL, who: OperationIdentity, stopped: boolean) {
   await control(tx, who);
   await tx`UPDATE action_controls SET stopped=${stopped} WHERE workspace_id=${who.workspace_id}`;
   if (stopped) {
+    await revoke(tx, null);
     const open = await tx`SELECT id FROM actions WHERE status IN ('queued','awaiting_approval')`;
     for (const a of open) await move(tx, who, a.id, "cancelled", "emergency_stop");
   }
@@ -420,6 +453,8 @@ export async function actions(
           },
         });
       }
+      if (path === "/v1/actions/authorizations")
+        return json("ok", 200, { authorizations: await listAuthorizations(tx) });
       if ((m = route(path, "/:id"))) return detail(tx, m[1]!);
       return json("not_found", 404);
     }
@@ -431,11 +466,17 @@ export async function actions(
       const [row] = await tx`DELETE FROM action_watches WHERE id=${m[1]!} RETURNING id`;
       return row ? json("removed") : json("not_found", 404);
     }
+    if ((m = route(path, "/authorizations/:id/revoke")))
+      return (await revoke(tx, m[1]!)).length ? json("revoked") : json("not_found", 404);
     if ((m = route(path, "/:id/delete"))) return command(tx, who, m[1]!, "delete", body);
     if ((m = route(path, "/connections/:id/disconnect")))
       return connectionCommand(tx, m[1]!, "disconnect", body);
     if (w.paused) return json("not_authorized", 403);
     if (path === "/v1/actions") return request(tx, who, tier, body);
+    if ((m = route(path, "/:id/authorize"))) {
+      if (!hasFeature(tier, "actions.write")) return json("upgrade_required", 403);
+      return command(tx, who, m[1]!, "authorize", body);
+    }
     if (path === "/v1/actions/oauth/google/start") return startGoogle(tx, who);
     if (path === "/v1/actions/watches") return saveWatch(tx, who, tier, body);
     if (path === "/v1/actions/autonomy") {

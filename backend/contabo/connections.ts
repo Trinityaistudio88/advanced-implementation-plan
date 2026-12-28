@@ -1,3 +1,4 @@
+import { NoProviderExecution } from "../../src/server/intelligence-router.server";
 import type { SQL } from "bun";
 import type { OperationIdentity } from "./operations";
 import type { GatewayResult } from "../../src/server/intelligence-router.server";
@@ -142,6 +143,10 @@ export async function connections(
   });
 }
 
+/** Statuses that mean the request was turned away, so nothing ran and nothing was billed.
+ * Anything else, including server errors and timeouts, stays unknown and is never retried. */
+export const rejectedBeforeExecution = (status: number) => [401, 403, 404, 429].includes(status);
+
 /** Fixed official endpoints only. No redirected credentials or unverified usage. */
 export async function providerInference(
   provider: Provider,
@@ -197,7 +202,10 @@ export async function providerInference(
     headers,
     body: JSON.stringify(body),
   });
-  if (!r.ok) throw new Error("provider_unverified");
+  if (!r.ok) {
+    if (rejectedBeforeExecution(r.status)) throw new NoProviderExecution("provider_rejected");
+    throw new Error("provider_unverified");
+  }
   const data = await r.json();
   let text: unknown;
   let input: number, output: number, cachedInput: number;

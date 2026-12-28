@@ -1,0 +1,145 @@
+# Prompt 09C — persistent runtime
+
+This is **not** the whole of Prompt 09C. Nothing is merged or deployed, no production database was
+touched, and no scenario is certified as VERIFIED because nothing has run against live services.
+
+## 1–2. Starting point and gaps (main at d2a66fb)
+
+Already there: durable runs with leases, idempotent delegation, approvals bound to a digest,
+version pinning, signed webhooks, simple schedules, one model gateway, the actions engine,
+workforce missions, a skill registry and page watching.
+
+Missing: spending limits, cron, nested and repeating steps, memory step, failure handling, event
+triggers, standing permissions, long-running objectives, an evidence check, repair suggestions,
+corrections that change later behaviour, quiet hours, an overview screen, run traces and provider
+fallback. The review covered the automation, gateway, mission, memory, action and notification
+paths; it was not a line-by-line audit of the repository.
+
+## 3. Architectural decisions
+
+| Question                 | Chosen                                                                     | Rejected                                                                        |
+| ------------------------ | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| Orchestration            | Extend the Postgres engine                                                 | A new queue or Temporal (second source of truth); a separate app                |
+| Budget                   | Check in `reserve` under the workspace row lock                            | Per-caller checks; a second ledger                                              |
+| Money                    | Operator-set prices; unpriced models refused under a money limit           | Built-in price list that goes stale                                             |
+| Failover                 | Only when a provider turned the call away before running                   | Retrying unknown outcomes (double billing); switching a customer's own provider |
+| Nested and repeated work | Child runs of the same engine                                              | Inlined graphs (lose version pinning)                                           |
+| Events                   | Watch a read-only action; follow another run                               | New per-service pollers                                                         |
+| Standing permission      | Limited uses and days, bound to exact arguments (reads may bind to a tool) | Blanket "always allow"                                                          |
+| Objective "done"         | Owner attaches completed runs; a second model may only advise              | Completing on a model's word                                                    |
+| Repair                   | Suggest a draft; code refuses new effects or a changed approval path       | Self-publishing fixes                                                           |
+| Learning                 | Owner-saved notes per automation                                           | Silent self-modification                                                        |
+| Traces                   | Read the existing journals; root run id is the trace id                    | A second event store                                                            |
+
+Data flow: trigger → `startRun` → worker lease → node → (model: `gateway.reserve` → budget →
+provider) / (effect: action engine → approval or standing permission) / (child: `startRun`) →
+`finish` → breaker, follow-up runs, notification → inbox (quiet hours) and Command Center.
+
+## 4–6. Files
+
+Created: `backend/contabo/authorizations.ts`, `backend/contabo/budget.ts`, `backend/contabo/command.ts`, `backend/contabo/inbox-preferences.ts`, `backend/contabo/objective-verify.ts`, `backend/contabo/objectives.ts`, `backend/contabo/persistent.test.ts`, `backend/contabo/studio-learning.ts`, `backend/contabo/studio-lifecycle.ts`, `backend/contabo/studio-testkit.ts`, `backend/contabo/studio-trace.ts`, `backend/contabo/studio-watch.ts`, `src/domain/objectives.ts`, `src/domain/quiet-hours.ts`, `src/domain/workflow/cron.ts`, `src/domain/workflow/failure.ts`, `src/domain/workflow/repair.ts`, `src/integrations/LiveAuthorizations.tsx`, `src/integrations/LiveBudget.tsx`, `src/integrations/LiveCommand.tsx`, `src/integrations/LiveInboxPreferences.tsx`, `src/integrations/LiveLessons.tsx`, `src/integrations/LiveObjectives.tsx`, `src/test/quiet-hours.test.ts`, `src/test/repair.test.ts`, `src/test/schedule.test.ts`.
+
+Modified: `.github/workflows/contabo-backend.yml`, `backend/contabo/actions-schema.sql`, `backend/contabo/actions.ts`, `backend/contabo/automation-schema.sql`, `backend/contabo/automation.ts`, `backend/contabo/connections.ts`, `backend/contabo/gateway.ts`, `backend/contabo/intelligence-schema.sql`, `backend/contabo/intelligence.ts`, `backend/contabo/memory.ts`, `backend/contabo/mission-engine.ts`, `backend/contabo/server.ts`, `backend/contabo/studio-engine.ts`, `backend/contabo/studio-schema.sql`, `backend/contabo/studio.test.ts`, `backend/contabo/studio.ts`, `src/domain/workflow/edit.ts`, `src/domain/workflow/graph.ts`, `src/i18n/es.ts`, `src/integrations/LiveActions.tsx`, `src/integrations/LiveAutomation.tsx`, `src/integrations/LiveStudio.tsx`, `src/integrations/LiveWorkspace.tsx`.
+
+Consolidated: run start, suspend and cascade logic moved to `studio-lifecycle.ts`; test fixtures
+moved to `studio-testkit.ts`. No package dependencies were added.
+
+## 7. Database migrations
+
+As the schema owner, back up, then run `intelligence-schema.sql`, `automation-schema.sql`,
+`actions-schema.sql` and `studio-schema.sql`, then restart the API and workers. All are additive
+and safe to re-run. New tables: `workspace_budgets`, `objectives`, `objective_workflows`,
+`objective_events`, `workflow_lessons`, `action_authorizations`, `inbox_preferences`, each with
+forced row-level security. Rehearsed on PostgreSQL 16 (production uses 17): schema from `main`,
+seeded with workflows and runs, upgraded twice, rows preserved, tests run afterwards. To roll
+back, stop workers first: old code does not know about child runs.
+
+## 8. API (tenant-scoped, session authenticated)
+
+| Route                                                                                   | Purpose                                                                     |
+| --------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `GET, POST /v1/budget`                                                                  | Token and USD-cent limits: `daily`, `monthly`, `dailyCents`, `monthlyCents` |
+| `GET, POST /v1/objectives`                                                              | List; create                                                                |
+| `POST /v1/objectives/:id/link\|evidence\|update\|complete\|abandon\|verify`             | Objective commands; `verify` is advisory                                    |
+| `POST /v1/studio/workflows/:id/resume-triggers`                                         | Re-arm a suspended automation                                               |
+| `GET /v1/studio/runs/:id/trace`                                                         | Run tree with model, action and mission spans                               |
+| `POST /v1/studio/runs/:id/repair`                                                       | Suggested draft; saves nothing                                              |
+| `GET, POST /v1/studio/workflows/:id/lessons`, `POST /v1/studio/lessons/:id/delete`      | Owner notes                                                                 |
+| `POST /v1/actions/:id/authorize`, `GET /v1/actions/authorizations`, `POST …/:id/revoke` | Standing permissions                                                        |
+| `POST /v1/automation/preferences`                                                       | Quiet hours, digest time, timezone                                          |
+| `GET /v1/command`                                                                       | Overview                                                                    |
+
+Operator setting: `TRINITY_MODEL_PRICES_JSON` = `{"model-id":{"input":1,"output":2}}` in USD per
+million tokens. Without it, a money limit blocks all model calls.
+
+## 9–14. Capabilities
+
+- Agents: unchanged; workflows still delegate to workforce missions. No Hermes adapter.
+- Workflows: `recall`, `workflow` and `each` steps; "if it fails, run"; cron; GitHub webhooks;
+  watching a read; starting after another automation; nesting depth 3; 20 items per repeat.
+- Recovery: lease takeover, idempotent children and events, failure breaker, emergency stop
+  (also revokes standing permissions). Unknown outcomes are never replayed.
+- Security: tenant isolation on every new table; repair guard; model output never grants
+  permission; risk 4–5 actions cannot be pre-authorized.
+- Autonomy: level 0 is `ask_always`, level 1 `read_automatically`, level 2 standing permissions.
+  Levels 3 and 4 are not implemented.
+- Frontend: Command Center, objectives, budgets, standing permissions, lessons, quiet hours,
+  Spanish strings. No canvas or Pulse work.
+- Mobile: layouts use the existing responsive components. Not checked on a phone.
+
+## 15–17. Tests, CI, deployment
+
+| Check                                                     | Result                                    |
+| --------------------------------------------------------- | ----------------------------------------- |
+| `bun run test`                                            | 210 passed                                |
+| Backend integration tests (local Postgres)                | 86 passed, 1 intermittent failure (below) |
+| `tsc` (web and backend)                                   | Clean                                     |
+| `bun run lint`                                            | 0 errors, 15 warnings                     |
+| `bun run build`                                           | Succeeded                                 |
+| New screens in a real browser; accessibility; performance | Not run                                   |
+| Deployment                                                | None                                      |
+
+CI results for the latest commit are on the pull request.
+
+Intermittent tests in `runtimes/actions.test.ts`: "MCP tools start disabled…" also fails on
+unchanged `main` (8 of 10 runs in one sample, 3 of 10 on this branch). "A watched page notifies
+once…" failed once in about 40 runs on this branch and never in 10 on `main`; it could not be
+reproduced, so its cause is unknown.
+
+## 18–19. External integrations and blockers
+
+| Item                                   | What is needed                                                    |
+| -------------------------------------- | ----------------------------------------------------------------- |
+| Push notifications                     | Push keys and a service worker, which the repository rules forbid |
+| Device events, cross-device bridge     | A device client                                                   |
+| Hermes adapter                         | A separately hosted, isolated Hermes runtime                      |
+| Live email, calendar and GitHub checks | Real accounts and authorization                                   |
+
+Not implemented: morning briefing across mail and calendar, automatic pull requests, canvas and
+Pulse work, autonomy levels 3–4, general prompt-injection certification.
+
+Limits: recalled text stays in run history after the memory is deleted; recall is a literal match;
+repairs of flows with approvals may change labels and settings but not the shape.
+
+## 20. References
+
+Branch `claude/persistent-runtime-09c`, pull request #9. The final commit is the pull request head.
+
+## Certification matrix (§23)
+
+| Scenario                | Status                          | Evidence or gap                                                       |
+| ----------------------- | ------------------------------- | --------------------------------------------------------------------- |
+| A Morning briefing      | PARTIAL                         | Schedules, digest; no mail or calendar aggregation                    |
+| B GitHub inspection     | PARTIAL                         | Signed GitHub events start runs; no repair-and-PR flow                |
+| C Background execution  | IMPLEMENTED — NOT LIVE VERIFIED | Server worker                                                         |
+| D Worker failure        | IMPLEMENTED — NOT LIVE VERIFIED | Lease takeover tests                                                  |
+| E Provider failure      | IMPLEMENTED — NOT LIVE VERIFIED | Fallback test with simulated provider                                 |
+| F Cross-device approval | PARTIAL                         | Server-side approvals; no push or device bridge                       |
+| G Skill creation        | PARTIAL                         | Existing registry, unchanged                                          |
+| H Learning              | IMPLEMENTED — NOT LIVE VERIFIED | Owner note reaches the next model step (test)                         |
+| I Spending protection   | IMPLEMENTED — NOT LIVE VERIFIED | Token and money ceiling tests                                         |
+| J Malicious instruction | PARTIAL                         | Recalled text treated as data, repair guard; not certified in general |
+| K Duplicate webhook     | IMPLEMENTED — NOT LIVE VERIFIED | Idempotency tests                                                     |
+| L Emergency stop        | IMPLEMENTED — NOT LIVE VERIFIED | Runs, schedules, events, permissions                                  |
+| M Restart recovery      | IMPLEMENTED — NOT LIVE VERIFIED | State in Postgres; no full restart drill                              |
+| N Version migration     | IMPLEMENTED — NOT LIVE VERIFIED | Pinned versions; local upgrade rehearsal                              |

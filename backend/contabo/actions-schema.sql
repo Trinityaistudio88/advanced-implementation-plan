@@ -68,8 +68,18 @@ CREATE TABLE IF NOT EXISTS action_evidence (
  created_at timestamptz NOT NULL DEFAULT now(),
  FOREIGN KEY(customer_id,workspace_id,action_id) REFERENCES actions(customer_id,workspace_id,id) ON DELETE CASCADE
 );
+CREATE TABLE IF NOT EXISTS action_authorizations (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ customer_id uuid NOT NULL, workspace_id uuid NOT NULL,
+ tool text NOT NULL, summary text NOT NULL, scope text NOT NULL,
+ max_uses integer NOT NULL CHECK(max_uses BETWEEN 1 AND 100),
+ used integer NOT NULL DEFAULT 0 CHECK(used<=max_uses),
+ expires_at timestamptz NOT NULL, revoked_at timestamptz,
+ created_at timestamptz NOT NULL DEFAULT now(),
+ FOREIGN KEY(customer_id,workspace_id) REFERENCES workspaces(customer_id,id) ON DELETE CASCADE
+);
 DO $$ DECLARE tbl text; BEGIN
- FOREACH tbl IN ARRAY ARRAY['mcp_connections','oauth_attempts','action_watches','action_controls','actions','action_events','action_evidence'] LOOP
+ FOREACH tbl IN ARRAY ARRAY['mcp_connections','oauth_attempts','action_watches','action_controls','actions','action_events','action_evidence','action_authorizations'] LOOP
  EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY',tbl);
  EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY',tbl);
  EXECUTE format('DROP POLICY IF EXISTS tenant_scope ON %I',tbl);
@@ -81,5 +91,6 @@ GRANT SELECT,INSERT,UPDATE ON action_controls TO trinity_one_app;
 GRANT SELECT,INSERT,UPDATE,DELETE ON actions,action_watches TO trinity_one_app;
 GRANT SELECT,INSERT,DELETE ON oauth_attempts,action_evidence TO trinity_one_app;
 GRANT SELECT,INSERT ON action_events TO trinity_one_app;
+GRANT SELECT,INSERT,UPDATE ON action_authorizations TO trinity_one_app;
 GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO trinity_one_app;
 COMMIT;

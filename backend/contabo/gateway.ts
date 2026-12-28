@@ -1,11 +1,22 @@
 import type { SQL } from "bun";
 import { allowChild, allowInvocation } from "./studio-policy";
-import { routeIntelligence, type RouterPorts } from "../../src/server/intelligence-router.server";
+import {
+  NoProviderExecution,
+  routeIntelligence,
+  type RouterPorts,
+} from "../../src/server/intelligence-router.server";
 import type { RoutableModel, TokenUsage } from "../../src/domain/intelligence-router";
 import type { Tier } from "../../src/domain/types";
 import type { OperationIdentity } from "./operations";
 import { creditBalance } from "./credits";
-import { loadConnection, providerInference, vaultConfig, type Provider } from "./connections";
+import { costBound, price, withinBudget } from "./budget";
+import {
+  loadConnection,
+  providerInference,
+  rejectedBeforeExecution,
+  vaultConfig,
+  type Provider,
+} from "./connections";
 
 /** The single route to any model: chat and mission specialists both go through here, so
  * reservation, quota, settlement and ambiguity rules exist exactly once. */
@@ -59,8 +70,13 @@ export function inferencePorts(
     await scoped(db, who, async (tx) => {
       const [row] =
         await tx`UPDATE inference_runs SET status=${status},actual=${actual},usage=${usage ? JSON.stringify(usage) : null}::text::jsonb
-    WHERE id=${id} AND status='reserved' RETURNING id`;
+    WHERE id=${id} AND status='reserved' RETURNING id,model`;
       if (!row) throw new Error("reservation_transition_denied");
+      // Replace the reserved upper bound with what the metered usage cost.
+      const p = usage && price(row.model);
+      if (p)
+        await tx`UPDATE inference_runs SET cost_micros=${Math.ceil(usage.input * p.input + usage.output * p.output)}
+          WHERE id=${id}`;
     });
   };
   return {
@@ -93,6 +109,7 @@ export function inferencePorts(
         const [prior] =
           await tx`SELECT id FROM inference_runs WHERE request_id=${identity.requestId} AND status<>'released'`;
         if (prior) return null;
+        if (!(await withinBudget(tx, maximum, model.id))) return null;
         if (model.mode === "authorized") {
           const [connection] =
             await tx`SELECT version FROM provider_connections WHERE provider=${authorized!.provider}`;
@@ -103,7 +120,7 @@ export function inferencePorts(
           if (BigInt(maximum) > balance.available) return null;
         }
         const [r] =
-          await tx`INSERT INTO inference_runs(customer_id,workspace_id,request_id,model,status,maximum,mode) VALUES(${who.customer_id},${who.workspace_id},${identity.requestId},${model.id},'reserved',${maximum},${model.mode}) ON CONFLICT DO NOTHING RETURNING id`;
+          await tx`INSERT INTO inference_runs(customer_id,workspace_id,request_id,model,status,maximum,mode,cost_micros) VALUES(${who.customer_id},${who.workspace_id},${identity.requestId},${model.id},'reserved',${maximum},${model.mode},${costBound(model.id, maximum)}) ON CONFLICT DO NOTHING RETURNING id`;
         return r?.id ?? null;
       });
     },
@@ -136,6 +153,7 @@ export type CompletionResult =
         | "inference_not_configured"
         | "unauthorized"
         | "unavailable"
+        | "budget_exceeded"
         | "reconciliation_required";
     };
 export type Complete = typeof complete;
@@ -170,6 +188,10 @@ export async function complete(
     outputWeight: 1000,
     cacheWeight: 1000,
   };
+  // Another operator-configured model is tried only when the caller named none and the first
+  // was refused before running. A customer's own provider is never swapped for another.
+  const fallback = !input.modelId && !credential;
+  const candidates = fallback ? config!.models.map((id) => ({ ...model, id })) : [model];
   const ports = inferencePorts(
     db,
     who,
@@ -205,7 +227,10 @@ export async function complete(
           stream: false,
         }),
       });
-      if (!r.ok) throw new Error("gateway_unverified");
+      if (!r.ok) {
+        if (rejectedBeforeExecution(r.status)) throw new NoProviderExecution("gateway_rejected");
+        throw new Error("gateway_unverified");
+      }
       const data = await r.json(),
         answer = data.choices?.[0]?.message?.content,
         usage = data.usage;
@@ -238,11 +263,11 @@ export async function complete(
     {
       task: "chat",
       preferredModel: model.id,
-      allowFallback: false,
+      allowFallback: fallback,
       maxInputTokens: input.maxInputTokens,
       maxOutputTokens: input.maxOutputTokens,
     },
-    [model],
+    candidates,
     input.message,
   );
   return result.ok
@@ -252,5 +277,15 @@ export async function complete(
         text: result.result.text,
         usage: result.result.usage,
       }
-    : { ok: false, code: result.code };
+    : {
+        ok: false,
+        // The router only says "unavailable"; name the ceiling so nobody retries into it.
+        code:
+          result.code === "unavailable" &&
+          !(await scoped(db, who, (tx) =>
+            withinBudget(tx, (input.maxInputTokens + input.maxOutputTokens) * 1000, chosen),
+          ))
+            ? "budget_exceeded"
+            : result.code,
+      };
 }

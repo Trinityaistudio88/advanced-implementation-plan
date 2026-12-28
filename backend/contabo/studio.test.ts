@@ -1,78 +1,27 @@
-import { SQL } from "bun";
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import type { Definition } from "../../src/domain/workflow/graph";
-import { TEMPLATES } from "../../src/domain/workflow/templates";
-import { scoped, type Complete } from "./gateway";
-import { studio, webhook } from "./studio";
-import { runWorkflows } from "./studio-engine";
+import { scoped } from "./gateway";
+import { webhook } from "./studio";
+import {
+  answer,
+  api,
+  db,
+  fixture,
+  getRun,
+  inbox,
+  later,
+  model,
+  prompts,
+  publish,
+  runIt,
+  says,
+  template,
+  tick,
+  type Who,
+  setupStudioEnvironment,
+} from "./studio-testkit";
 
-const db = new SQL({
-  hostname: Bun.env["DB_HOST"] ?? "database",
-  database: Bun.env["DB_NAME"] ?? "trinity_one",
-  username: Bun.env["DB_USER"] ?? "trinity_one_app",
-  password: Bun.env["DB_PASSWORD"] ?? "",
-  max: 6,
-});
-const saved = { ...Bun.env };
-beforeAll(() => {
-  Bun.env["TRINITY_BYOK_VAULT_KEY"] = "7".repeat(64);
-});
-afterAll(async () => {
-  Object.assign(Bun.env, saved);
-  await db.close();
-});
-
-/** Stands in for the model gateway, which has its own tests. */
-let reply: () => Awaited<ReturnType<Complete>>;
-let prompts: string[] = [];
-const model: Complete = async (_db, _who, _tier, input) => {
-  prompts.push(input.message);
-  return reply();
-};
-const says = (text: string) => () => ({
-  ok: true as const,
-  modelId: "m",
-  text,
-  usage: { input: 3, output: 4, cachedInput: 0 },
-});
-
-async function fixture(tier = "pro") {
-  const [c] =
-    await db`INSERT INTO customers(email) VALUES(${crypto.randomUUID() + "@test.invalid"}) RETURNING id`;
-  const [w] =
-    await db`INSERT INTO workspaces(customer_id,tier) VALUES(${c.id},${tier}) RETURNING id`;
-  reply = says("a summary");
-  prompts = [];
-  return { customer_id: c.id as string, workspace_id: w.id as string };
-}
-type Who = Awaited<ReturnType<typeof fixture>>;
-
-async function api(who: Who, path: string, body?: object) {
-  const url = "/v1/studio" + path;
-  const req = new Request(
-    "https://unit.test" + url,
-    body ? { method: "POST", body: JSON.stringify(body) } : {},
-  );
-  const res = (await studio(db, req, who, url, model))!;
-  return { status: res.status, body: await res.json() };
-}
-async function publish(who: Who, definition: Definition) {
-  const created = await api(who, "/workflows", { name: "Flow", definition });
-  const published = await api(who, `/workflows/${created.body.id}/publish`, {});
-  return { id: created.body.id as string, published };
-}
-const runIt = (who: Who, id: string, input: object = {}) =>
-  api(who, `/workflows/${id}/run`, { requestId: crypto.randomUUID(), input });
-const tick = (who: Who, at?: Date) => runWorkflows(db, who, "test", model, at);
-const later = (ms: number) => new Date(Date.now() + ms);
-const getRun = async (who: Who, id: string) => (await api(who, `/runs/${id}`)).body;
-const template = (id: string) => structuredClone(TEMPLATES.find((t) => t.id === id)!.definition);
-const inbox = (who: Who) =>
-  scoped(
-    db,
-    who,
-    async (tx) => tx`SELECT title,body FROM workspace_notifications ORDER BY created_at`,
-  );
+setupStudioEnvironment();
 
 test("branches follow the condition and notify exactly once", async () => {
   const who = await fixture();
@@ -171,7 +120,7 @@ test("temporary model failures retry, permanent ones fail and can be retried", a
   const who = await fixture();
   const { id } = await publish(who, oneStep);
   const run = (await runIt(who, id)).body.id;
-  reply = () => ({ ok: false, code: "unavailable" });
+  answer(() => ({ ok: false, code: "unavailable" }));
   await tick(who);
   expect((await getRun(who, run)).run.status).toBe("running");
   expect(await tick(who)).toBe(0); // backoff not yet due
@@ -181,7 +130,7 @@ test("temporary model failures retry, permanent ones fail and can be retried", a
   expect(failed.run.status).toBe("failed");
   expect(prompts).toHaveLength(3);
   expect((await inbox(who)).length).toBe(1);
-  reply = says("recovered");
+  answer(says("recovered"));
   await api(who, `/runs/${run}/retry`, {});
   await tick(who, later(63_000));
   expect((await getRun(who, run)).run.state.think).toMatchObject({
@@ -276,15 +225,17 @@ test("isolation, entitlement and generation boundaries hold", async () => {
   expect((await api(essential, "/workflows", { name: "x", definition: oneStep })).body.code).toBe(
     "upgrade_required",
   );
-  reply = says(JSON.stringify({ name: "Made", definition: oneStep }));
+  answer(says(JSON.stringify({ name: "Made", definition: oneStep })));
   expect((await api(who, "/generate", { objective: "summarize things" })).body.name).toBe("Made");
-  reply = says(
-    JSON.stringify({
-      definition: {
-        ...oneStep,
-        nodes: [{ id: "x", type: "shell", label: "x", config: {} }],
-      },
-    }),
+  answer(
+    says(
+      JSON.stringify({
+        definition: {
+          ...oneStep,
+          nodes: [{ id: "x", type: "shell", label: "x", config: {} }],
+        },
+      }),
+    ),
   );
   expect((await api(who, "/generate", { objective: "run a command" })).body.code).toBe(
     "generation_invalid",
@@ -383,9 +334,9 @@ test("uncertain model outcome blocks replay even if a failure branch exists", as
   const who = await fixture();
   const { id } = await publish(who, oneStep);
   const run = (await runIt(who, id)).body.id;
-  reply = () => {
+  answer(() => {
     throw new Error("response interrupted");
-  };
+  });
   await tick(who, later(1000));
   expect((await getRun(who, run)).run.state.think.error).toBe("reconciliation_required");
   expect((await api(who, `/runs/${run}/retry`, {})).body.code).toBe("reconciliation_required");

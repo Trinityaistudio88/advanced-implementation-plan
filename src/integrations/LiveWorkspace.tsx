@@ -7,6 +7,9 @@ import { useI18n } from "@/i18n";
 import { LiveAutomation } from "./LiveAutomation";
 import { LiveActions } from "./LiveActions";
 import { LiveStudio } from "./LiveStudio";
+import { LiveCommand } from "./LiveCommand";
+import { LiveBudget } from "./LiveBudget";
+import { LiveObjectives } from "./LiveObjectives";
 import { LiveWorkforce } from "./LiveWorkforce";
 import { callApi } from "./api";
 import { connectLive } from "./live/adapter";
@@ -207,9 +210,12 @@ export function LiveWorkspace() {
       )}
       {state === "ready" && (
         <>
+          <LiveCommand />
           <LiveWorkforce />
           <LiveActions />
           <LiveStudio />
+          <LiveObjectives />
+          <LiveBudget />
           <div className="grid gap-2">
             <h3 className="font-semibold">{t("Plan an action")}</h3>
             <Input

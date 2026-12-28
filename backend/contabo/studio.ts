@@ -9,15 +9,16 @@ import {
 import { TEMPLATES } from "../../src/domain/workflow/templates";
 import { hasFeature } from "../../src/domain/entitlements";
 import type { Tier } from "../../src/domain/types";
-import { move, note, sha256 } from "./action-engine";
-import { transition } from "./mission-engine";
+import { sha256 } from "./action-engine";
 import { canExecuteStudio, lockWorkspace, overQuota, studioLimits } from "./studio-policy";
 import { seal, unseal, vaultConfig } from "./connections";
 import { complete, scoped, type Complete } from "./gateway";
 import { randomSecret } from "./google-oauth";
 import type { OperationIdentity } from "./operations";
-import { event, startRun } from "./studio-engine";
+import { cascade, event, startRun, withdraw } from "./studio-lifecycle";
 import { listSkills, studioSkills } from "./studio-skills";
+import { trace } from "./studio-trace";
+import { lessonRoutes, repair } from "./studio-learning";
 
 const json = (code: string, status = 200, extra: object = {}) =>
   Response.json(
@@ -44,7 +45,7 @@ const small = (v: unknown) => JSON.stringify(v ?? {}).length <= 16_000;
 
 async function overview(tx: SQL, canWrite: boolean) {
   const workflows =
-    await tx`SELECT id,name,draft,active_version,enabled,next_at FROM workflows WHERE archived_at IS NULL ORDER BY updated_at DESC`;
+    await tx`SELECT id,name,draft,active_version,enabled,next_at,suspended_at FROM workflows WHERE archived_at IS NULL ORDER BY updated_at DESC`;
   const runs =
     await tx`SELECT r.id,r.workflow_id,r.version,r.status,r.state,r.created_at,r.updated_at,w.name,
       COALESCE((SELECT jsonb_agg(a.node_id) FROM workflow_approvals a WHERE a.run_id=r.id
@@ -106,6 +107,12 @@ async function save(tx: SQL, who: OperationIdentity, tier: Tier, body: Input, id
   return json("saved", 201, { id: row.id, errors: validate(draft) });
 }
 
+/** Schedules wait for their slot; a watch takes its baseline reading straight away. */
+function firstDue({ trigger }: Definition) {
+  if (trigger.type === "schedule") return nextRun(trigger.schedule!, new Date()).toISOString();
+  return trigger.type === "watch" ? new Date().toISOString() : null;
+}
+
 /** Makes one version the live one and arms its trigger. */
 async function activate(
   tx: SQL,
@@ -114,9 +121,9 @@ async function activate(
   version: number,
   definition: Definition,
 ) {
-  const scheduled = definition.trigger.type === "schedule";
-  const next = scheduled ? nextRun(definition.trigger.schedule!, new Date()).toISOString() : null;
-  await tx`UPDATE workflows SET active_version=${version},enabled=true,next_at=${next},updated_at=now() WHERE id=${id}`;
+  await tx`UPDATE workflows SET active_version=${version},enabled=true,next_at=${firstDue(definition)},
+    watch_action=NULL,watch_digest=NULL,watch_failures=0,watch_error=NULL,
+    suspended_at=NULL,resumed_at=now(),updated_at=now() WHERE id=${id}`;
   if (definition.trigger.type !== "webhook") return {};
   const [w] = await tx`SELECT hook_nonce FROM workflows WHERE id=${id}`;
   return w.hook_nonce ? {} : rotateHook(tx, who, id);
@@ -149,6 +156,21 @@ async function workflowCommand(
     const draft = fromJson<Definition>(w.draft);
     const errors = validate(draft);
     if (errors.length) return json("invalid_workflow", 400, { errors });
+    // Nested targets must exist in this workspace; a workflow can never call itself.
+    const references = [
+      ...draft.nodes
+        .filter((n) => n.type === "workflow" || n.type === "each")
+        .map((n) => [n.id, String(n.config["workflowId"])] as const),
+      ...(draft.onFailure ? [["failure", draft.onFailure] as const] : []),
+      ...(draft.trigger.type === "after"
+        ? [["trigger", draft.trigger.after!.workflowId] as const]
+        : []),
+    ];
+    for (const [where, target] of references) {
+      const [found] =
+        await tx`SELECT id FROM workflows WHERE id=${target} AND id<>${id} AND archived_at IS NULL`;
+      if (!found) return json("invalid_workflow", 400, { errors: [`${where}:workflow_required`] });
+    }
     const [last] =
       await tx`SELECT COALESCE(max(version),0)::int AS v FROM workflow_versions WHERE workflow_id=${id}`;
     // Refuse to publish an event trigger that could never be verified.
@@ -179,8 +201,20 @@ async function workflowCommand(
     const runs = await tx`UPDATE workflow_runs SET status='paused',lease_owner=NULL,
       lease_expires_at=NULL,updated_at=now() WHERE workflow_id=${id}
       AND status IN ('queued','running','waiting') RETURNING id`;
-    for (const run of runs) await event(tx, who, run.id, "workflow_disabled");
+    for (const run of runs) {
+      await event(tx, who, run.id, "workflow_disabled");
+      await cascade(tx, who, run.id, "pause");
+    }
     return json("disabled");
+  }
+  if (verb === "resume-triggers") {
+    if (!w.suspended_at) return json("illegal_state", 409);
+    const [v] = await tx`SELECT definition FROM workflow_versions
+      WHERE workflow_id=${id} AND version=${w.active_version}`;
+    const { trigger } = fromJson<Definition>(v.definition);
+    await tx`UPDATE workflows SET suspended_at=NULL,resumed_at=now(),watch_action=NULL,
+      watch_failures=0,next_at=${firstDue({ trigger } as Definition)} WHERE id=${id}`;
+    return json("resumed");
   }
   if (verb === "rotate-hook") return json("ok", 200, await rotateHook(tx, who, id));
   if (verb === "delete") {
@@ -193,7 +227,10 @@ async function workflowCommand(
       await event(tx, who, run.id, "workflow_archived");
     }
     const history = await tx`SELECT id FROM workflow_runs WHERE workflow_id=${id}`;
-    for (const run of history) await withdraw(tx, who, run.id);
+    for (const run of history) {
+      await withdraw(tx, who, run.id);
+      await cascade(tx, who, run.id, "cancel");
+    }
     return json("deleted");
   }
   if (verb === "run") {
@@ -227,14 +264,21 @@ async function runCommand(tx: SQL, who: OperationIdentity, id: string, verb: str
     return json(status);
   };
   const open = ["queued", "running", "waiting"].includes(run.status);
-  if (verb === "pause" && open) return set("paused");
+  if (verb === "pause" && open) {
+    const result = await set("paused");
+    await cascade(tx, who, id, "pause");
+    return result;
+  }
   if (verb === "resume" && run.status === "paused") {
     if (!run.enabled || run.archived_at) return json("workflow_disabled", 409);
-    return set("queued");
+    const result = await set("queued");
+    await cascade(tx, who, id, "resume");
+    return result;
   }
   if (verb === "cancel" && (open || run.status === "paused" || run.status === "failed")) {
     const result = await set("cancelled");
     await withdraw(tx, who, id);
+    await cascade(tx, who, id, "cancel");
     return result;
   }
   if (verb === "retry" && run.status === "failed") {
@@ -284,34 +328,6 @@ async function runCommand(tx: SQL, who: OperationIdentity, id: string, verb: str
   return json("illegal_state", 409);
 }
 
-/** Cancel children in the SAME workspace-locked transaction as the parent transition.
- * The invocation is persisted before delegation, so even a child whose result was never
- * checkpointed can be found. Legacy refs are included for safe upgrades. */
-async function withdraw(tx: SQL, who: OperationIdentity, runId: string) {
-  const [run] = await tx`SELECT state FROM workflow_runs WHERE id=${runId}`;
-  const legacy = Object.values(fromJson<States>(run?.state ?? {}))
-    .filter((s) => s.status !== "completed" && s.ref && new RegExp(`^${UUID}$`).test(s.ref))
-    .map((s) => s.ref!);
-  const actionRows = await tx`SELECT a.id,a.status FROM actions a
-    WHERE (a.id IN (SELECT value::uuid FROM jsonb_array_elements_text(${JSON.stringify(legacy)}::text::jsonb)) OR EXISTS(SELECT 1 FROM workflow_invocations i
-      WHERE i.run_id=${runId} AND i.kind='action' AND i.request_id=a.request_id))
-    AND a.status IN ('queued','awaiting_approval','executing') FOR UPDATE`;
-  for (const a of actionRows) {
-    if (a.status === "executing") await note(tx, who, a.id, "cancel_requested", { runId });
-    else await move(tx, who, a.id, "cancelled", "workflow_cancelled");
-  }
-  const missions = await tx`SELECT m.id FROM missions m
-    WHERE (m.id IN (SELECT value::uuid FROM jsonb_array_elements_text(${JSON.stringify(legacy)}::text::jsonb)) OR EXISTS(SELECT 1 FROM workflow_invocations i
-      WHERE i.run_id=${runId} AND i.kind='agent' AND i.request_id=m.request_id))
-    AND m.status NOT IN ('completed','partially_completed','failed','cancelled','expired') FOR UPDATE`;
-  for (const m of missions)
-    if (await transition(tx, who, m.id, "cancelled", "workflow_cancelled"))
-      await tx`UPDATE mission_tasks SET status='cancelled' WHERE mission_id=${m.id}
-        AND status IN ('queued','running','needs_review')`;
-  await tx`UPDATE workflow_approvals SET status='cancelled',decided_at=now()
-    WHERE run_id=${runId} AND status='pending'`;
-}
-
 /** The model only proposes a draft; validation and publication stay with code and the customer. */
 async function generate(db: SQL, who: OperationIdentity, tier: Tier, body: Input, call: Complete) {
   const objective = body["objective"];
@@ -322,7 +338,7 @@ async function generate(db: SQL, who: OperationIdentity, tier: Tier, body: Input
   const result = await call(db, who, tier, {
     requestId: crypto.randomUUID(),
     system: `Design a workflow. Reply with JSON only: {"name":string,"definition":{"schema":1,"trigger":{"type":"manual"|"webhook"|"schedule","schedule":{"at":"HH:MM","timezone":IANA,"days":[0-6]}},"nodes":[{"id":lowercase_id,"type":T,"label":string,"config":{}}],"edges":[{"from":id,"to":id,"when":"success"|"failure"|"true"|"false"}]}}.
-Types and config: condition{left:path,op:"eq"|"neq"|"gt"|"lt"|"contains"|"exists",right}; ai{instructions,data}; agent{objective}; approval{message}; notify{message}; wait{minutes}; action{tool:"browser.read",input:{url}}.
+Types and config: recall{query}; condition{left:path,op:"eq"|"neq"|"gt"|"lt"|"contains"|"exists",right}; ai{instructions,data}; agent{objective}; approval{message}; notify{message}; wait{minutes}; action{tool:"browser.read",input:{url}}; each{items:"{{steps.id.output}}",workflowId} and workflow{workflowId} only when the request names an existing automation id.
 Use {{input.field}} and {{steps.id.output}} for data. No loops. No other node types or tools. Put an approval before anything that shares results.`,
     message: current
       ? `Change this workflow:\n${JSON.stringify(current)}\n\nRequest: ${objective}`
@@ -366,6 +382,12 @@ export async function studio(
     if (!canExecuteStudio(w)) return json("not_authorized", 403);
     return generate(db, who, w!.tier!, body, call);
   }
+  const fix = req.method === "POST" && /^\/v1\/studio\/runs\/([0-9a-f-]{36})\/repair$/.exec(path);
+  if (fix) {
+    const w = await scoped(db, who, (tx) => lockWorkspace(tx, who));
+    if (!canExecuteStudio(w)) return json("not_authorized", 403);
+    return repair(db, who, w!.tier!, fix[1]!, call);
+  }
   return scoped(db, who, async (tx) => {
     const w = await lockWorkspace(tx, who);
     if (!w) return json("not_authorized", 403);
@@ -401,10 +423,16 @@ export async function studio(
     }
     const skillResponse = await studioSkills(tx, who, tier, req.method, path, body);
     if (skillResponse) return skillResponse;
+    const lesson = await lessonRoutes(tx, who, req.method, path, body);
+    if (lesson) return lesson;
     let m: RegExpExecArray | null;
     if (req.method === "GET") {
       if (path === "/v1/studio") return overview(tx, canExecuteStudio(w));
       if (path === "/v1/studio/suggestions") return suggestions(tx);
+      if ((m = route(path, "/runs/:id/trace"))) {
+        const found = await trace(tx, m[1]!);
+        return found ? json("ok", 200, found) : json("not_found", 404);
+      }
       if ((m = route(path, "/runs/:id"))) {
         const [run] =
           await tx`SELECT id,workflow_id,version,status,state,created_at FROM workflow_runs WHERE id=${m[1]!}`;
@@ -440,7 +468,12 @@ export async function studio(
     }
     if (path === "/v1/studio/workflows") return save(tx, who, tier, body, null);
     if ((m = route(path, "/workflows/:id"))) return save(tx, who, tier, body, m[1]!);
-    if ((m = route(path, "/workflows/:id/(publish|rollback|disable|rotate-hook|delete|run)")))
+    if (
+      (m = route(
+        path,
+        "/workflows/:id/(publish|rollback|disable|resume-triggers|rotate-hook|delete|run)",
+      ))
+    )
       return workflowCommand(tx, who, tier, m[1]!, m[2]!, body);
     if ((m = route(path, "/runs/:id/(pause|resume|cancel|retry|approve|reject)")))
       return runCommand(tx, who, m[1]!, m[2]!, body);
@@ -457,19 +490,23 @@ export async function webhook(db: SQL, req: Request, path: string): Promise<Resp
   const [, customer, workspace, id] = HOOK.exec(path)!;
   const who = { customer_id: customer!, workspace_id: workspace! };
   const denied = json("not_authorized", 401);
-  const timestamp = req.headers.get("x-trinity-timestamp") ?? "";
-  const eventId = req.headers.get("x-trinity-event") ?? "";
-  const signature = req.headers.get("x-trinity-signature") ?? "";
   const raw = await req.text();
-  if (req.method !== "POST" || raw.length > 16_000 || !/^[\w-]{1,100}$/.test(eventId))
-    return denied;
-  if (!(Math.abs(Date.now() / 1000 - Number(timestamp)) <= 300)) return denied;
+  const github = req.headers.get("x-hub-signature-256");
+  const timestamp = req.headers.get("x-trinity-timestamp") ?? "";
+  // GitHub does not sign its delivery id, so replays are recognised by the signed body itself.
+  const eventId = github ? sha256(raw) : (req.headers.get("x-trinity-event") ?? "");
+  const signature = github ?? req.headers.get("x-trinity-signature") ?? "";
+  const limit = github ? 100_000 : 16_000;
+  if (req.method !== "POST" || raw.length > limit || !/^[\w-]{1,100}$/.test(eventId)) return denied;
+  if (!github && !(Math.abs(Date.now() / 1000 - Number(timestamp)) <= 300)) return denied;
   const vault = vaultConfig();
   if (!vault) return denied;
   return scoped(db, who, async (tx) => {
     const locked = await lockWorkspace(tx, who);
     if (!canExecuteStudio(locked)) return denied;
-    const [w] = await tx`SELECT w.id,w.active_version,w.hook_nonce,w.hook_ciphertext,s.tier,s.paused
+    const [w] =
+      await tx`SELECT w.id,w.active_version,w.hook_nonce,w.hook_ciphertext,w.suspended_at,s.tier,s.paused,
+      v.definition->'trigger'->>'source' AS source
       FROM workflows w JOIN workspaces s ON s.id=w.workspace_id
       JOIN workflow_versions v ON v.workflow_id=w.id AND v.version=w.active_version
       WHERE w.id=${id!} AND w.enabled AND w.archived_at IS NULL AND v.definition->'trigger'->>'type'='webhook'`;
@@ -481,9 +518,12 @@ export async function webhook(db: SQL, req: Request, path: string): Promise<Resp
       w.hook_nonce,
       w.hook_ciphertext,
     );
-    const expected = new Bun.CryptoHasher("sha256", secret)
-      .update(`${timestamp}.${eventId}.${raw}`)
+    // Each automation accepts exactly one signature format, chosen when it was published.
+    if ((w.source === "github") !== !!github) return denied;
+    const mac = new Bun.CryptoHasher("sha256", secret)
+      .update(github ? raw : `${timestamp}.${eventId}.${raw}`)
       .digest("hex");
+    const expected = github ? "sha256=" + mac : mac;
     if (sha256(expected) !== sha256(signature)) return denied;
     let input: unknown;
     try {
@@ -491,7 +531,14 @@ export async function webhook(db: SQL, req: Request, path: string): Promise<Resp
     } catch {
       return json("invalid_payload", 400);
     }
+    // Only a verified sender learns this, so it can redeliver after the owner resumes.
+    if (w.suspended_at) return json("suspended", 503);
     if (await overQuota(tx, w.tier as Tier)) return json("rate_limited", 429);
+    if (github)
+      input = {
+        event: req.headers.get("x-github-event") ?? "",
+        text: JSON.stringify(input).slice(0, 8000),
+      };
     const run = await startRun(tx, who, w as never, "hook:" + eventId, input);
     return json(run ? "accepted" : "duplicate", 202);
   });

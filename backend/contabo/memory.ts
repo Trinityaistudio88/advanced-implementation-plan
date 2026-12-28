@@ -29,3 +29,12 @@ export async function selectedMemory(db: SQL, who: OperationIdentity, ids: strin
   });
   return result?.context ?? null;
 }
+
+/** Literal, case-insensitive match over nonsensitive memory. Call inside the tenant scope. */
+export async function searchMemory(tx: SQL, query: string) {
+  if (!query.trim()) return [] as string[];
+  const rows = await tx`SELECT content FROM memory_records
+    WHERE consent AND NOT sensitive AND scope='personal' AND position(lower(${query.trim()}) in lower(content))>0
+    ORDER BY created_at DESC LIMIT 5`;
+  return rows.map((r: { content: string }) => r.content);
+}
