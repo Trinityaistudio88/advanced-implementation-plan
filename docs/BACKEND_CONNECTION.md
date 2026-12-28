@@ -1,0 +1,16 @@
+# Connecting the web app to the backend
+
+1. Run `backend/contabo` on your server with Docker Compose and put HTTPS in front of it.
+2. In the web app's server settings set `TRINITY_API_URL=https://<backend-host>`. The browser only ever calls `/v1/*` on the app's own address.
+3. On the backend set `PUBLIC_APP_URL` to the web app's address, plus the email delivery and model settings in `.env.example`.
+4. Sign in under Actions → Live workspace.
+
+Without `TRINITY_API_URL` or a session, the app stays in demonstration mode.
+
+## What is live after sign-in
+
+Chat, personal memory (add, edit, delete), tasks and goals (add, complete), emergency pause, sign-out, plan tier, specialist missions, routines, provider keys and document intelligence (the last three under Actions).
+
+## Not connected
+
+Other screens have no backend yet. On a signed-in account they start empty and refuse actions rather than simulating them. Account data is never written to browser storage. Chat keeps history only for the current page session.
