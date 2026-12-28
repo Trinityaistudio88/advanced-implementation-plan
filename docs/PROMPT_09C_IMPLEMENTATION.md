@@ -128,15 +128,20 @@ million tokens. Without it, a money limit blocks all model calls.
 | `bun run lint`                                | 0 errors, 15 warnings |
 | `bun run build`                               | Succeeded             |
 | New screens in headless Chrome at phone width | Rendered, mocked data |
-| Accessibility audit; performance              | Not run               |
+| axe-core, WCAG 2.2 AA, new live screens       | 0 violations (a)      |
+| Keyboard focus and overflow, same screens     | No issue found (a)    |
+| Screen reader and device testing; performance | Not run               |
 | Deployment                                    | None                  |
+
+(a) Command Center, Studio, Objectives, Automation, limits and authorizations with mocked data in
+headless Chrome at 390 px, dark and light. Automated checks cover only part of WCAG.
 
 CI results for the latest commit are on the pull request.
 
-Intermittent tests in `runtimes/actions.test.ts`: the MCP one is fixed (no failure in 30 full
-runs after the guard change). "A watched page notifies once…" still fails rarely, about once in 30
-full runs and never in 100 runs alone. Its cause is unknown; the test now prints what the worker
-did when it happens.
+Both intermittent tests in `runtimes/actions.test.ts` are fixed. The MCP one was a reused proxy
+connection (see the egress guard). "A watched page notifies once…" raced the clock: a new watch is
+due at the database's `now()`, which can read a millisecond ahead of the test process, so the first
+pass sometimes skipped it.
 
 ## 18–19. External integrations and blockers
 

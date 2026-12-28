@@ -27,6 +27,7 @@ const db = new SQL({
 });
 const VAULT = "a".repeat(64);
 const posts: string[] = [];
+let failNextPage = false;
 let headline = "Opening hours: 9 to 5";
 const authorizations: (string | null)[] = [];
 let toolDescription = "Look up an order";
@@ -42,6 +43,10 @@ const site = Bun.serve({
   hostname: "127.0.0.1",
   async fetch(req) {
     const url = new URL(req.url);
+    if (failNextPage && req.headers.get("host")?.startsWith("shop.")) {
+      failNextPage = false; // one transient failure, then healthy
+      return page("busy", 503);
+    }
     if (req.headers.get("host")?.startsWith("mcp.")) {
       authorizations.push(req.headers.get("authorization"));
       const server = new McpServer({ name: "fixture", version: "1.0.0" });
@@ -503,25 +508,21 @@ test("a watched page notifies once when it changes, and records can be deleted",
   const hour = (n: number) => new Date(Date.now() + n * 3_700_000);
   const notifications = () =>
     scoped(db, who, async (tx) => tx`SELECT body FROM workspace_notifications`);
-  await run(who);
+  // The worker keeps going while there is work, so a failed load is retried in the same pass.
+  // One run per tick left the retry queued behind, which made this test fail at random.
+  const drain = async (at?: Date) => {
+    while (await run(who, at));
+  };
+  failNextPage = true;
+  // A new watch is due at the database's "now", which can read a millisecond ahead of this
+  // process. A real worker picks it up on its next tick; the test must not race it.
+  await drain(new Date(Date.now() + 1000));
+  expect((await api(who, "")).body.actions).toHaveLength(1);
   expect((await notifications()).length).toBe(0);
   headline = "Opening hours changed";
-  await run(who, hour(1));
-  await run(who, hour(2));
+  await drain(hour(1));
+  await drain(hour(2));
   headline = "Opening hours: 9 to 5";
-  if ((await notifications()).length !== 1)
-    // Seen failing about once in 30 full runs, cause unknown: print what the worker did.
-    console.log(
-      "watch_diagnostic",
-      (await notifications()).length,
-      JSON.stringify(
-        (await api(who, "")).body.actions.map((a: Record<string, unknown>) => [
-          a["status"],
-          a["code"],
-          a["created_at"],
-        ]),
-      ),
-    );
   expect((await notifications()).length).toBe(1);
   const [first] = (await api(who, "")).body.actions;
   expect((await api(who, `/${first.id}/delete`, {})).body.code).toBe("deleted");
