@@ -1,4 +1,5 @@
 import type { SQL } from "bun";
+import { allowChild, allowInvocation } from "./studio-policy";
 import { routeIntelligence, type RouterPorts } from "../../src/server/intelligence-router.server";
 import type { RoutableModel, TokenUsage } from "../../src/domain/intelligence-router";
 import type { Tier } from "../../src/domain/types";
@@ -82,6 +83,10 @@ export function inferencePorts(
         const [w] =
           await tx`SELECT tier,paused FROM workspaces WHERE id=${who.workspace_id} AND customer_id=${who.customer_id} FOR UPDATE`;
         if (!w?.tier || w.paused) return null;
+        if (!(await allowInvocation(tx, identity.requestId, "ai"))) return null;
+        const [mission] = await tx`SELECT m.request_id FROM mission_attempts a
+          JOIN missions m ON m.id=a.mission_id WHERE a.request_id=${identity.requestId}`;
+        if (mission && !(await allowChild(tx, mission.request_id))) return null;
         const [count] =
           await tx`SELECT count(*)::int AS n FROM inference_runs WHERE created_at>=date_trunc('day',now()) AND status<>'released'`;
         if (count.n >= daily) return null;
@@ -219,8 +224,17 @@ export async function complete(
   );
   const result = await routeIntelligence(
     ports,
-    { customerId: who.customer_id, workspaceId: who.workspace_id, requestId: input.requestId },
-    { tier, active: true, authorizedConnections: [model.connectionId], managedBalance: 0 },
+    {
+      customerId: who.customer_id,
+      workspaceId: who.workspace_id,
+      requestId: input.requestId,
+    },
+    {
+      tier,
+      active: true,
+      authorizedConnections: [model.connectionId],
+      managedBalance: 0,
+    },
     {
       task: "chat",
       preferredModel: model.id,
@@ -232,6 +246,11 @@ export async function complete(
     input.message,
   );
   return result.ok
-    ? { ok: true, modelId: result.modelId, text: result.result.text, usage: result.result.usage }
+    ? {
+        ok: true,
+        modelId: result.modelId,
+        text: result.result.text,
+        usage: result.result.usage,
+      }
     : { ok: false, code: result.code };
 }

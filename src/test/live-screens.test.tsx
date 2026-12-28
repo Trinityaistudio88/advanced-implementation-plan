@@ -74,6 +74,7 @@ describe("automation studio screen", () => {
           name: "Report",
           status: "waiting",
           created_at: "2026-12-28T00:00:00Z",
+          pending_approvals: ["review"],
           state: { review: { status: "waiting", output: "Send this?", ref: "f".repeat(64) } },
         },
       ],
@@ -92,5 +93,40 @@ describe("automation studio screen", () => {
         digest: "f".repeat(64),
       });
     });
+  });
+  it("does not render approval buttons for delegated effects or expired approvals", async () => {
+    const studio = {
+      code: "ok",
+      canWrite: true,
+      stats: { completed: 0, failed: 0, open: 1 },
+      templates: [],
+      workflows: [],
+      runs: [
+        {
+          id: "r2",
+          workflow_id: "w2",
+          name: "Waiting",
+          status: "waiting",
+          created_at: "2026-12-28T00:00:00Z",
+          pending_approvals: [],
+          state: {
+            action: { status: "waiting", ref: "child" },
+            expired: { status: "waiting", ref: "f".repeat(64), output: "Expired" },
+          },
+        },
+      ],
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json(studio)),
+    );
+    render(<LiveStudio />);
+    expect(
+      await screen.findByText(
+        "Waiting for your approval or its result under Actions or Specialists.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+    expect(screen.queryByText("Expired")).toBeNull();
   });
 });

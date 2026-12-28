@@ -1811,4 +1811,14 @@ export const es: Record<string, string> = {
   "Changes not yet saved": "Cambios sin guardar",
   connections: "conexiones",
   trigger: "activador",
+  "Advanced simulation": "Simulación avanzada",
+  "Sample step outputs (JSON)": "Resultados de ejemplo (JSON)",
+  "Simulate a failure in selected steps": "Simular un fallo en los pasos seleccionados",
+  "Run evidence": "Evidencia de ejecución",
+  "Reconciliation required — automatic replay blocked":
+    "Conciliación requerida — repetición automática bloqueada",
+  "Invocation ledger": "Registro de invocaciones",
+  "Reserved / actual tokens": "Tokens reservados / reales",
+  "Approval history": "Historial de aprobaciones",
+  "Execution timeline": "Cronología de ejecución",
 };

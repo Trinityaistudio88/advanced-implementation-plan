@@ -95,7 +95,18 @@ test("actions and approvals are never bypassed", async () => {
   expect(state.read.status).toBe("waiting");
   // The action exists in the one action system and still needs the customer.
   const [action] = await scoped(db, who, async (tx) => tx`SELECT id,status,digest FROM actions`);
-  expect(action).toMatchObject({ id: state.read.ref, status: "awaiting_approval" });
+  expect(action).toMatchObject({
+    id: state.read.ref,
+    status: "awaiting_approval",
+  });
+  expect(
+    (
+      await api(who, `/runs/${run}/approve`, {
+        nodeId: "read",
+        digest: state.read.ref,
+      })
+    ).status,
+  ).toBe(409);
   await tick(who, later(10_000));
   expect((await scoped(db, who, async (tx) => tx`SELECT id FROM actions`)).length).toBe(1);
   // Stand in for the action worker, which has its own browser tests.
@@ -107,16 +118,27 @@ test("actions and approvals are never bypassed", async () => {
   await tick(who, later(20_000));
   expect(prompts).toEqual(["Open 9 to 5"]);
   state = (await getRun(who, run)).run.state;
-  expect(state.review).toMatchObject({ status: "waiting", output: "a summary" });
+  expect(state.review).toMatchObject({
+    status: "waiting",
+    output: "a summary",
+  });
   expect(await inbox(who)).toHaveLength(0);
   expect(
     (await api(who, `/runs/${run}/approve`, { nodeId: "review", digest: "0" })).body.code,
   ).toBe("approval_mismatch");
-  await api(who, `/runs/${run}/approve`, { nodeId: "review", digest: state.review.ref });
+  await api(who, `/runs/${run}/approve`, {
+    nodeId: "review",
+    digest: state.review.ref,
+  });
   await tick(who, later(30_000));
   expect((await getRun(who, run)).run.status).toBe("completed");
   expect(
-    (await api(who, `/runs/${run}/approve`, { nodeId: "review", digest: state.review.ref })).status,
+    (
+      await api(who, `/runs/${run}/approve`, {
+        nodeId: "review",
+        digest: state.review.ref,
+      })
+    ).status,
   ).toBe(409);
 });
 
@@ -134,7 +156,14 @@ test("cancelling withdraws the pending action", async () => {
 const oneStep: Definition = {
   schema: 1,
   trigger: { type: "manual" },
-  nodes: [{ id: "think", type: "ai", label: "Think", config: { instructions: "Summarize" } }],
+  nodes: [
+    {
+      id: "think",
+      type: "ai",
+      label: "Think",
+      config: { instructions: "Summarize" },
+    },
+  ],
   edges: [],
 };
 
@@ -251,7 +280,10 @@ test("isolation, entitlement and generation boundaries hold", async () => {
   expect((await api(who, "/generate", { objective: "summarize things" })).body.name).toBe("Made");
   reply = says(
     JSON.stringify({
-      definition: { ...oneStep, nodes: [{ id: "x", type: "shell", label: "x", config: {} }] },
+      definition: {
+        ...oneStep,
+        nodes: [{ id: "x", type: "shell", label: "x", config: {} }],
+      },
     }),
   );
   expect((await api(who, "/generate", { objective: "run a command" })).body.code).toBe(
@@ -273,12 +305,17 @@ test("a token limit stops model steps, and queued schedules run in order", async
   const run = (await runIt(who, id)).body.id;
   const before = prompts.length;
   await tick(who);
-  expect((await getRun(who, run)).run.state.again.error).toBe("budget_exceeded");
-  expect(prompts.length - before).toBe(1);
+  expect((await getRun(who, run)).run.state.think.error).toBe("budget_exceeded");
+  expect(prompts.length - before).toBe(0);
 
   const queued = template("morning_briefing");
   queued.trigger.overlap = "queue";
-  queued.nodes.unshift({ id: "hold", type: "approval", label: "Hold", config: { message: "go?" } });
+  queued.nodes.unshift({
+    id: "hold",
+    type: "approval",
+    label: "Hold",
+    config: { message: "go?" },
+  });
   queued.edges.push({ from: "hold", to: "brief" });
   const second = await publish(who, queued);
   const next = async () =>
@@ -310,4 +347,103 @@ test("suggestions come only from the customer's own repeated requests", async ()
     { objective: "Weekly report", times: 3 },
   ]);
   expect((await api(other, "/suggestions")).body.suggestions).toEqual([]);
+});
+
+test("concurrent claims do not execute a node twice and archival preserves run evidence", async () => {
+  const who = await fixture();
+  const { id } = await publish(who, template("urgent_triage"));
+  const run = (await runIt(who, id, { priority: "urgent", subject: "once" })).body.id;
+  const at = later(1000);
+  await Promise.all([tick(who, at), tick(who, at)]);
+  expect((await getRun(who, run)).run.status).toBe("completed");
+  expect(await inbox(who)).toHaveLength(1);
+  expect((await api(who, `/workflows/${id}/delete`, {})).status).toBe(200);
+  expect((await api(who, "")).body.workflows).toHaveLength(0);
+  expect((await getRun(who, run)).run.status).toBe("completed");
+});
+
+test("workspace downgrade blocks claims but leaves cancellation and history available", async () => {
+  const who = await fixture();
+  const { id } = await publish(who, template("page_report"));
+  const run = (await runIt(who, id)).body.id;
+  await tick(who, later(1000));
+  await scoped(
+    db,
+    who,
+    async (tx) => tx`UPDATE workspaces SET tier='essential' WHERE id=${who.workspace_id}`,
+  );
+  expect(await tick(who, later(10_000))).toBe(0);
+  expect((await getRun(who, run)).run.status).toBe("waiting");
+  expect((await api(who, `/runs/${run}/cancel`, {})).status).toBe(200);
+  const [action] = await scoped(db, who, async (tx) => tx`SELECT status FROM actions`);
+  expect(action.status).toBe("cancelled");
+});
+
+test("uncertain model outcome blocks replay even if a failure branch exists", async () => {
+  const who = await fixture();
+  const { id } = await publish(who, oneStep);
+  const run = (await runIt(who, id)).body.id;
+  reply = () => {
+    throw new Error("response interrupted");
+  };
+  await tick(who, later(1000));
+  expect((await getRun(who, run)).run.state.think.error).toBe("reconciliation_required");
+  expect((await api(who, `/runs/${run}/retry`, {})).body.code).toBe("reconciliation_required");
+  expect(prompts).toHaveLength(1);
+});
+
+test("simulation accepts explicit samples and fault injection without creating runs", async () => {
+  const who = await fixture();
+  const definition = template("page_report");
+  const simulated = await api(who, "/simulate", {
+    definition,
+    samples: { read: "sample" },
+    failures: ["read"],
+  });
+  expect(simulated.body.simulated).toBe(true);
+  expect(simulated.body.trace.find((n: { id: string }) => n.id === "problem").status).toBe(
+    "completed",
+  );
+  expect((await api(who, "")).body.runs).toHaveLength(0);
+  expect(prompts).toHaveLength(0);
+});
+
+test("parallel AI steps under a shared cap execute sequentially against settled usage", async () => {
+  const who = await fixture();
+  const definition: Definition = {
+    ...oneStep,
+    maxTokens: 700,
+    nodes: [oneStep.nodes[0]!, { ...oneStep.nodes[0]!, id: "again" }],
+  };
+  const { id } = await publish(who, definition);
+  const run = (await runIt(who, id)).body.id;
+  await tick(who, later(1000));
+  const result = await getRun(who, run);
+  expect(result.run.status).toBe("completed");
+  expect(prompts).toHaveLength(2);
+  expect(result.invocations.map((i: { actual_tokens: number }) => i.actual_tokens)).toEqual([7, 7]);
+  expect(result.invocations.every((i: { status: string }) => i.status === "settled")).toBe(true);
+});
+
+test("an expired approval is not actionable in the API or overview", async () => {
+  const who = await fixture();
+  const definition: Definition = {
+    ...oneStep,
+    nodes: [{ id: "review", type: "approval", label: "Review", config: { message: "review" } }],
+  };
+  const { id } = await publish(who, definition);
+  const run = (await runIt(who, id)).body.id;
+  await tick(who, later(1000));
+  const state = (await getRun(who, run)).run.state.review;
+  await scoped(
+    db,
+    who,
+    async (tx) =>
+      tx`UPDATE workflow_approvals SET expires_at=now()-interval '1 second' WHERE run_id=${run}`,
+  );
+  const overview = (await api(who, "")).body.runs.find((r: { id: string }) => r.id === run);
+  expect(overview.pending_approvals).toEqual([]);
+  expect(
+    (await api(who, `/runs/${run}/approve`, { nodeId: "review", digest: state.ref })).body.code,
+  ).toBe("approval_expired_or_unavailable");
 });

@@ -1,4 +1,5 @@
 import type { SQL } from "bun";
+import { allowChild, allowInvocation } from "./studio-policy";
 import { validDocumentContext } from "../../src/domain/document-context";
 import { hasFeature } from "../../src/domain/entitlements";
 import type { Tier } from "../../src/domain/types";
@@ -20,7 +21,13 @@ import { actionSources } from "./actions";
 const json = (code: string, status = 200, extra: object = {}) =>
   Response.json(
     { code, ...extra },
-    { status, headers: { "cache-control": "no-store", "x-content-type-options": "nosniff" } },
+    {
+      status,
+      headers: {
+        "cache-control": "no-store",
+        "x-content-type-options": "nosniff",
+      },
+    },
   );
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const uuid = (v: unknown): v is string =>
@@ -67,7 +74,12 @@ async function resolveMembers(tx: SQL, ids: string[]): Promise<Member[] | null> 
       await tx`SELECT name,config FROM workforce_agents WHERE id=${id} AND NOT archived`;
     if (!row) return null;
     const config = fromJson<CustomConfig>(row.config);
-    members.push({ id, name: row.name, base: config.base, instructions: config.instructions });
+    members.push({
+      id,
+      name: row.name,
+      base: config.base,
+      instructions: config.instructions,
+    });
   }
   return members;
 }
@@ -92,7 +104,12 @@ async function quota(tx: SQL, excluding: string | null = null) {
       (SELECT count(*) FROM mission_tasks t WHERE t.mission_id=m.id AND t.status IN ('queued','running')))),0)::int AS n
     FROM missions m WHERE m.status IN ('queued','running','verifying','correcting','paused')
     AND (${excluding}::uuid IS NULL OR m.id<>${excluding}::uuid)`;
-  return { limit, used: used.n, held: held.n, available: Math.max(0, limit - used.n - held.n) };
+  return {
+    limit,
+    used: used.n,
+    held: held.n,
+    available: Math.max(0, limit - used.n - held.n),
+  };
 }
 
 interface Draft {
@@ -130,7 +147,11 @@ async function draftMission(
     const capabilities = classification.capabilities.length
       ? classification.capabilities
       : ["writing-assistant"];
-    members = selectSpecialists({ tier, capabilities, history: await history(tx) }).map((a) => ({
+    members = selectSpecialists({
+      tier,
+      capabilities,
+      history: await history(tx),
+    }).map((a) => ({
       id: a.id,
       name: a.name,
       base: a.id,
@@ -154,7 +175,10 @@ async function writePlan(
   draft: Draft,
 ) {
   const plan = buildPlan(
-    draft.members.map((m) => ({ ...m, category: specialist(m.base)!.category })),
+    draft.members.map((m) => ({
+      ...m,
+      category: specialist(m.base)!.category,
+    })),
     draft.reviewer,
   );
   if (!validPlan(plan)) throw new Error("invalid_plan");
@@ -163,7 +187,10 @@ async function writePlan(
   for (const t of plan)
     await tx`INSERT INTO mission_tasks(mission_id,customer_id,workspace_id,key,agent_id,agent_name,kind,depends_on)
       VALUES(${missionId},${who.customer_id},${who.workspace_id},${t.key},${t.agentId},${t.agentName},${t.kind},${JSON.stringify(t.dependsOn)}::text::jsonb)`;
-  await emit(tx, who, missionId, "plan_generated", { version, tasks: plan.length });
+  await emit(tx, who, missionId, "plan_generated", {
+    version,
+    tasks: plan.length,
+  });
   return plan;
 }
 
@@ -254,6 +281,7 @@ async function createMission(
     return json("invalid_mission", 400);
   if (scope === "business" && !hasFeature(tier, "workspace.business"))
     return json("upgrade_required", 403);
+  if (!(await allowInvocation(tx, requestId, "agent"))) return json("workflow_stopped", 409);
   const [existing] = await tx`SELECT id,status FROM missions WHERE request_id=${requestId}`;
   if (existing) return json("duplicate_request", 409, { id: existing.id });
   const [recent] =
@@ -299,7 +327,11 @@ async function createMission(
     id: m.id,
     explanation,
     plan,
-    estimate: { plannedCalls: tasks, maximumCalls: budget, quota: await quota(tx, m.id) },
+    estimate: {
+      plannedCalls: tasks,
+      maximumCalls: budget,
+      quota: await quota(tx, m.id),
+    },
     notices: classification.notices,
   });
 }
@@ -320,6 +352,7 @@ async function command(
     (await transition(tx, who, id, to, reason)) ? json("ok", 200) : json("illegal_state", 409);
 
   if (action === "approve" || action === "resume") {
+    if (!(await allowChild(tx, m.request_id))) return json("workflow_stopped", 409);
     if (m.status !== (action === "approve" ? "awaiting_approval" : "paused"))
       return json("illegal_state", 409);
     const [active] = await tx`SELECT count(*)::int AS n FROM missions
@@ -361,7 +394,10 @@ async function command(
     const objective = `${m.objective}\n${detail.trim()}`.slice(0, 4000);
     const draft = await draftMission(tx, tier, objective, m.document, null);
     if (typeof draft === "string") return json("still_ambiguous", 422);
-    const options = { ...fromJson<object>(m.options), agents: agentSnapshots(draft.members) };
+    const options = {
+      ...fromJson<object>(m.options),
+      agents: agentSnapshots(draft.members),
+    };
     const tasks = draft.members.length + (draft.reviewer ? 1 : 0);
     await tx`UPDATE missions SET objective=${objective},explanation=${explain(draft)},
       classification=${JSON.stringify(draft.classification)}::text::jsonb,
@@ -401,7 +437,10 @@ async function command(
     if (typeof draft === "string") return json("invalid_replan", 422);
     const version = m.plan_version + 1;
     const tasks = draft.members.length + (draft.reviewer ? 1 : 0);
-    const options = { ...fromJson<object>(m.options), agents: agentSnapshots(draft.members) };
+    const options = {
+      ...fromJson<object>(m.options),
+      agents: agentSnapshots(draft.members),
+    };
     await tx`DELETE FROM mission_tasks WHERE mission_id=${id}`;
     await tx`UPDATE missions SET objective=${objective},explanation=${explain(draft)},plan_version=${version},
       options=${JSON.stringify(options)}::text::jsonb,
@@ -441,12 +480,26 @@ async function overview(tx: SQL, tier: Tier) {
         m.status,
       ),
     )
-    .map((m: { id: string; status: string }) => ({ missionId: m.id, reason: m.status }));
+    .map((m: { id: string; status: string }) => ({
+      missionId: m.id,
+      reason: m.status,
+    }));
   return json("ok", 200, {
-    specialists: SPECIALISTS.map(({ id, name, category, duty }) => ({ id, name, category, duty })),
+    specialists: SPECIALISTS.map(({ id, name, category, duty }) => ({
+      id,
+      name,
+      category,
+      duty,
+    })),
     skills: SKILLS,
-    customAgents: agents.map((a: { config: unknown }) => ({ ...a, config: fromJson(a.config) })),
-    teams: teams.map((t: { members: unknown }) => ({ ...t, members: fromJson(t.members) })),
+    customAgents: agents.map((a: { config: unknown }) => ({
+      ...a,
+      config: fromJson(a.config),
+    })),
+    teams: teams.map((t: { members: unknown }) => ({
+      ...t,
+      members: fromJson(t.members),
+    })),
     missions,
     recommendations: attention,
     limits: workforceLimits(tier),
@@ -626,7 +679,10 @@ export async function workforce(
         const events =
           await tx`SELECT id::int,kind,detail,created_at FROM mission_events WHERE mission_id=${m[1]!} AND id>${after} ORDER BY id LIMIT 200`;
         return json("ok", 200, {
-          events: events.map((e: { detail: unknown }) => ({ ...e, detail: fromJson(e.detail) })),
+          events: events.map((e: { detail: unknown }) => ({
+            ...e,
+            detail: fromJson(e.detail),
+          })),
         });
       }
       if ((m = route(path, "/artifacts/:id"))) {

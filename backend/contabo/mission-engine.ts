@@ -1,4 +1,5 @@
 import type { SQL } from "bun";
+import { allowChild } from "./studio-policy";
 import { skillFor, specialist } from "../../src/domain/workforce/agents";
 import { workforceLimits } from "../../src/domain/workforce/limits";
 import { withDependents, type PlanTask } from "../../src/domain/workforce/planning";
@@ -107,7 +108,10 @@ async function recover(db: SQL, who: OperationIdentity, now: Date) {
       const status = run ? "needs_review" : t.retries < MAX_RETRIES ? "queued" : "failed";
       await tx`UPDATE mission_tasks SET status=${status},retries=retries+1,lease_owner=NULL,lease_expires_at=NULL WHERE id=${t.id}`;
       await tx`UPDATE mission_attempts SET outcome='lease_expired',finished_at=now() WHERE task_id=${t.id} AND attempt=${t.attempt}`;
-      await emit(tx, who, t.mission_id, "lease_expired", { task: t.key, next: status });
+      await emit(tx, who, t.mission_id, "lease_expired", {
+        task: t.key,
+        next: status,
+      });
       await settleBlocked(tx, who, t.mission_id);
     }
     const overdue = await tx`SELECT id FROM missions WHERE expires_at<${now.toISOString()}
@@ -138,7 +142,7 @@ async function claim(db: SQL, who: OperationIdentity, worker: string, now: Date)
     const claimed: Claimed[] = [];
     if (free <= 0) return claimed;
     const ready =
-      await tx`SELECT t.id,t.mission_id,t.key,t.agent_id,t.kind,t.depends_on,m.budget_calls
+      await tx`SELECT t.id,t.mission_id,t.key,t.agent_id,t.kind,t.depends_on,m.budget_calls,m.request_id AS parent_request_id
       FROM mission_tasks t JOIN missions m ON m.id=t.mission_id
       WHERE t.status='queued' AND t.not_before<=${now.toISOString()}
         AND m.status IN ('queued','running','verifying','correcting')
@@ -147,6 +151,7 @@ async function claim(db: SQL, who: OperationIdentity, worker: string, now: Date)
       ORDER BY m.created_at,t.key FOR UPDATE OF t`;
     for (const t of ready) {
       if (free <= 0) break;
+      if (!(await allowChild(tx, t.parent_request_id))) continue;
       // Every attempt that may have reached a provider counts against the mission budget.
       const [used] =
         await tx`SELECT count(*)::int AS n FROM mission_attempts a WHERE a.mission_id=${t.mission_id}
@@ -164,8 +169,16 @@ async function claim(db: SQL, who: OperationIdentity, worker: string, now: Date)
         VALUES(${t.id},${row.attempt},${request_id},${t.mission_id},${who.customer_id},${who.workspace_id})`;
       const next = t.kind === "review" ? "verifying" : "running";
       await transition(tx, who, t.mission_id, next);
-      await emit(tx, who, t.mission_id, "task_started", { task: t.key, attempt: row.attempt });
-      claimed.push({ ...t, attempt: row.attempt, request_id, depends_on: fromJson(t.depends_on) });
+      await emit(tx, who, t.mission_id, "task_started", {
+        task: t.key,
+        attempt: row.attempt,
+      });
+      claimed.push({
+        ...t,
+        attempt: row.attempt,
+        request_id,
+        depends_on: fromJson(t.depends_on),
+      });
       free--;
     }
     return claimed;
@@ -177,7 +190,13 @@ interface MissionOptions {
   memoryIds: string[];
   agents: Record<
     string,
-    { name: string; duty: string; skill?: string; sections: string[]; instructions?: string }
+    {
+      name: string;
+      duty: string;
+      skill?: string;
+      sections: string[];
+      instructions?: string;
+    }
   >;
 }
 
@@ -210,7 +229,11 @@ async function prompt(db: SQL, who: OperationIdentity, task: Claimed) {
     return {
       options,
       system: `${POLICY} You are an independent reviewer and did not write these results. Judge completion of the objective, internal consistency, calculations, unsupported claims, privacy and the customer's constraints. Reply with JSON only: {"verdict":"passed"|"passed_with_limitations"|"correction_required"|"failed"|"requires_human_review","findings":[{"task":"t1","issue":"..."}]}`,
-      message: JSON.stringify({ objective: data.m.objective, document: data.m.document, results }),
+      message: JSON.stringify({
+        objective: data.m.objective,
+        document: data.m.document,
+        results,
+      }),
     };
   const own = data.rows.find((r: { key: string }) => r.key === task.key);
   const agent = options.agents[task.agent_id]!;
@@ -332,7 +355,10 @@ async function advance(tx: SQL, who: OperationIdentity, missionId: string) {
     evaluatedAt: new Date().toISOString(),
   };
   await tx`UPDATE missions SET verification=${JSON.stringify(verification)}::text::jsonb WHERE id=${missionId}`;
-  await emit(tx, who, missionId, "verification_completed", { outcome, findings: findings.length });
+  await emit(tx, who, missionId, "verification_completed", {
+    outcome,
+    findings: findings.length,
+  });
 
   if (outcome === "correction_required" && m.corrections < MAX_CORRECTIONS) {
     const plan: PlanTask[] = rows.map((r: { key: string; depends_on: unknown }) => ({
