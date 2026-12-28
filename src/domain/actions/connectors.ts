@@ -77,9 +77,9 @@ export const CONNECTORS = {
         "change",
         "POST",
         "/repos/{owner}/{repo}/pulls",
-        "Put one file on a new branch and open a pull request (never merges)",
+        "Put up to three files on a new branch and open a pull request (never merges)",
         ["owner", "repo", "path", "content", "title"],
-        ["body"],
+        ["body", "path2", "content2", "path3", "content3"],
       ),
     },
   },
@@ -257,6 +257,21 @@ export function writablePath(path: string) {
   );
 }
 
+/** The file and content argument names of one pull request. */
+export const FILE_SLOTS = ["", "2", "3"] as const;
+
+function writableFiles(values: Record<string, string>) {
+  const seen = new Set<string>();
+  return FILE_SLOTS.every((slot) => {
+    const path = values["path" + slot];
+    const content = values["content" + slot];
+    if (path === undefined && content === undefined) return true;
+    if (!path || !content || !writablePath(path) || seen.has(path)) return false;
+    seen.add(path);
+    return content.length <= FILE_LIMIT;
+  });
+}
+
 /** Deterministic mapping from approved arguments to one HTTP request, or null if invalid. */
 export function buildRequest(
   provider: Provider,
@@ -273,10 +288,7 @@ export function buildRequest(
     values[key] = String(raw);
   }
   if (operation.required.some((k) => !values[k])) return null;
-  if (provider === "github" && (name === "read_file" || name === "open_pull_request")) {
-    if (!writablePath(values["path"]!) && name === "open_pull_request") return null;
-    if ((values["content"]?.length ?? 0) > FILE_LIMIT) return null;
-  }
+  if (provider === "github" && name === "open_pull_request" && !writableFiles(values)) return null;
   let invalid = false;
   const path = operation.path.replace(/\{(\w+)\}/g, (_, key: string) => {
     const value = values[key]!;

@@ -1926,7 +1926,8 @@ export const es: Record<string, string> = {
   "Repository name": "Nombre del repositorio",
   "Briefing time": "Hora del informe",
   "Draft morning briefing": "Crear borrador del informe matutino",
-  "File to fix": "Archivo a corregir",
+  "Files to fix (up to 3, separated by commas)":
+    "Archivos a corregir (hasta 3, separados por comas)",
   "Problem to fix": "Problema a corregir",
   "Fix with a pull request": "Corregir con un pull request",
   "Draft pull request fix": "Crear borrador de corrección",

@@ -58,6 +58,14 @@ export function LivePlaybooks({
       onChange={(e) => set(e.target.value)}
     />
   );
+  const paths = [
+    ...new Set(
+      path
+        .split(",")
+        .map((p) => p.trim())
+        .filter(Boolean),
+    ),
+  ];
   const repository = githubId && owner.trim() && repo.trim();
   return (
     <details className="rounded-md border p-3 text-sm">
@@ -92,12 +100,12 @@ export function LivePlaybooks({
         >
           {t("Draft morning briefing")}
         </Button>
-        {field(t("File to fix"), path, setPath)}
+        {field(t("Files to fix (up to 3, separated by commas)"), path, setPath)}
         {field(t("Problem to fix"), problem, setProblem)}
         <Button
           size="sm"
           variant="outline"
-          disabled={!repository || !path.trim() || !problem.trim()}
+          disabled={!repository || !paths.length || paths.length > 3 || !problem.trim()}
           onClick={() =>
             onDraft(
               t("Fix with a pull request"),
@@ -105,7 +113,7 @@ export function LivePlaybooks({
                 connectionId: githubId,
                 owner: owner.trim(),
                 repo: repo.trim(),
-                path: path.trim(),
+                paths,
                 problem: problem.trim(),
               }),
             )

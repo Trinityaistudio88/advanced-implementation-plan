@@ -509,6 +509,15 @@ test("a watched page notifies once when it changes, and records can be deleted",
   await run(who, hour(1));
   await run(who, hour(2));
   headline = "Opening hours: 9 to 5";
+  if ((await notifications()).length !== 1)
+    // Seen failing about once in 30 full runs, cause unknown: print what the worker did.
+    console.log(
+      "watch_diagnostic",
+      (await notifications()).length,
+      JSON.stringify(
+        (await api(who, "")).body.actions.map((a: any) => [a.status, a.code, a.created_at]),
+      ),
+    );
   expect((await notifications()).length).toBe(1);
   const [first] = (await api(who, "")).body.actions;
   expect((await api(who, `/${first.id}/delete`, {})).body.code).toBe("deleted");

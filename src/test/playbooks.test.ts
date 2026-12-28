@@ -14,7 +14,13 @@ describe("ready-made automations", () => {
     ).toEqual([]);
     expect(
       validate(
-        repairPullRequest({ connectionId: id, owner: "o", repo: "r", path: "a.ts", problem: "p" }),
+        repairPullRequest({
+          connectionId: id,
+          owner: "o",
+          repo: "r",
+          paths: ["a.ts", "b.ts", "c.ts"],
+          problem: "p",
+        }),
       ),
     ).toEqual([]);
   });
@@ -31,5 +37,18 @@ describe("ready-made automations", () => {
     for (const path of [".github/workflows/x.yml", "../a", "a//b", "/etc"])
       expect(request(path), path).toBeNull();
     expect(request("src/a.ts", "x".repeat(4000))).toBeNull();
+    const two = (more: Record<string, string>) =>
+      buildRequest("github", "open_pull_request", {
+        owner: "o",
+        repo: "r",
+        path: "a.ts",
+        content: "x",
+        title: "t",
+        ...more,
+      });
+    expect(two({ path2: "b.ts", content2: "y" })).not.toBeNull();
+    expect(two({ path2: "a.ts", content2: "y" })).toBeNull();
+    expect(two({ path2: ".github/x.yml", content2: "y" })).toBeNull();
+    expect(two({ content2: "y" })).toBeNull();
   });
 });

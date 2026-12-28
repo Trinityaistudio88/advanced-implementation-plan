@@ -1,6 +1,6 @@
 # Prompt 09C — persistent runtime
 
-This is **not** the whole of Prompt 09C. It was merged in two pull requests (#9 and its follow-up).
+This is **not** the whole of Prompt 09C. It arrived in pull requests #9, #10 and a hardening follow-up.
 Nothing is deployed, no production database was touched, and no scenario is certified as VERIFIED
 because nothing has run against live services.
 
@@ -50,6 +50,10 @@ Second round added: `backend/contabo/runtimes/composite.ts`, `backend/contabo/st
 `src/integrations/LivePlaybooks.tsx` and their tests. It adds two columns to `objectives`
 (`autopilot_per_day`, `autopilot_until`), so `studio-schema.sql` must be run again.
 
+Third round: up to three files per pull request, `runtimes/egress.ts` no longer lets a plain-HTTP
+proxy connection be reused (the cause of the intermittent MCP test failure), a restart drill that
+kills a real worker process (`restart.test.ts`) and prompt-injection tests. No new migration.
+
 ## 7. Database migrations
 
 As the schema owner, back up, then run `intelligence-schema.sql`, `automation-schema.sql`,
@@ -94,7 +98,8 @@ million tokens. Without it, a money limit blocks all model calls.
   above risk 3, or that change something with values produced during the run, still ask. Level 4
   lets an active objective start its linked automations within a daily and time limit.
 - Ready-made: morning briefing (calendar, unread mail, open tasks, optional GitHub issues) and a
-  one-file fix that opens a pull request (at most 3,500 characters, never `.github`, never merged).
+  fix of up to three owner-named files that opens a pull request (at most 3,500 characters each,
+  never `.github`, never merged).
 - Frontend: Command Center with Pulse and approve/reject, objectives, autopilot, budgets, standing
   permissions, lessons, quiet hours, Spanish strings. The existing graph canvas already colours
   steps by run state.
@@ -107,7 +112,7 @@ million tokens. Without it, a money limit blocks all model calls.
 | Check                                         | Result                |
 | --------------------------------------------- | --------------------- |
 | `bun run test`                                | 214 passed            |
-| Backend integration tests (local Postgres)    | 91 passed             |
+| Backend integration tests (local Postgres)    | 97 passed             |
 | `tsc` (web and backend)                       | Clean                 |
 | `bun run lint`                                | 0 errors, 15 warnings |
 | `bun run build`                               | Succeeded             |
@@ -117,10 +122,10 @@ million tokens. Without it, a money limit blocks all model calls.
 
 CI results for the latest commit are on the pull request.
 
-Intermittent tests in `runtimes/actions.test.ts`: "MCP tools start disabled…" also fails on
-unchanged `main` (8 of 10 runs in one sample, 3 of 10 on this branch). "A watched page notifies
-once…" failed once in about 40 runs on this branch and never in 10 on `main`; it could not be
-reproduced, so its cause is unknown.
+Intermittent tests in `runtimes/actions.test.ts`: the MCP one is fixed (no failure in 30 full
+runs after the guard change). "A watched page notifies once…" still fails rarely, about once in 30
+full runs and never in 100 runs alone. Its cause is unknown; the test now prints what the worker
+did when it happens.
 
 ## 18–19. External integrations and blockers
 
@@ -132,8 +137,8 @@ reproduced, so its cause is unknown.
 | Hermes adapter                         | A separately hosted, isolated Hermes runtime                      |
 | Live email, calendar and GitHub checks | Real accounts and authorization                                   |
 
-Not implemented: push notifications, device events, Hermes adapter, multi-file repair, general
-prompt-injection certification.
+Not implemented: push notifications, device events, Hermes adapter, general prompt-injection
+certification.
 
 Limits: recalled text stays in run history after the memory is deleted; recall is a literal match;
 repairs of flows with approvals may change labels and settings but not the shape.
@@ -148,7 +153,7 @@ Pull request #9 (`claude/persistent-runtime-09c`) and the follow-up from
 | Scenario                | Status                          | Evidence or gap                                                       |
 | ----------------------- | ------------------------------- | --------------------------------------------------------------------- |
 | A Morning briefing      | IMPLEMENTED — NOT LIVE VERIFIED | Playbook validates; no real calendar or mail account                  |
-| B GitHub inspection     | IMPLEMENTED — NOT LIVE VERIFIED | Events, issues, one-file pull request; tested with a stand-in         |
+| B GitHub inspection     | IMPLEMENTED — NOT LIVE VERIFIED | Events, issues, pull request of up to three files; stand-in tests     |
 | C Background execution  | IMPLEMENTED — NOT LIVE VERIFIED | Server worker                                                         |
 | D Worker failure        | IMPLEMENTED — NOT LIVE VERIFIED | Lease takeover tests                                                  |
 | E Provider failure      | IMPLEMENTED — NOT LIVE VERIFIED | Fallback test with simulated provider                                 |
@@ -156,8 +161,8 @@ Pull request #9 (`claude/persistent-runtime-09c`) and the follow-up from
 | G Skill creation        | PARTIAL                         | Existing registry, unchanged                                          |
 | H Learning              | IMPLEMENTED — NOT LIVE VERIFIED | Owner note reaches the next model step (test)                         |
 | I Spending protection   | IMPLEMENTED — NOT LIVE VERIFIED | Token and money ceiling tests                                         |
-| J Malicious instruction | PARTIAL                         | Recalled text treated as data, repair guard; not certified in general |
+| J Malicious instruction | IMPLEMENTED — NOT LIVE VERIFIED | Planted text cannot pre-approve or redirect (tests); not a full audit |
 | K Duplicate webhook     | IMPLEMENTED — NOT LIVE VERIFIED | Idempotency tests                                                     |
 | L Emergency stop        | IMPLEMENTED — NOT LIVE VERIFIED | Runs, schedules, events, permissions                                  |
-| M Restart recovery      | IMPLEMENTED — NOT LIVE VERIFIED | State in Postgres; no full restart drill                              |
+| M Restart recovery      | IMPLEMENTED — NOT LIVE VERIFIED | Killed worker process drill: reads redone, changes not replayed       |
 | N Version migration     | IMPLEMENTED — NOT LIVE VERIFIED | Pinned versions; local upgrade rehearsal                              |

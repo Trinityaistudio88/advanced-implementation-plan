@@ -9,7 +9,7 @@ function github(status: (method: string, path: string) => number) {
       ? { default_branch: "main" }
       : path.includes("/git/ref/")
         ? { object: { sha: "s" } }
-        : { sha: "f", html_url: "https://github.test/pull/1" };
+        : { sha: "f", content: btoa("old"), html_url: "https://github.test/pull/1" };
     return { status: status(method, path), json };
   };
   return { calls, call };
@@ -19,7 +19,7 @@ const args = { owner: "o", repo: "r", path: "src/a.ts", content: "fixed", title:
 test("a pull request goes to a new branch and is never merged", async () => {
   const { calls, call } = github(() => 200);
   expect(await COMPOSITES["github.open_pull_request"]!(call, args)).toContain("pull/1");
-  expect(calls.map((c) => c.split(" ")[0])).toEqual(["GET", "GET", "POST", "GET", "PUT", "POST"]);
+  expect(calls.map((c) => c.split(" ")[0])).toEqual(["GET", "GET", "GET", "POST", "PUT", "POST"]);
   expect(calls.some((c) => c.includes("merge"))).toBe(false);
 });
 
@@ -32,4 +32,22 @@ test("a failure after writing is reported as uncertain, before writing as refuse
   await expect(COMPOSITES["github.open_pull_request"]!(early.call, args)).rejects.toMatchObject({
     effectsPossible: false,
   });
+});
+
+test("several files share one branch, and an unchanged proposal writes nothing", async () => {
+  const open = COMPOSITES["github.open_pull_request"]!;
+  const two = github(() => 200);
+  await open(two.call, { ...args, path2: "src/b.ts", content2: "also" });
+  expect(two.calls.filter((c) => c.startsWith("PUT"))).toHaveLength(2);
+  expect(two.calls.filter((c) => c.includes("/git/refs"))).toHaveLength(1);
+  const same: string[] = [];
+  const call: Call = async (method, path) => {
+    same.push(method);
+    const json = path.includes("/contents/")
+      ? { sha: "f", content: btoa("fixed") }
+      : { default_branch: "main", object: { sha: "s" } };
+    return { status: 200, json };
+  };
+  await expect(open(call, args)).rejects.toMatchObject({ code: "nothing_to_change" });
+  expect(same.every((m) => m === "GET")).toBe(true);
 });

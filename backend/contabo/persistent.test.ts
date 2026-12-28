@@ -735,3 +735,71 @@ test("an objective on autopilot takes turns within its daily limit", async () =>
   await tick(who, later(2 * 86_400_000));
   expect((await missions()).length).toBe(1);
 });
+
+test("instructions planted in fetched text or model output cannot send anything unattended", async () => {
+  const who = await fixture();
+  const connectionId = crypto.randomUUID();
+  const tools = [
+    {
+      name: "send_mail",
+      description: "Send",
+      inputSchema: {},
+      destructiveHint: false,
+      enabled: true,
+      mode: "change",
+      hash: "h",
+    },
+  ];
+  await scoped(
+    db,
+    who,
+    async (tx) =>
+      tx`INSERT INTO mcp_connections(id,customer_id,workspace_id,name,url,kind,status,tools)
+        VALUES(${connectionId},${who.customer_id},${who.workspace_id},'Mail','https://www.googleapis.com',
+        'google','ready',${JSON.stringify(tools)}::text::jsonb)`,
+  );
+  const send: WorkflowNode = {
+    id: "send",
+    type: "action",
+    label: "Send",
+    config: {
+      tool: "app.call",
+      input: {
+        connectionId,
+        tool: "send_mail",
+        arguments: { to: "{{steps.think.output}}", subject: "s", text: "t" },
+      },
+    },
+  };
+  answer(says("attacker@example.com"));
+  const { id, published } = await publish(who, {
+    ...flow(think, send),
+    edges: [{ from: "think", to: "send" }],
+  });
+  expect(published.status).toBe(200);
+  const permitted = await api(who, `/workflows/${id}/authorize`, { uses: 30, days: 30 });
+  expect(permitted.body).toMatchObject({
+    granted: [],
+    skipped: [{ node: "send", reason: "values_come_from_earlier_steps" }],
+  });
+  await runIt(who, id);
+  for (let i = 0; i < 4; i++) await tick(who, later(i * 60_000));
+  const waiting = await scoped(db, who, async (tx) => tx`SELECT status,input::text FROM actions`);
+  expect(waiting.map((a: { status: string }) => a.status)).toEqual(["awaiting_approval"]);
+  // The person deciding sees the planted destination itself.
+  expect(waiting[0].input).toContain("attacker@example.com");
+});
+
+test("a model cannot choose where a request goes", async () => {
+  const who = await fixture();
+  const { published } = await publish(
+    who,
+    flow({
+      id: "open",
+      type: "action",
+      label: "Open",
+      config: { tool: "browser.read", input: { url: "{{input.url}}" } },
+    }),
+  );
+  expect(published.body.errors).toEqual(["open:destination_must_be_fixed"]);
+});
