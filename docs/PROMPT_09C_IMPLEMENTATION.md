@@ -1,108 +1,145 @@
-# Prompt 09C — persistent runtime, increment 1
+# Prompt 09C — persistent runtime
 
-This increment closes six gaps in the existing Automation Studio. It is **not** the whole of
-Prompt 09C. Nothing was deployed and no production database was touched.
+This is **not** the whole of Prompt 09C. Nothing is merged or deployed, no production database was
+touched, and no scenario is certified as VERIFIED because nothing has run against live services.
 
-## Starting point (main at d2a66fb)
+## 1–2. Starting point and gaps (main at d2a66fb)
 
-| Capability                                                               | Before                      |
-| ------------------------------------------------------------------------ | --------------------------- |
-| Durable runs, leases, idempotent delegation, approvals, version pinning  | Implemented                 |
-| Signed webhooks, interval/weekday schedules, pause/resume/cancel/retry   | Implemented                 |
-| Single model gateway, actions engine, workforce missions, skill registry | Implemented                 |
-| Workspace spending ceiling                                               | Missing                     |
-| Cron expressions, nested workflows, memory step, failure breaker         | Missing                     |
-| Objectives that outlive a run                                            | Missing                     |
-| Quiet hours and similar notification preferences                         | Demo UI only (disconnected) |
-| Hermes adapter                                                           | Missing (registered only)   |
+Already there: durable runs with leases, idempotent delegation, approvals bound to a digest,
+version pinning, signed webhooks, simple schedules, one model gateway, the actions engine,
+workforce missions, a skill registry and page watching.
 
-The gap review covered the automation, gateway, mission, memory and action paths. It was not a
-line-by-line audit of the whole repository.
+Missing: spending limits, cron, nested and repeating steps, memory step, failure handling, event
+triggers, standing permissions, long-running objectives, an evidence check, repair suggestions,
+corrections that change later behaviour, quiet hours, an overview screen, run traces and provider
+fallback. The review covered the automation, gateway, mission, memory, action and notification
+paths; it was not a line-by-line audit of the repository.
 
-## Design decisions
+## 3. Architectural decisions
 
-| Question          | Chosen                                            | Rejected                                                                                   |
-| ----------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| Orchestration     | Extend the existing Postgres engine               | New queue or Temporal (second source of truth); separate automation app (forbidden)        |
-| Budget            | Check in `reserve`, under the workspace row lock  | Per-caller checks (bypassable, duplicated); a second ledger (drifts from `inference_runs`) |
-| Nested workflows  | A child run of the same engine                    | Inlining the child graph (loses version pinning); recursion in one lease (unbounded)       |
-| Parent/child stop | Change child status so existing admission applies | New parent checks in every worker                                                          |
-| Objective "done"  | Owner attaches a completed run to each criterion  | Model judges completion (the spec forbids completing from an AI summary)                   |
+| Question                 | Chosen                                                                     | Rejected                                                                        |
+| ------------------------ | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| Orchestration            | Extend the Postgres engine                                                 | A new queue or Temporal (second source of truth); a separate app                |
+| Budget                   | Check in `reserve` under the workspace row lock                            | Per-caller checks; a second ledger                                              |
+| Money                    | Operator-set prices; unpriced models refused under a money limit           | Built-in price list that goes stale                                             |
+| Failover                 | Only when a provider turned the call away before running                   | Retrying unknown outcomes (double billing); switching a customer's own provider |
+| Nested and repeated work | Child runs of the same engine                                              | Inlined graphs (lose version pinning)                                           |
+| Events                   | Watch a read-only action; follow another run                               | New per-service pollers                                                         |
+| Standing permission      | Limited uses and days, bound to exact arguments (reads may bind to a tool) | Blanket "always allow"                                                          |
+| Objective "done"         | Owner attaches completed runs; a second model may only advise              | Completing on a model's word                                                    |
+| Repair                   | Suggest a draft; code refuses new effects or a changed approval path       | Self-publishing fixes                                                           |
+| Learning                 | Owner-saved notes per automation                                           | Silent self-modification                                                        |
+| Traces                   | Read the existing journals; root run id is the trace id                    | A second event store                                                            |
 
 Data flow: trigger → `startRun` → worker lease → node → (model: `gateway.reserve` → budget →
-provider) / (effect: action engine) / (child: `startRun`) → `finish` → breaker → notification.
-`studio-lifecycle.ts` is the one place pause, resume and cancel reach children, actions, missions
-and approvals.
+provider) / (effect: action engine → approval or standing permission) / (child: `startRun`) →
+`finish` → breaker, follow-up runs, notification → inbox (quiet hours) and Command Center.
 
-## API (all tenant-scoped, session authenticated)
+## 4–6. Files
 
-| Route                                                               | Purpose                                               |
-| ------------------------------------------------------------------- | ----------------------------------------------------- |
-| `GET /v1/budget`                                                    | `{limits:{daily,monthly},used:{day,month}}` in tokens |
-| `POST /v1/budget`                                                   | `{daily,monthly}`, each null or 0..1e9                |
-| `GET, POST /v1/objectives`                                          | List; create `{title,criteria[],deadline?}`           |
-| `POST /v1/objectives/:id/link\|evidence\|update\|complete\|abandon` | `{workflowId}`, `{index,runId}`, `{nextAction}`       |
-| `POST /v1/studio/workflows/:id/resume-triggers`                     | Re-arm a suspended workflow                           |
+Created: `backend/contabo/authorizations.ts`, `backend/contabo/budget.ts`, `backend/contabo/command.ts`, `backend/contabo/inbox-preferences.ts`, `backend/contabo/objective-verify.ts`, `backend/contabo/objectives.ts`, `backend/contabo/persistent.test.ts`, `backend/contabo/studio-learning.ts`, `backend/contabo/studio-lifecycle.ts`, `backend/contabo/studio-testkit.ts`, `backend/contabo/studio-trace.ts`, `backend/contabo/studio-watch.ts`, `src/domain/objectives.ts`, `src/domain/quiet-hours.ts`, `src/domain/workflow/cron.ts`, `src/domain/workflow/failure.ts`, `src/domain/workflow/repair.ts`, `src/integrations/LiveAuthorizations.tsx`, `src/integrations/LiveBudget.tsx`, `src/integrations/LiveCommand.tsx`, `src/integrations/LiveInboxPreferences.tsx`, `src/integrations/LiveLessons.tsx`, `src/integrations/LiveObjectives.tsx`, `src/test/quiet-hours.test.ts`, `src/test/repair.test.ts`, `src/test/schedule.test.ts`.
 
-New definition fields: node types `recall {query}` and `workflow {workflowId,input?}`; optional
-`trigger.schedule.cron` (5 fields). A suspended webhook answers 503 after signature verification.
-Existing definitions are unchanged.
+Modified: `.github/workflows/contabo-backend.yml`, `backend/contabo/actions-schema.sql`, `backend/contabo/actions.ts`, `backend/contabo/automation-schema.sql`, `backend/contabo/automation.ts`, `backend/contabo/connections.ts`, `backend/contabo/gateway.ts`, `backend/contabo/intelligence-schema.sql`, `backend/contabo/intelligence.ts`, `backend/contabo/memory.ts`, `backend/contabo/mission-engine.ts`, `backend/contabo/server.ts`, `backend/contabo/studio-engine.ts`, `backend/contabo/studio-schema.sql`, `backend/contabo/studio.test.ts`, `backend/contabo/studio.ts`, `src/domain/workflow/edit.ts`, `src/domain/workflow/graph.ts`, `src/i18n/es.ts`, `src/integrations/LiveActions.tsx`, `src/integrations/LiveAutomation.tsx`, `src/integrations/LiveStudio.tsx`, `src/integrations/LiveWorkspace.tsx`.
 
-## Upgrading an existing database
+Consolidated: run start, suspend and cascade logic moved to `studio-lifecycle.ts`; test fixtures
+moved to `studio-testkit.ts`. No package dependencies were added.
 
-Back up, then as the schema owner run `intelligence-schema.sql` and `studio-schema.sql`, then
-restart the API and workers. Both are additive and safe to re-run. Rehearsed locally on
-PostgreSQL 16 (production uses 17): schema from `main`, seeded, upgraded twice, rows preserved,
-tests run afterwards. Rolling back the code leaves the extra columns and tables unused; stop
-workers first, because old code does not know about child runs.
+## 7. Database migrations
 
-## Limits of what was built
+As the schema owner, back up, then run `intelligence-schema.sql`, `automation-schema.sql`,
+`actions-schema.sql` and `studio-schema.sql`, then restart the API and workers. All are additive
+and safe to re-run. New tables: `workspace_budgets`, `objectives`, `objective_workflows`,
+`objective_events`, `workflow_lessons`, `action_authorizations`, `inbox_preferences`, each with
+forced row-level security. Rehearsed on PostgreSQL 16 (production uses 17): schema from `main`,
+seeded with workflows and runs, upgraded twice, rows preserved, tests run afterwards. To roll
+back, stop workers first: old code does not know about child runs.
 
-- Budgets are in tokens, not money. Unsettled calls count at their maximum.
-- Text returned by a `recall` step stays in run history after the memory record is deleted.
-- Recall is a literal match over consented, non-sensitive, personal memory (5 results).
-- Objective evidence proves a linked automation completed. The owner judges that it meets the
-  criterion; there is no independent verifier.
-- Nesting stops at depth 3. A child's input is a single `text` field.
+## 8. API (tenant-scoped, session authenticated)
 
-## Verification
+| Route                                                                                   | Purpose                                                                     |
+| --------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `GET, POST /v1/budget`                                                                  | Token and USD-cent limits: `daily`, `monthly`, `dailyCents`, `monthlyCents` |
+| `GET, POST /v1/objectives`                                                              | List; create                                                                |
+| `POST /v1/objectives/:id/link\|evidence\|update\|complete\|abandon\|verify`             | Objective commands; `verify` is advisory                                    |
+| `POST /v1/studio/workflows/:id/resume-triggers`                                         | Re-arm a suspended automation                                               |
+| `GET /v1/studio/runs/:id/trace`                                                         | Run tree with model, action and mission spans                               |
+| `POST /v1/studio/runs/:id/repair`                                                       | Suggested draft; saves nothing                                              |
+| `GET, POST /v1/studio/workflows/:id/lessons`, `POST /v1/studio/lessons/:id/delete`      | Owner notes                                                                 |
+| `POST /v1/actions/:id/authorize`, `GET /v1/actions/authorizations`, `POST …/:id/revoke` | Standing permissions                                                        |
+| `POST /v1/automation/preferences`                                                       | Quiet hours, digest time, timezone                                          |
+| `GET /v1/command`                                                                       | Overview                                                                    |
 
-| Check                                      | Result                                       |
-| ------------------------------------------ | -------------------------------------------- |
-| `bun run test`                             | 204 passed                                   |
-| Backend integration tests (local Postgres) | 73 passed on a fresh database                |
-| `tsc` (web and backend)                    | Clean                                        |
-| `bun run lint`                             | 0 errors, 15 warnings (same count as before) |
-| `bun run build`                            | Succeeded                                    |
-| GitHub CI on 7ecf8e7 (verify, isolated)    | Both passed                                  |
-| New screens in a real browser, live use    | Not run                                      |
+Operator setting: `TRINITY_MODEL_PRICES_JSON` = `{"model-id":{"input":1,"output":2}}` in USD per
+million tokens. Without it, a money limit blocks all model calls.
 
-`runtimes/actions.test.ts` "MCP tools start disabled…" is flaky: it failed in some runs, including
-one on unchanged `main`, and passed three times when run alone.
+## 9–14. Capabilities
 
-## Certification matrix (spec §23)
+- Agents: unchanged; workflows still delegate to workforce missions. No Hermes adapter.
+- Workflows: `recall`, `workflow` and `each` steps; "if it fails, run"; cron; GitHub webhooks;
+  watching a read; starting after another automation; nesting depth 3; 20 items per repeat.
+- Recovery: lease takeover, idempotent children and events, failure breaker, emergency stop
+  (also revokes standing permissions). Unknown outcomes are never replayed.
+- Security: tenant isolation on every new table; repair guard; model output never grants
+  permission; risk 4–5 actions cannot be pre-authorized.
+- Autonomy: level 0 is `ask_always`, level 1 `read_automatically`, level 2 standing permissions.
+  Levels 3 and 4 are not implemented.
+- Frontend: Command Center, objectives, budgets, standing permissions, lessons, quiet hours,
+  Spanish strings. No canvas or Pulse work.
+- Mobile: layouts use the existing responsive components. Not checked on a phone.
 
-| Scenario                | Status                          | Note                                                                   |
-| ----------------------- | ------------------------------- | ---------------------------------------------------------------------- |
-| A Morning briefing      | PARTIAL                         | Schedule and notification exist; no calendar or mail aggregation added |
-| B GitHub inspection     | PARTIAL                         | Not exercised                                                          |
-| C Background execution  | IMPLEMENTED — NOT LIVE VERIFIED | Existing worker                                                        |
-| D Worker failure        | IMPLEMENTED — NOT LIVE VERIFIED | Lease takeover tested, including nested runs                           |
-| E Provider failure      | PARTIAL                         | Bounded retry exists; no new failover                                  |
-| F Cross-device approval | PARTIAL                         | Server-side approvals; no device bridge or push                        |
-| G Skill creation        | PARTIAL                         | Existing registry, unchanged                                           |
-| H Learning              | NOT IMPLEMENTED                 |                                                                        |
-| I Spending protection   | IMPLEMENTED — NOT LIVE VERIFIED | Token ceiling only                                                     |
-| J Malicious instruction | PARTIAL                         | Recalled text tested as data; no general injection defence certified   |
-| K Duplicate webhook     | IMPLEMENTED — NOT LIVE VERIFIED | Existing idempotency                                                   |
-| L Emergency stop        | IMPLEMENTED — NOT LIVE VERIFIED | Existing workspace pause; tested for runs, schedules, events           |
-| M Restart recovery      | IMPLEMENTED — NOT LIVE VERIFIED | State is in Postgres                                                   |
-| N Version migration     | IMPLEMENTED — NOT LIVE VERIFIED | Pinned versions; local upgrade rehearsal                               |
+## 15–17. Tests, CI, deployment
 
-## Still open
+| Check                                                     | Result                                    |
+| --------------------------------------------------------- | ----------------------------------------- |
+| `bun run test`                                            | 210 passed                                |
+| Backend integration tests (local Postgres)                | 86 passed, 1 intermittent failure (below) |
+| `tsc` (web and backend)                                   | Clean                                     |
+| `bun run lint`                                            | 0 errors, 15 warnings                     |
+| `bun run build`                                           | Succeeded                                 |
+| New screens in a real browser; accessibility; performance | Not run                                   |
+| Deployment                                                | None                                      |
 
-Loops, compensation and simulation changes; email, calendar, GitHub and device event triggers;
-natural-language compiler work beyond the existing generator; governed self-repair and learning;
-money budgets; provider failover; standing authorizations and autonomy levels; independent
-verifier; quiet hours, digests and push on the live backend; cross-device bridge; Command Center,
-canvas and Pulse work; Hermes adapter; tracing.
+CI results for the latest commit are on the pull request.
+
+Intermittent tests in `runtimes/actions.test.ts`: "MCP tools start disabled…" also fails on
+unchanged `main` (8 of 10 runs in one sample, 3 of 10 on this branch). "A watched page notifies
+once…" failed once in about 40 runs on this branch and never in 10 on `main`; it could not be
+reproduced, so its cause is unknown.
+
+## 18–19. External integrations and blockers
+
+| Item                                   | What is needed                                                    |
+| -------------------------------------- | ----------------------------------------------------------------- |
+| Push notifications                     | Push keys and a service worker, which the repository rules forbid |
+| Device events, cross-device bridge     | A device client                                                   |
+| Hermes adapter                         | A separately hosted, isolated Hermes runtime                      |
+| Live email, calendar and GitHub checks | Real accounts and authorization                                   |
+
+Not implemented: morning briefing across mail and calendar, automatic pull requests, canvas and
+Pulse work, autonomy levels 3–4, general prompt-injection certification.
+
+Limits: recalled text stays in run history after the memory is deleted; recall is a literal match;
+repairs of flows with approvals may change labels and settings but not the shape.
+
+## 20. References
+
+Branch `claude/persistent-runtime-09c`, pull request #9. The final commit is the pull request head.
+
+## Certification matrix (§23)
+
+| Scenario                | Status                          | Evidence or gap                                                       |
+| ----------------------- | ------------------------------- | --------------------------------------------------------------------- |
+| A Morning briefing      | PARTIAL                         | Schedules, digest; no mail or calendar aggregation                    |
+| B GitHub inspection     | PARTIAL                         | Signed GitHub events start runs; no repair-and-PR flow                |
+| C Background execution  | IMPLEMENTED — NOT LIVE VERIFIED | Server worker                                                         |
+| D Worker failure        | IMPLEMENTED — NOT LIVE VERIFIED | Lease takeover tests                                                  |
+| E Provider failure      | IMPLEMENTED — NOT LIVE VERIFIED | Fallback test with simulated provider                                 |
+| F Cross-device approval | PARTIAL                         | Server-side approvals; no push or device bridge                       |
+| G Skill creation        | PARTIAL                         | Existing registry, unchanged                                          |
+| H Learning              | IMPLEMENTED — NOT LIVE VERIFIED | Owner note reaches the next model step (test)                         |
+| I Spending protection   | IMPLEMENTED — NOT LIVE VERIFIED | Token and money ceiling tests                                         |
+| J Malicious instruction | PARTIAL                         | Recalled text treated as data, repair guard; not certified in general |
+| K Duplicate webhook     | IMPLEMENTED — NOT LIVE VERIFIED | Idempotency tests                                                     |
+| L Emergency stop        | IMPLEMENTED — NOT LIVE VERIFIED | Runs, schedules, events, permissions                                  |
+| M Restart recovery      | IMPLEMENTED — NOT LIVE VERIFIED | State in Postgres; no full restart drill                              |
+| N Version migration     | IMPLEMENTED — NOT LIVE VERIFIED | Pinned versions; local upgrade rehearsal                              |
