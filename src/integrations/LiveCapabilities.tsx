@@ -1,0 +1,272 @@
+import { useCallback, useEffect, useState } from "react";
+import { Button } from "@/components/ui/button";
+import type { Capability, Need, Status } from "@/domain/capabilities/registry";
+import type { CatalogEntry } from "@/domain/capabilities/catalog";
+import { parseMcpConfig } from "@/domain/capabilities/mcp-config";
+import { useI18n } from "@/i18n";
+import { callApi } from "./api";
+
+type Row = Capability & { status: Status };
+type Listed = CatalogEntry & { status: string };
+interface Overview {
+  total: number;
+  capabilities: Row[];
+  catalog: Listed[];
+}
+interface Inspection {
+  repository: { name: string; license: string | null; language: string | null };
+  assessment: { license: string; risks: string[]; strategy: string; complexity: string };
+}
+
+const field = "rounded-md border bg-background p-2 text-sm";
+const LABEL: Record<string, string> = {
+  not_connected: "Not connected",
+  needs_permission: "Needs permission",
+  needs_attention: "Needs attention",
+  offline: "Service offline",
+  degraded: "Degraded",
+  ready: "Ready",
+  connected: "Connected",
+  verified: "Verified",
+  unavailable: "Not available yet",
+  covered: "Ready",
+  needs_setup: "Needs setup",
+  missing: "Missing",
+  app: "Connect under Actions",
+  mcp: "Connect its MCP server",
+  none: "Nothing supports this yet",
+};
+const WORDS: Record<string, string> = {
+  compatible: "License allows reuse",
+  copyleft: "Copyleft license",
+  review: "License needs review",
+  none: "No license",
+  no_license: "No license: do not copy its code",
+  copyleft_license: "Copyleft: copying code would bind this app",
+  archived: "Archived by its owner",
+  unmaintained: "No change in over a year",
+  runs_code_on_install: "Runs code when installed",
+  mcp_server: "Connect it as an MCP server",
+  separate_container: "Run it as a separate service",
+  library: "Use it as a library",
+  call_its_api: "Call its API",
+  low: "Low",
+  medium: "Medium",
+  high: "High",
+};
+
+export function LiveCapabilities() {
+  const { t } = useI18n();
+  const [data, setData] = useState<Overview | null>(null);
+  const [query, setQuery] = useState("");
+  const [objective, setObjective] = useState("");
+  const [needs, setNeeds] = useState<Need[] | null>(null);
+  const [repository, setRepository] = useState("");
+  const [inspection, setInspection] = useState<Inspection | null>(null);
+  const [config, setConfig] = useState("");
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async (q: string) => {
+    setData(await callApi("capabilities?q=" + encodeURIComponent(q)));
+  }, []);
+  const run = useCallback(
+    async (work: () => Promise<unknown>) => {
+      setBusy(true);
+      setMessage("");
+      try {
+        await work();
+      } catch (error) {
+        setMessage(t("Not done: {code}", { code: error instanceof Error ? error.message : "" }));
+      }
+      setBusy(false);
+    },
+    [t],
+  );
+  useEffect(() => {
+    void run(() => load(""));
+  }, [run, load]);
+
+  const importConfig = () =>
+    void run(async () => {
+      const parsed = parseMcpConfig(config);
+      if (!parsed) return setMessage(t("That is not an MCP configuration file."));
+      let added = 0;
+      // The existing connection endpoint validates each one and seals its token.
+      for (const s of parsed.accepted) {
+        await callApi("actions/connections", {
+          provider: "mcp",
+          name: s.name,
+          url: s.url,
+          token: s.secret ?? "",
+        });
+        added++;
+      }
+      setConfig("");
+      setMessage(
+        t("Added {added}. Refused {refused}: local command servers are not run.", {
+          added,
+          refused: parsed.refused.length,
+        }),
+      );
+      await load(query);
+    });
+
+  return (
+    <section className="grid gap-4" aria-label={t("Capabilities and integrations")}>
+      <h3 className="font-semibold">{t("Capabilities and integrations")}</h3>
+      {message && <p role="status">{message}</p>}
+
+      <form
+        className="grid gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void run(async () =>
+            setNeeds((await callApi("capabilities/analyze", { objective })).needs),
+          );
+        }}
+      >
+        <label className="grid gap-1 text-sm">
+          {t("What do you want to get done?")}
+          <textarea
+            className={field}
+            rows={2}
+            maxLength={2000}
+            value={objective}
+            onChange={(e) => setObjective(e.target.value)}
+          />
+        </label>
+        <Button type="submit" variant="outline" disabled={busy || !objective.trim()}>
+          {t("Check what I can do")}
+        </Button>
+      </form>
+      {needs && (
+        <ul className="grid gap-1 text-sm">
+          {needs.length === 0 && <li>{t("No special ability recognized in that request.")}</li>}
+          {needs.map((n) => (
+            <li key={n.ability} className="rounded-md border p-2">
+              <strong>{t(n.ability)}</strong>: {t(LABEL[n.status]!)}
+              {n.suggestions.map((s) => (
+                <span key={s.id} className="block text-muted-foreground">
+                  {s.name}: {t(LABEL[s.how]!)}
+                </span>
+              ))}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <form
+        className="flex gap-2"
+        role="search"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void run(() => load(query));
+        }}
+      >
+        <input
+          className={field + " min-w-0 flex-1"}
+          type="search"
+          aria-label={t("Search capabilities")}
+          placeholder={t("Search capabilities")}
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+        <Button type="submit" variant="outline" disabled={busy}>
+          {t("Search")}
+        </Button>
+      </form>
+      {data && (
+        <>
+          <ul className="grid max-h-80 gap-1 overflow-y-auto text-sm" tabIndex={0}>
+            {data.capabilities.map((c) => (
+              <li key={c.id} className="rounded-md border p-2">
+                <strong>{c.name}</strong> · {t(LABEL[c.status]!)}
+                <span className="block text-muted-foreground">{c.description}</span>
+              </li>
+            ))}
+            {data.capabilities.length === 0 && <li>{t("Nothing matches.")}</li>}
+          </ul>
+          <details>
+            <summary className="cursor-pointer text-sm">{t("Integration catalog")}</summary>
+            <ul className="mt-2 grid gap-1 text-sm">
+              {data.catalog.map((i) => (
+                <li key={i.id} className="rounded-md border p-2">
+                  <strong>{i.name}</strong> · {t(LABEL[i.status]!)}
+                  <span className="block text-muted-foreground">
+                    {t(i.category)}: {t(i.enables)}.{" "}
+                    {i.status === "not_connected" ? t(LABEL[i.how]!) : ""}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </details>
+        </>
+      )}
+
+      <details>
+        <summary className="cursor-pointer text-sm">{t("Import an MCP configuration")}</summary>
+        <div className="mt-2 grid gap-2">
+          <textarea
+            className={field + " font-mono"}
+            rows={4}
+            aria-label={t("MCP configuration JSON")}
+            spellCheck={false}
+            autoComplete="off"
+            value={config}
+            onChange={(e) => setConfig(e.target.value)}
+          />
+          <Button
+            type="button"
+            variant="outline"
+            disabled={busy || !config.trim()}
+            onClick={importConfig}
+          >
+            {t("Add these servers")}
+          </Button>
+        </div>
+      </details>
+
+      <details>
+        <summary className="cursor-pointer text-sm">{t("Check a GitHub repository")}</summary>
+        <form
+          className="mt-2 grid gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void run(async () =>
+              setInspection(await callApi("capabilities/repository", { repository })),
+            );
+          }}
+        >
+          <input
+            className={field}
+            aria-label={t("Repository as owner/name")}
+            placeholder="owner/name"
+            value={repository}
+            onChange={(e) => setRepository(e.target.value)}
+          />
+          <Button type="submit" variant="outline" disabled={busy || !repository.trim()}>
+            {t("Inspect without running it")}
+          </Button>
+        </form>
+        {inspection && (
+          <ul className="mt-2 text-sm">
+            <li>
+              <strong>{inspection.repository.name}</strong> ·{" "}
+              {inspection.repository.license ?? t("No license")}
+            </li>
+            <li>{t(WORDS[inspection.assessment.strategy]!)}</li>
+            <li>
+              {t("Integration effort: {level}", {
+                level: t(WORDS[inspection.assessment.complexity]!),
+              })}
+            </li>
+            {inspection.assessment.risks.map((r) => (
+              <li key={r}>{t(WORDS[r]!)}</li>
+            ))}
+          </ul>
+        )}
+      </details>
+    </section>
+  );
+}

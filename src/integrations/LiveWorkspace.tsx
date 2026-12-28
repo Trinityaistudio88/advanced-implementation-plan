@@ -12,6 +12,7 @@ import { LiveAutomation } from "./LiveAutomation";
 import { LiveActions } from "./LiveActions";
 import { LiveStudio } from "./LiveStudio";
 import { LiveCommand } from "./LiveCommand";
+import { LiveCapabilities } from "./LiveCapabilities";
 import { LiveBudget } from "./LiveBudget";
 import { LiveObjectives } from "./LiveObjectives";
 import { LiveWorkforce } from "./LiveWorkforce";
@@ -224,6 +225,7 @@ export function LiveWorkspace() {
           <LiveWorkforce />
           <LiveActions />
           <LiveStudio />
+          <LiveCapabilities />
           <LiveObjectives />
           <LiveBudget />
           <div className="grid gap-2">
