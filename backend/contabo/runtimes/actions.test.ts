@@ -515,7 +515,11 @@ test("a watched page notifies once when it changes, and records can be deleted",
       "watch_diagnostic",
       (await notifications()).length,
       JSON.stringify(
-        (await api(who, "")).body.actions.map((a: any) => [a.status, a.code, a.created_at]),
+        (await api(who, "")).body.actions.map((a: Record<string, unknown>) => [
+          a["status"],
+          a["code"],
+          a["created_at"],
+        ]),
       ),
     );
   expect((await notifications()).length).toBe(1);
