@@ -14,6 +14,10 @@ export const NODE_TYPES = [
   "recall",
   "workflow",
   "each",
+  "ask",
+  "remember",
+  "verify",
+  "format",
 ] as const;
 export type NodeType = (typeof NODE_TYPES)[number];
 export type Branch = "success" | "failure" | "true" | "false";
@@ -41,6 +45,8 @@ export interface Schedule {
   at: string;
   timezone: string;
   days: number[];
+  /** Runs once on this local date (YYYY-MM-DD) at `at`, instead of repeating. */
+  date?: string;
   /** Replaces `at` and `days` when present. */
   cron?: string;
 }
@@ -101,6 +107,12 @@ export const LIMITS = {
   data: 12_000,
   watchMinutes: { min: 15, max: 24 * 60 },
 };
+
+const DECIDED = ["approval", "ask"];
+/** Steps that stop until the owner answers. Remembering text that came from earlier steps is one
+ * of them, so fetched content cannot write itself into memory unseen. */
+export const asksOwner = (node: WorkflowNode) =>
+  DECIDED.includes(node.type) || (node.type === "remember" && hasTemplate(node.config["content"]));
 
 /** A list is either a JSON array or one item per line, capped so a run stays bounded. */
 export function items(text: string): string[] {
@@ -170,6 +182,7 @@ function nodeError(node: WorkflowNode): string | null {
   const c = node.config;
   switch (node.type) {
     case "condition":
+    case "verify":
       return isText(c["left"], 200) &&
         pathValid(c["left"]) &&
         OPERATORS.includes(c["op"] as Condition["op"]) &&
@@ -206,7 +219,12 @@ function nodeError(node: WorkflowNode): string | null {
         : "workflow_and_list_required";
     case "approval":
     case "notify":
+    case "ask":
       return isText(c["message"]) ? null : "message_required";
+    case "remember":
+      return isText(c["content"]) ? null : "content_required";
+    case "format":
+      return isText(c["template"]) ? null : "template_required";
     case "wait": {
       const minutes = c["minutes"];
       return Number.isInteger(minutes) &&
@@ -314,7 +332,8 @@ export function validate(raw: unknown): string[] {
       };
       visit(node.id);
       const paths: string[] = [];
-      if (node.type === "condition") paths.push(String(node.config["left"]));
+      if (node.type === "condition" || node.type === "verify")
+        paths.push(String(node.config["left"]));
       const serialized = JSON.stringify(node.config);
       for (const ref of serialized.matchAll(REFERENCE)) paths.push(ref[1]!);
       for (const path of paths) {
@@ -411,16 +430,17 @@ export function simulate(
     for (const id of ready) {
       const node = definition.nodes.find((n) => n.id === id)!;
       const context = { input, steps: states };
+      const text = node.config["message"] ?? node.config["content"] ?? node.config["template"];
+      const sample = Object.hasOwn(samples, id) ? samples[id] : `sample output of ${id}`;
       const output = failures.includes(id)
         ? undefined
-        : node.type === "condition"
+        : node.type === "condition" || node.type === "verify"
           ? evaluate(node.config as unknown as Condition, context)
-          : node.type === "notify" || node.type === "approval"
-            ? interpolate(String(node.config["message"]), context)
-            : Object.hasOwn(samples, id)
-              ? samples[id]
-              : `sample output of ${id}`;
-      const status: NodeStatus = failures.includes(id) ? "failed" : "completed";
+          : node.type !== "ask" && typeof text === "string"
+            ? interpolate(text, context)
+            : sample;
+      const failed = failures.includes(id) || (node.type === "verify" && output === false);
+      const status: NodeStatus = failed ? "failed" : "completed";
       states[id] = { status, output };
       trace.push({ id, status, output });
     }
@@ -448,8 +468,9 @@ export function validSchedule(s: unknown): s is Schedule {
   } catch {
     return false;
   }
-  if (s["cron"] !== undefined) return !!parseCron(s["cron"]);
+  if (s["cron"] !== undefined) return s["date"] === undefined && !!parseCron(s["cron"]);
   if (typeof s["at"] !== "string" || !/^([01]\d|2[0-3]):[0-5]\d$/.test(s["at"])) return false;
+  if (s["date"] !== undefined) return isDate(s["date"]);
   const days = s["days"];
   return (
     Array.isArray(days) &&
@@ -458,16 +479,34 @@ export function validSchedule(s: unknown): s is Schedule {
   );
 }
 
-/** The two forms of a schedule reduce to one search. */
+const isDate = (v: unknown) =>
+  typeof v === "string" &&
+  /^\d{4}-\d{2}-\d{2}$/.test(v) &&
+  !Number.isNaN(Date.parse(v)) &&
+  new Date(v).toISOString().startsWith(v);
+
+/** When the schedule next fires, or null once a one-off date has passed. */
+export function dueAt(schedule: Schedule, after: Date): Date | null {
+  if (schedule.date === undefined) return nextRun(schedule, after);
+  const day = (t: Date) =>
+    new Intl.DateTimeFormat("en-CA", { timeZone: schedule.timezone }).format(t);
+  if (day(after) > schedule.date) return null;
+  const next = nextRun(schedule, after);
+  return day(next) === schedule.date ? next : null;
+}
+
+/** The forms of a schedule reduce to one search. */
 function calendar(schedule: Schedule): Cron {
   if (schedule.cron !== undefined) return parseCron(schedule.cron)!;
   const [hour, minute] = schedule.at.split(":").map(Number) as [number, number];
+  const on = schedule.date?.split("-").map(Number);
+  const all = (n: number) => Array.from({ length: n }, (_, i) => i + 1);
   return {
     minutes: [minute],
     hours: [hour],
-    days: new Set(Array.from({ length: 31 }, (_, i) => i + 1)),
-    months: new Set(Array.from({ length: 12 }, (_, i) => i + 1)),
-    weekdays: new Set(schedule.days),
+    days: new Set(on ? [on[2]!] : all(31)),
+    months: new Set(on ? [on[1]!] : all(12)),
+    weekdays: new Set(on ? [0, 1, 2, 3, 4, 5, 6] : schedule.days),
     eitherDay: false,
   };
 }

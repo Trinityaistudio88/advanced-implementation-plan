@@ -21,6 +21,9 @@ export async function event(
     VALUES(${runId},${who.customer_id},${who.workspace_id},${nodeId},${kind},${JSON.stringify(detail)}::text::jsonb)`;
 }
 
+/** Trigger keys of runs nobody asked for just now. */
+export const AUTOMATIC = /^(schedule|hook|watch|after|mission):/;
+
 /** `parent` links nested runs for pause and cancel; `depth` also counts follow-up runs, which
  * are not children, so no chain of automations can grow without bound. */
 export async function startRun(
@@ -31,9 +34,12 @@ export async function startRun(
   input: unknown,
   lineage: { parent: string | null; depth: number } = { parent: null, depth: 0 },
 ) {
+  // While an automation is paused by date, only the owner or a parent run can start it.
   const [row] =
     await tx`INSERT INTO workflow_runs(customer_id,workspace_id,workflow_id,version,trigger_key,input,wake_at,parent_run_id,depth)
-    VALUES(${who.customer_id},${who.workspace_id},${workflow.id},${workflow.active_version},${triggerKey},${JSON.stringify(input ?? {})}::text::jsonb,date_trunc('milliseconds',clock_timestamp()),${lineage.parent},${lineage.depth})
+    SELECT ${who.customer_id},${who.workspace_id},${workflow.id},${workflow.active_version},${triggerKey},${JSON.stringify(input ?? {})}::text::jsonb,date_trunc('milliseconds',clock_timestamp()),${lineage.parent},${lineage.depth}
+    WHERE NOT (${AUTOMATIC.test(triggerKey)} AND EXISTS(SELECT 1 FROM workflows
+      WHERE id=${workflow.id} AND snoozed_until>clock_timestamp()))
     ON CONFLICT(workflow_id,trigger_key) DO NOTHING RETURNING id`;
   if (row) await event(tx, who, row.id, "queued");
   return (row?.id as string | undefined) ?? null;

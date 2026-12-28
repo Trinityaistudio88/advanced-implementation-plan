@@ -1,6 +1,7 @@
 import type { SQL } from "bun";
 import {
-  nextRun,
+  asksOwner,
+  dueAt,
   simulate,
   validate,
   type Definition,
@@ -17,6 +18,7 @@ import { randomSecret } from "./google-oauth";
 import type { OperationIdentity } from "./operations";
 import { cascade, event, startRun, withdraw } from "./studio-lifecycle";
 import { listSkills, studioSkills } from "./studio-skills";
+import { remember } from "./memory";
 import { trace } from "./studio-trace";
 import { lessonRoutes, repair } from "./studio-learning";
 import { permitWorkflow } from "./studio-permissions";
@@ -46,12 +48,14 @@ const small = (v: unknown) => JSON.stringify(v ?? {}).length <= 16_000;
 
 async function overview(tx: SQL, canWrite: boolean) {
   const workflows =
-    await tx`SELECT id,name,draft,active_version,enabled,next_at,suspended_at FROM workflows WHERE archived_at IS NULL ORDER BY updated_at DESC`;
+    await tx`SELECT id,name,draft,active_version,enabled,next_at,suspended_at,snoozed_until FROM workflows WHERE archived_at IS NULL ORDER BY updated_at DESC`;
   const runs =
     await tx`SELECT r.id,r.workflow_id,r.version,r.status,r.state,r.created_at,r.updated_at,w.name,
       COALESCE((SELECT jsonb_agg(a.node_id) FROM workflow_approvals a WHERE a.run_id=r.id
         AND a.generation=r.generation AND a.version=r.version AND a.status='pending'
-        AND a.expires_at>now()),'[]'::jsonb) AS pending_approvals
+        AND a.expires_at>now()),'[]'::jsonb) AS pending_approvals,
+      COALESCE((SELECT jsonb_agg(a.node_id) FROM workflow_approvals a WHERE a.run_id=r.id
+        AND a.status='pending' AND a.kind='ask'),'[]'::jsonb) AS questions
     FROM workflow_runs r JOIN workflows w ON w.id=r.workflow_id ORDER BY r.created_at DESC LIMIT 30`;
   // Measured from stored runs only; nothing is estimated.
   const [stats] = await tx`SELECT count(*) FILTER (WHERE status='completed')::int AS completed,
@@ -73,10 +77,11 @@ async function overview(tx: SQL, canWrite: boolean) {
       ...w,
       draft: fromJson(w.draft),
     })),
-    runs: runs.map((r: { state: unknown; pending_approvals: unknown }) => ({
+    runs: runs.map((r: { state: unknown; pending_approvals: unknown; questions: unknown }) => ({
       ...r,
       state: fromJson(r.state),
       pending_approvals: fromJson(r.pending_approvals),
+      questions: fromJson(r.questions),
     })),
   });
 }
@@ -110,7 +115,8 @@ async function save(tx: SQL, who: OperationIdentity, tier: Tier, body: Input, id
 
 /** Schedules wait for their slot; a watch takes its baseline reading straight away. */
 function firstDue({ trigger }: Definition) {
-  if (trigger.type === "schedule") return nextRun(trigger.schedule!, new Date()).toISOString();
+  if (trigger.type === "schedule")
+    return dueAt(trigger.schedule!, new Date())?.toISOString() ?? null;
   return trigger.type === "watch" ? new Date().toISOString() : null;
 }
 
@@ -174,6 +180,8 @@ async function workflowCommand(
     }
     const [last] =
       await tx`SELECT COALESCE(max(version),0)::int AS v FROM workflow_versions WHERE workflow_id=${id}`;
+    if (draft.trigger.type === "schedule" && !firstDue(draft))
+      return json("invalid_workflow", 400, { errors: ["trigger:date_in_past"] });
     // Refuse to publish an event trigger that could never be verified.
     if (draft.trigger.type === "webhook" && !vaultConfig())
       return json("vault_not_configured", 503);
@@ -196,6 +204,23 @@ async function workflowCommand(
       200,
       await activate(tx, who, id, Number(body["version"]), definition),
     );
+  }
+  if (verb === "snooze") {
+    // null resumes at once; a date pauses automatic triggers until then.
+    const until = body["until"] === null ? null : new Date(String(body["until"]));
+    const ahead = until ? until.getTime() - Date.now() : 0;
+    if (until && !(ahead > 0 && ahead <= 366 * 86_400_000)) return json("invalid_date", 400);
+    if (!w.active_version) return json("not_published", 409);
+    const [v] = await tx`SELECT definition FROM workflow_versions
+      WHERE workflow_id=${id} AND version=${w.active_version}`;
+    const { trigger } = fromJson<Definition>(v.definition);
+    const next =
+      trigger.type === "schedule"
+        ? (dueAt(trigger.schedule!, until ?? new Date())?.toISOString() ?? null)
+        : w.next_at;
+    await tx`UPDATE workflows SET snoozed_until=${until?.toISOString() ?? null},next_at=${next},
+      updated_at=now() WHERE id=${id}`;
+    return json(until ? "snoozed" : "resumed");
   }
   if (verb === "disable") {
     await tx`UPDATE workflows SET enabled=false,next_at=NULL WHERE id=${id}`;
@@ -303,27 +328,33 @@ async function runCommand(tx: SQL, who: OperationIdentity, id: string, verb: str
     await tx`UPDATE workflow_runs SET generation=generation+1 WHERE id=${id}`;
     return set("queued");
   }
-  if ((verb === "approve" || verb === "reject") && run.status !== "paused" && open) {
+  if (["approve", "reject", "answer"].includes(verb) && run.status !== "paused" && open) {
     // A step that is being executed would overwrite the decision; ask again in a moment.
     if (run.busy) return json("busy", 409);
     const node = body["nodeId"];
     const definition = fromJson<Definition>(run.definition);
-    if (!definition.nodes.some((n) => n.id === node && n.type === "approval"))
+    const step = definition.nodes.find((n) => n.id === node);
+    // A question takes an answer, everything else a yes; either can be refused.
+    if (!step || !asksOwner(step) || verb === (step.type === "ask" ? "approve" : "answer"))
       return json("illegal_state", 409);
+    const answer = typeof body["text"] === "string" ? body["text"].trim() : "";
+    if (verb === "answer" && (!answer || answer.length > 2000)) return json("invalid_answer", 400);
     const s = typeof node === "string" ? state[node] : undefined;
     if (!s || s.status !== "waiting" || !s.ref) return json("illegal_state", 409);
     // Bound to the exact text that was shown, and usable once.
     if (body["digest"] !== s.ref) return json("approval_mismatch", 409);
     const [approval] = await tx`UPDATE workflow_approvals
-      SET status=${verb === "approve" ? "approved" : "rejected"},decided_at=now()
+      SET status=${verb === "reject" ? "rejected" : "approved"},decided_at=now()
       WHERE run_id=${id} AND node_id=${String(node)} AND generation=${run.generation}
       AND version=${run.version} AND digest=${s.ref} AND status='pending'
       AND expires_at>now() RETURNING digest`;
     if (!approval) return json("approval_expired_or_unavailable", 409);
+    // Exactly the text that was shown is what gets remembered.
+    if (verb === "approve" && step.type === "remember") await remember(tx, who, String(s.output));
     state[node as string] =
-      verb === "approve"
-        ? { ...s, status: "completed" }
-        : { ...s, status: "failed", error: "rejected" };
+      verb === "reject"
+        ? { ...s, status: "failed", error: "rejected" }
+        : { ...s, status: "completed", ...(verb === "answer" ? { output: answer } : {}) };
     return set("queued");
   }
   return json("illegal_state", 409);
@@ -339,7 +370,7 @@ async function generate(db: SQL, who: OperationIdentity, tier: Tier, body: Input
   const result = await call(db, who, tier, {
     requestId: crypto.randomUUID(),
     system: `Design a workflow. Reply with JSON only: {"name":string,"definition":{"schema":1,"trigger":{"type":"manual"|"webhook"|"schedule","schedule":{"at":"HH:MM","timezone":IANA,"days":[0-6]}},"nodes":[{"id":lowercase_id,"type":T,"label":string,"config":{}}],"edges":[{"from":id,"to":id,"when":"success"|"failure"|"true"|"false"}]}}.
-Types and config: recall{query}; condition{left:path,op:"eq"|"neq"|"gt"|"lt"|"contains"|"exists",right}; ai{instructions,data}; agent{objective}; approval{message}; notify{message}; wait{minutes}; action{tool:"browser.read",input:{url}}; each{items:"{{steps.id.output}}",workflowId} and workflow{workflowId} only when the request names an existing automation id.
+Types and config: recall{query}; condition{left:path,op:"eq"|"neq"|"gt"|"lt"|"contains"|"exists",right}; ai{instructions,data}; agent{objective}; approval{message}; ask{message} (a question whose typed answer is the output); remember{content}; verify{left,op,right} (fails the run when false); format{template}; notify{message}; wait{minutes}; action{tool:"browser.read",input:{url}}; each{items:"{{steps.id.output}}",workflowId} and workflow{workflowId} only when the request names an existing automation id.
 Use {{input.field}} and {{steps.id.output}} for data. No loops. No other node types or tools. Put an approval before anything that shares results.`,
     message: current
       ? `Change this workflow:\n${JSON.stringify(current)}\n\nRequest: ${objective}`
@@ -474,11 +505,11 @@ export async function studio(
     if (
       (m = route(
         path,
-        "/workflows/:id/(publish|rollback|disable|resume-triggers|rotate-hook|delete|run)",
+        "/workflows/:id/(publish|rollback|disable|resume-triggers|rotate-hook|delete|run|snooze)",
       ))
     )
       return workflowCommand(tx, who, tier, m[1]!, m[2]!, body);
-    if ((m = route(path, "/runs/:id/(pause|resume|cancel|retry|approve|reject)")))
+    if ((m = route(path, "/runs/:id/(pause|resume|cancel|retry|approve|reject|answer)")))
       return runCommand(tx, who, m[1]!, m[2]!, body);
     return json("not_found", 404);
   });
@@ -509,7 +540,7 @@ export async function webhook(db: SQL, req: Request, path: string): Promise<Resp
     if (!canExecuteStudio(locked)) return denied;
     const [w] =
       await tx`SELECT w.id,w.active_version,w.hook_nonce,w.hook_ciphertext,w.suspended_at,s.tier,s.paused,
-      v.definition->'trigger'->>'source' AS source
+      v.definition->'trigger'->>'source' AS source,w.snoozed_until>now() AS snoozed
       FROM workflows w JOIN workspaces s ON s.id=w.workspace_id
       JOIN workflow_versions v ON v.workflow_id=w.id AND v.version=w.active_version
       WHERE w.id=${id!} AND w.enabled AND w.archived_at IS NULL AND v.definition->'trigger'->>'type'='webhook'`;
@@ -535,7 +566,7 @@ export async function webhook(db: SQL, req: Request, path: string): Promise<Resp
       return json("invalid_payload", 400);
     }
     // Only a verified sender learns this, so it can redeliver after the owner resumes.
-    if (w.suspended_at) return json("suspended", 503);
+    if (w.suspended_at || w.snoozed) return json("suspended", 503);
     if (await overQuota(tx, w.tier as Tier)) return json("rate_limited", 429);
     if (github)
       input = {
