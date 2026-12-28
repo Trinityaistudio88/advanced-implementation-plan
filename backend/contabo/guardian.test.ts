@@ -6,8 +6,7 @@ import { scoped } from "./gateway";
 
 async function session(who: OperationIdentity) {
   const hash = crypto.randomUUID().replaceAll("-", "") + crypto.randomUUID().replaceAll("-", "");
-  const [row] =
-    await db`INSERT INTO sessions(hash,customer_id,expires_at)
+  const [row] = await db`INSERT INTO sessions(hash,customer_id,expires_at)
       VALUES(${hash},${who.customer_id},now()+interval '7 days') RETURNING id`;
   return { ...who, session_id: row.id as string };
 }
@@ -33,8 +32,12 @@ test("session listing and remote revocation are tenant scoped and never reveal c
   expect(await revokeSessions(db, current, "others")).toBe(1);
   expect(await revokeSessions(db, current, "others")).toBe(0);
   expect(await revokeSessions(db, other, current.session_id)).toBeNull();
-  expect(await scoped(db, current, async (tx) => tx`SELECT id FROM push_subscriptions`)).toHaveLength(0);
-  expect((await db`SELECT revoked_at FROM sessions WHERE id=${foreign.session_id}`)[0]?.revoked_at).toBeNull();
+  expect(
+    await scoped(db, current, async (tx) => tx`SELECT id FROM push_subscriptions`),
+  ).toHaveLength(0);
+  expect(
+    (await db`SELECT revoked_at FROM sessions WHERE id=${foreign.session_id}`)[0]?.revoked_at,
+  ).toBeNull();
   expect(await revokeSessions(db, current, current.session_id)).toBe(1);
   expect(await revokeSessions(db, current, "others")).toBeNull();
 });

@@ -86,13 +86,13 @@ export async function pushPending(
     const notices = await tx`UPDATE workspace_notifications SET pushed_at=now()
       WHERE pushed_at IS NULL AND read_at IS NULL AND created_at>=${since.toISOString()}
       AND (scope='personal' OR ${business}) RETURNING id`;
-    return notices.length
-      ? { devices, count: notices.length }
-      : null;
+    return notices.length ? { devices, count: notices.length } : null;
   });
   if (!job) return 0;
   // Lock screens must not expose personal or business content, even in a notice title.
-  const messages = [{ title: "TRINITY", body: `${job.count} new notification${job.count === 1 ? "" : "s"}` }];
+  const messages = [
+    { title: "TRINITY", body: `${job.count} new notification${job.count === 1 ? "" : "s"}` },
+  ];
   let delivered = 0;
   for (const device of job.devices) {
     let to: PushSubscriptionData | null = null;
@@ -108,9 +108,13 @@ export async function pushPending(
     let gone = !to;
     let ok = false;
     for (const message of to ? messages : []) {
-      const [active] = await scoped(db, who, async (tx) => tx`SELECT p.id FROM push_subscriptions p
+      const [active] = await scoped(
+        db,
+        who,
+        async (tx) => tx`SELECT p.id FROM push_subscriptions p
         JOIN sessions s ON s.customer_id=p.customer_id AND s.id=p.session_id
-        WHERE p.id=${device.id} AND p.session_id=${device.session_id} AND s.revoked_at IS NULL AND s.expires_at>now()`);
+        WHERE p.id=${device.id} AND p.session_id=${device.session_id} AND s.revoked_at IS NULL AND s.expires_at>now()`,
+      );
       if (!active) break;
       const status = await send(to!, JSON.stringify(message));
       ok = status >= 200 && status < 300;
@@ -119,8 +123,10 @@ export async function pushPending(
       delivered++;
     }
     await scoped(db, who, async (tx) => {
-      if (gone) await tx`DELETE FROM push_subscriptions WHERE id=${device.id} AND session_id=${device.session_id}`;
-      else if (ok) await tx`UPDATE push_subscriptions SET failures=0 WHERE id=${device.id} AND session_id=${device.session_id}`;
+      if (gone)
+        await tx`DELETE FROM push_subscriptions WHERE id=${device.id} AND session_id=${device.session_id}`;
+      else if (ok)
+        await tx`UPDATE push_subscriptions SET failures=0 WHERE id=${device.id} AND session_id=${device.session_id}`;
       else {
         await tx`UPDATE push_subscriptions SET failures=failures+1 WHERE id=${device.id} AND session_id=${device.session_id}`;
         await tx`DELETE FROM push_subscriptions WHERE id=${device.id} AND session_id=${device.session_id} AND failures>=${PUSH_LIMITS.failures}`;

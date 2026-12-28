@@ -1978,11 +1978,12 @@ export const es: Record<string, string> = {
   template: "plantilla",
   "Active sessions": "Sesiones activas",
   "Sign out other sessions": "Cerrar otras sesiones",
-  "Manage signed-in devices. Revocation blocks new requests and disables their push notifications.": "Administra dispositivos conectados. Revocar bloquea nuevas solicitudes y desactiva sus notificaciones push.",
+  "Manage signed-in devices. Revocation blocks new requests and disables their push notifications.":
+    "Administra dispositivos conectados. Revocar bloquea nuevas solicitudes y desactiva sus notificaciones push.",
   "Current session": "Sesión actual",
   "Other session": "Otra sesión",
   "Signed in": "Inicio de sesión",
-  "Expires": "Vence",
+  Expires: "Vence",
   "Revoke session": "Revocar sesión",
   "Sign out the selected sessions?": "¿Cerrar las sesiones seleccionadas?",
 };

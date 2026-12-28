@@ -19,8 +19,7 @@ export async function revokeSessions(db: SQL, who: SessionIdentity, target: stri
     const [current] =
       await tx`SELECT id FROM sessions WHERE customer_id=${who.customer_id} AND id=${who.session_id} AND revoked_at IS NULL AND expires_at>now()`;
     if (!current) return null;
-    const rows =
-      await tx`UPDATE sessions SET revoked_at=now() WHERE customer_id=${who.customer_id}
+    const rows = await tx`UPDATE sessions SET revoked_at=now() WHERE customer_id=${who.customer_id}
        AND revoked_at IS NULL AND (${target}='others' AND id<>${who.session_id} OR id::text=${target}) RETURNING id`;
     for (const { id } of rows) {
       await tx`DELETE FROM push_subscriptions WHERE session_id=${id}`;

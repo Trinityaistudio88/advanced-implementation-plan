@@ -44,10 +44,15 @@ export function LiveSessions() {
         </Button>
       </div>
       <p className="text-xs text-muted-foreground">
-        {t("Manage signed-in devices. Revocation blocks new requests and disables their push notifications.")}
+        {t(
+          "Manage signed-in devices. Revocation blocks new requests and disables their push notifications.",
+        )}
       </p>
       {sessions?.map((session) => (
-        <div key={session.id} className="flex flex-wrap items-center justify-between gap-2 border-t pt-2">
+        <div
+          key={session.id}
+          className="flex flex-wrap items-center justify-between gap-2 border-t pt-2"
+        >
           <div>
             <p className="text-sm font-medium">
               {session.current ? t("Current session") : t("Other session")}
@@ -60,7 +65,12 @@ export function LiveSessions() {
             </p>
           </div>
           {!session.current && (
-            <Button size="sm" variant="outline" disabled={busy} onClick={() => void revoke(session.id)}>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() => void revoke(session.id)}
+            >
               {t("Revoke session")}
             </Button>
           )}
