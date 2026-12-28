@@ -15,7 +15,8 @@ export async function selectedMemory(db: SQL, who: OperationIdentity, ids: strin
   if (!validMemorySelection(ids)) return null;
   const [workspace] =
     await db`SELECT customer_id,tier,paused FROM workspaces WHERE id=${who.workspace_id}`;
-  if (!workspace?.tier || workspace.paused || workspace.customer_id !== who.customer_id) return null;
+  if (!workspace?.tier || workspace.paused || workspace.customer_id !== who.customer_id)
+    return null;
   if (ids.length === 0) return [];
   let selected: { id: string; content: string }[] | null = null;
   await db.begin(async (tx) => {

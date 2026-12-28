@@ -23,7 +23,8 @@ test("explicit memory selection rejects foreign, sensitive, duplicate and delete
   });
   expect(validMemorySelection([normal.id, normal.id])).toBe(false);
   expect(validMemorySelection([])).toBe(true);
-  const [workspace] = await db`SELECT customer_id,tier,paused FROM workspaces WHERE id=${a.workspace_id}`;
+  const [workspace] =
+    await db`SELECT customer_id,tier,paused FROM workspaces WHERE id=${a.workspace_id}`;
   expect(workspace.customer_id).toBe(a.customer_id);
   expect(workspace.tier).toBe("pro");
   expect(workspace.paused).toBe(false);
