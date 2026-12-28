@@ -28,18 +28,18 @@ test("explicit memory selection rejects foreign, sensitive, duplicate and delete
   expect(workspace.customer_id).toBe(a.customer_id);
   expect(workspace.tier).toBe("pro");
   expect(workspace.paused).toBe(false);
-  expect(await selectedMemory(a, [])).toEqual([]);
-  expect(await selectedMemory(a, [normal.id])).toEqual([
+  expect(await selectedMemory(db, a, [])).toEqual([]);
+  expect(await selectedMemory(db, a, [normal.id])).toEqual([
     { id: normal.id, content: "prefers concise replies" },
   ]);
-  expect(await selectedMemory(b, [normal.id])).toBeNull();
-  expect(await selectedMemory(a, [sensitive.id])).toBeNull();
-  expect(await selectedMemory(a, [normal.id, sensitive.id])).toBeNull();
+  expect(await selectedMemory(db, b, [normal.id])).toBeNull();
+  expect(await selectedMemory(db, a, [sensitive.id])).toBeNull();
+  expect(await selectedMemory(db, a, [normal.id, sensitive.id])).toBeNull();
   await db.begin(async (tx) => {
     await tx`SELECT set_config('trinity.customer_id',${a.customer_id},true),set_config('trinity.workspace_id',${a.workspace_id},true)`;
     await tx`DELETE FROM memory_records WHERE id=${normal.id}`;
   });
-  expect(await selectedMemory(a, [normal.id])).toBeNull();
+  expect(await selectedMemory(db, a, [normal.id])).toBeNull();
   await db`UPDATE workspaces SET paused=true WHERE id=${a.workspace_id}`;
-  expect(await selectedMemory(a, [])).toBeNull();
+  expect(await selectedMemory(db, a, [])).toBeNull();
 });
