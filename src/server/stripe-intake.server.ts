@@ -159,6 +159,8 @@ export interface CommerceIntakePorts {
   commit(eventId: string, order: VerifiedOrder): Promise<"applied" | "duplicate" | "review">;
   /** Re-fetch authoritative refund/dispute status then atomically reconcile matching purchase. */
   reconcileRisk(event: ProcessorEvent): Promise<void>;
+  /** An unpaid session that timed out must stop blocking the next purchase. */
+  expireCheckout?(sessionId: string): Promise<void>;
 }
 
 const PAYMENT_EVENTS = new Set([
@@ -218,6 +220,13 @@ export function createStripeIntake(
       if (RISK_EVENTS.has(event.type)) {
         await ports.reconcileRisk(event);
         return reply(200, "reconciled");
+      }
+      const abandoned =
+        event.type === "checkout.session.expired" ||
+        event.type === "checkout.session.async_payment_failed";
+      if (abandoned && ports.expireCheckout) {
+        await ports.expireCheckout(event.objectId);
+        return reply(200, "expired");
       }
       if (!PAYMENT_EVENTS.has(event.type)) return reply(200, "ignored");
       const snapshot = await ports.findCheckout(event.objectId);
