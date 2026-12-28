@@ -1,0 +1,78 @@
+{
+  "inspected": "2026-12-28",
+  "scope": "root licence file and default-branch head only",
+  "dependencies": [
+    {
+      "name": "OpenJarvis",
+      "repository": "open-jarvis/OpenJarvis",
+      "inspectedCommit": "5e15339ef6ff509e560296f92c62a61881e71bf5",
+      "latestTagSeen": "v1.0.4",
+      "license": "Apache-2.0",
+      "decision": "Not integrated",
+      "reason": "Needs a paired desktop companion, which does not exist yet."
+    },
+    {
+      "name": "Hermes Agent",
+      "repository": "NousResearch/hermes-agent",
+      "inspectedCommit": "6e132396b83de4250c29aaa30767802d8520b6b0",
+      "latestTagSeen": "v2026.9.24",
+      "license": "MIT",
+      "decision": "Not integrated",
+      "reason": "Needs an isolated Python worker and a tool proxy so it cannot bypass the Action Engine."
+    },
+    {
+      "name": "Browser Use",
+      "repository": "browser-use/browser-use",
+      "inspectedCommit": "fb2d8d0d31b2ad1203c291c9f304a53e833d360f",
+      "latestTagSeen": "1.0.12",
+      "license": "MIT",
+      "decision": "Not integrated",
+      "reason": "A model chooses its steps; every step would need interception and approval binding first."
+    },
+    {
+      "name": "Playwright",
+      "repository": "microsoft/playwright",
+      "inspectedCommit": "854ed017757ddb4c8f064fbc8360e1f6e2c8921e",
+      "latestTagSeen": "v1.66.1",
+      "license": "Apache-2.0",
+      "decision": "Adopted: playwright-core 1.63.0",
+      "reason": "Deterministic steps, request interception, isolated contexts."
+    },
+    {
+      "name": "Stagehand",
+      "repository": "browserbase/stagehand",
+      "inspectedCommit": "5ef2e6f9e0c6c75802906b54dc4941282f53a3ef",
+      "latestTagSeen": "v2.2.0",
+      "license": "MIT",
+      "decision": "Not adopted",
+      "reason": "Its value is model-driven selectors; no measured need over Playwright yet."
+    },
+    {
+      "name": "MCP TypeScript SDK",
+      "repository": "modelcontextprotocol/typescript-sdk",
+      "inspectedCommit": "09a097deb995baa66467bf044d21b62c1f9a0eef",
+      "latestTagSeen": "v2.6.0",
+      "license": "MIT to Apache-2.0 transition",
+      "decision": "Adopted: @modelcontextprotocol/sdk 1.32.3 (package field: MIT)",
+      "reason": "Official protocol implementation; no custom protocol code."
+    },
+    {
+      "name": "OpenHands",
+      "repository": "All-Hands-AI/OpenHands",
+      "inspectedCommit": "9e2b45125477360cf1b3a7bf163cb0453cbb7e21",
+      "latestTagSeen": "v1.60.0",
+      "license": "MIT (root licence)",
+      "decision": "Not integrated",
+      "reason": "Needs a per-tenant code sandbox (microVM or equivalent) that is not provisioned."
+    },
+    {
+      "name": "Temporal",
+      "repository": "temporalio/temporal",
+      "inspectedCommit": "3d5633b060526deb3c357ed5158a7518b1004c45",
+      "latestTagSeen": "v1.33.0",
+      "license": "MIT",
+      "decision": "Not adopted",
+      "reason": "See ADR-DURABLE-EXECUTION."
+    }
+  ]
+}

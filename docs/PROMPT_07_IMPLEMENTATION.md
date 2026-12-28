@@ -45,3 +45,16 @@ Back up, then run `backend/contabo/workforce-schema.sql` as the schema owner. It
 | LLM planning, agent messaging, re-planning, quality scores, learning beyond ratings | Not implemented                                         |
 | Command center, studios, visualization, voice, proactive engine, Hermes/OpenJarvis  | Not implemented                                         |
 | Credit budgets, websockets, metrics/tracing, performance and accessibility tests    | Not implemented                                         |
+
+## Added 2026-12-28 (second round)
+
+Implemented and tested locally: typed, capped agent messages (handoff, correction request); plan
+revision with immutable versions before work starts; measured rubric scores; specialist performance
+from the workspace's own missions; agent version history (API); action evidence as mission sources.
+
+Still **not** implemented: model-based intent classification and planning, encryption of mission
+content at rest, natural-language agent creation and templates, team leaders and shared knowledge,
+separate studio/command-centre screens and cinematic visualization, chat control, voice missions,
+proactive engine, Hermes/OpenJarvis adapters, money budgets, push events, tracing, OpenAPI file,
+performance tests, evidence for scenarios A-J as written. Not verified: a live model, deployment.
+Where an earlier table in this file lists a now-added item as missing, this section supersedes it.
