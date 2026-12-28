@@ -46,7 +46,9 @@ export async function pollWatches(db: SQL, who: OperationIdentity, at: Date) {
     return tx`SELECT w.id,w.name,w.active_version,w.next_at,w.watch_action,w.watch_digest,v.definition
       FROM workflows w JOIN workflow_versions v ON v.workflow_id=w.id AND v.version=w.active_version
       WHERE w.enabled AND w.archived_at IS NULL AND w.suspended_at IS NULL
-      AND v.definition->'trigger'->>'type'='watch' AND w.next_at<=${at.toISOString()} LIMIT 5`;
+      AND v.definition->'trigger'->>'type'='watch' AND w.next_at<=${at.toISOString()}
+      -- A paused watch reads nothing, so a change made meanwhile is noticed when it resumes.
+      AND (w.snoozed_until IS NULL OR w.snoozed_until<=now()) LIMIT 5`;
   });
   for (const w of due) await poll(db, who, w as Watched, at);
 }

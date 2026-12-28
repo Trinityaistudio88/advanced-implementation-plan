@@ -18,6 +18,10 @@ export const NODE_LABELS: Record<NodeType, string> = {
   recall: "Recall from memory",
   workflow: "Run another automation",
   each: "Repeat for each item",
+  ask: "Ask me a question",
+  remember: "Remember this",
+  verify: "Check the result",
+  format: "Format text",
 };
 
 const DEFAULTS: Record<NodeType, Record<string, unknown>> = {
@@ -31,6 +35,10 @@ const DEFAULTS: Record<NodeType, Record<string, unknown>> = {
   recall: { query: "" },
   workflow: { workflowId: "", input: "" },
   each: { workflowId: "", items: "" },
+  ask: { message: "" },
+  remember: { content: "" },
+  verify: { left: "input.value", op: "exists", right: "" },
+  format: { template: "" },
 };
 
 export const emptyDefinition = (): Definition => ({

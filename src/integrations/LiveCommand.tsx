@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
+import { LiveDecision } from "./LiveDecision";
 import { TrinityPulse } from "@/pulse/TrinityPulse";
 import { callApi } from "./api";
 
@@ -8,7 +9,7 @@ interface Command {
   paused: boolean;
   runs: { running: number; waiting: number; failed: number; completed: number };
   attention: {
-    kind: "approval" | "action" | "failed";
+    kind: "approval" | "question" | "action" | "failed";
     id: string;
     title: string;
     node_id: string | null;
@@ -23,6 +24,7 @@ interface Command {
 
 const KINDS = {
   approval: "Needs your approval",
+  question: "Has a question for you",
   action: "Action waiting",
   failed: "Failed",
 } as const;
@@ -54,11 +56,15 @@ export function LiveCommand() {
   }, [refresh]);
 
   const [notice, setNotice] = useState("");
-  const decide = async (a: Item, verb: "approve" | "reject") => {
+  const decide = async (a: Item, verb: "approve" | "reject" | "answer", text?: string) => {
     try {
       setNotice("");
-      if (a.kind === "approval")
-        await callApi(`studio/runs/${a.id}/${verb}`, { nodeId: a.node_id, digest: a.digest });
+      if (a.kind === "approval" || a.kind === "question")
+        await callApi(`studio/runs/${a.id}/${verb}`, {
+          nodeId: a.node_id,
+          digest: a.digest,
+          text,
+        });
       else
         await callApi(
           `actions/${a.id}/${verb === "approve" ? "approve" : "cancel"}`,
@@ -123,20 +129,20 @@ export function LiveCommand() {
                       {a.shown}
                     </pre>
                   )}
-                  {a.kind !== "failed" && (
-                    <div className="flex flex-wrap gap-2">
-                      {a.risk < 4 ? (
-                        <Button size="sm" onClick={() => void decide(a, "approve")}>
-                          {t("Approve")}
-                        </Button>
-                      ) : (
+                  {a.kind !== "failed" &&
+                    (a.risk < 4 ? (
+                      <LiveDecision
+                        question={a.kind === "question"}
+                        onDecide={(verb, text) => void decide(a, verb, text)}
+                      />
+                    ) : (
+                      <div className="flex flex-wrap items-center gap-2">
                         <span>{t("High risk: confirm it under Actions.")}</span>
-                      )}
-                      <Button size="sm" variant="ghost" onClick={() => void decide(a, "reject")}>
-                        {t("Reject")}
-                      </Button>
-                    </div>
-                  )}
+                        <Button size="sm" variant="ghost" onClick={() => void decide(a, "reject")}>
+                          {t("Reject")}
+                        </Button>
+                      </div>
+                    ))}
                 </li>
               ))}
             </ul>

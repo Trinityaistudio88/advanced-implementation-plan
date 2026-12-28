@@ -72,7 +72,10 @@ test("actions and approvals are never bypassed", async () => {
     status: "waiting",
     output: "a summary",
   });
-  expect(await inbox(who)).toHaveLength(0);
+  // The owner is told a decision is waiting; the step after it has not run.
+  expect((await inbox(who)).map((n: { body: string }) => n.body)).toEqual([
+    "This automation is waiting for your decision.",
+  ]);
   expect(
     (await api(who, `/runs/${run}/approve`, { nodeId: "review", digest: "0" })).body.code,
   ).toBe("approval_mismatch");
@@ -481,4 +484,64 @@ test("a successful run becomes a described skill, and a skill file is validated 
   script.name = "B";
   script.definition.nodes[0]!.type = "script" as never;
   expect(await refused(script)).toBe("invalid_workflow");
+});
+
+test("a question takes a typed answer, fetched text is remembered only after approval", async () => {
+  const who = await fixture();
+  const other = await fixture();
+  const flow: Definition = {
+    schema: 1,
+    trigger: { type: "manual" },
+    nodes: [
+      { id: "who", type: "ask", label: "Ask", config: { message: "Which client?" } },
+      {
+        id: "keep",
+        type: "remember",
+        label: "Keep",
+        config: { content: "Client {{steps.who.output}}" },
+      },
+    ],
+    edges: [{ from: "who", to: "keep" }],
+  };
+  const { id } = await publish(who, flow);
+  const run = (await runIt(who, id)).body.id;
+  const stored = () => scoped(db, who, async (tx) => tx`SELECT content FROM memory_records`);
+  const waitingOn = async (node: string) => {
+    await tick(who, later(10_000 * (node === "who" ? 1 : 2)));
+    return (await getRun(who, run)).run.state[node];
+  };
+  const asked = await waitingOn("who");
+  const decide = (by: Who, verb: string, node: string, digest: string, text?: string) =>
+    api(by, `/runs/${run}/${verb}`, { nodeId: node, digest, text });
+  expect((await decide(who, "approve", "who", asked.ref)).body.code).toBe("illegal_state");
+  expect((await decide(who, "answer", "who", asked.ref, " ")).body.code).toBe("invalid_answer");
+  expect((await decide(other, "answer", "who", asked.ref, "x")).status).toBe(404);
+  expect((await decide(who, "answer", "who", asked.ref, "Acme")).status).toBe(200);
+  const proposed = await waitingOn("keep");
+  expect(proposed.output).toBe("Client Acme");
+  expect(await stored()).toHaveLength(0);
+  expect((await decide(who, "approve", "keep", proposed.ref)).status).toBe(200);
+  expect((await stored()).map((r: { content: string }) => r.content)).toEqual(["Client Acme"]);
+  expect((await inbox(who)).length).toBe(2);
+});
+
+test("pausing by date stops automatic starts but not the owner", async () => {
+  const who = await fixture();
+  const schedule = { at: "09:00", days: [0, 1, 2, 3, 4, 5, 6], timezone: "UTC" };
+  const { id } = await publish(who, {
+    schema: 1,
+    trigger: { type: "schedule", schedule },
+    nodes: [{ id: "n", type: "notify", label: "N", config: { message: "hi" } }],
+    edges: [],
+  });
+  const until = later(14 * 86_400_000);
+  expect((await api(who, `/workflows/${id}/snooze`, { until: "2001-01-01" })).status).toBe(400);
+  expect((await api(who, `/workflows/${id}/snooze`, { until: until.toISOString() })).status).toBe(
+    200,
+  );
+  await tick(who, later(2 * 86_400_000));
+  expect((await api(who, "")).body.runs).toHaveLength(0);
+  const next = (await api(who, "")).body.workflows[0].next_at;
+  expect(Date.parse(next)).toBeGreaterThan(until.getTime());
+  expect((await runIt(who, id)).status).toBe(201);
 });

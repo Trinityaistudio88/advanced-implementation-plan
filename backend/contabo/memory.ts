@@ -38,3 +38,10 @@ export async function searchMemory(tx: SQL, query: string) {
     ORDER BY created_at DESC LIMIT 5`;
   return rows.map((r: { content: string }) => r.content);
 }
+
+/** Keeps a note the owner wrote or saw. Saving the same text again changes nothing. */
+export async function remember(tx: SQL, who: OperationIdentity, content: string) {
+  await tx`INSERT INTO memory_records(customer_id,workspace_id,content,consent)
+    SELECT ${who.customer_id},${who.workspace_id},${content},true
+    WHERE NOT EXISTS(SELECT 1 FROM memory_records WHERE content=${content})`;
+}

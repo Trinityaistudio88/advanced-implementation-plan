@@ -29,11 +29,13 @@ export function unsafeRepair(current: Definition, proposed: Definition): string[
   ];
   const known = new Set(references(current));
   if (references(proposed).some((id) => !known.has(id))) problems.push("automation_changed");
-  // With approvals in the flow, rewiring could route around one, so the shape is frozen.
-  if (current.nodes.some((n) => n.type === "approval")) {
+  // With an owner decision or a check in the flow, rewiring could route around it, so the shape
+  // is frozen. A repair also cannot add a step that writes to memory.
+  const guarded = (n: WorkflowNode) => ["approval", "ask", "remember", "verify"].includes(n.type);
+  if ([...current.nodes, ...proposed.nodes].some(guarded)) {
     const shape = (d: Definition) =>
       canonical([
-        d.nodes.map((n) => [n.id, n.type, n.type === "approval" ? n.config : null]).sort(),
+        d.nodes.map((n) => [n.id, n.type, guarded(n) ? n.config : null]).sort(),
         d.edges.map((e) => [e.from, e.to, e.when]).sort(),
       ]);
     if (shape(current) !== shape(proposed)) problems.push("approval_path_changed");
