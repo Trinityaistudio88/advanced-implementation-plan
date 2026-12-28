@@ -1986,4 +1986,9 @@ export const es: Record<string, string> = {
   Expires: "Vence",
   "Revoke session": "Revocar sesión",
   "Sign out the selected sessions?": "¿Cerrar las sesiones seleccionadas?",
+  "Sandbox checkout": "Pago de prueba",
+  "Test mode only. No real payment or live purchase is enabled.": "Solo modo de prueba. No se habilitan pagos reales ni compras en vivo.",
+  "An existing test checkout must be resolved first.": "Primero se debe resolver el pago de prueba existente.",
+  "Resume test checkout": "Reanudar pago de prueba",
+  "Checkout requires reconciliation. Do not create another payment.": "El pago requiere conciliación. No crees otro pago.",
 };

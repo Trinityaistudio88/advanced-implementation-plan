@@ -10,7 +10,7 @@ This is a new GHL-sold digital-product service. It does not reuse any prior Trin
 - This first schema is executed only on a new empty volume. Future updates need versioned migrations, backups, rollbacks, health checks. Never delete the volume to apply updates.
 - Verify /health, explicit unconfigured auth/checkout failure, and the PostgreSQL RLS test. Run sandbox checkout through every SKU path, refund, and negative cross-tenant tests before enablement. Stripe live keys are deliberately refused.
 - Current implementation includes email challenge + one-time session, one workspace, server-controlled test checkout, signed webhook fulfillment, refund reconciliation and elementary private memory with explicit consent. Frontend must be adapted to these API routes via same-origin reverse proxy; there is no claim that GHL delivery, real Stripe checkout, or AI gateway is commissioned. Prompt 05 router domain remains separate until an authorized inference gateway + durable reservation ledger are integrated.
-- The checkout failure recovery and cancellation path needs a reconciliation worker before accepting payments: a failed external checkout creation leaves a pending order locked (fail-closed); do not manually clear without confirming processor status.
+- The signed-in sandbox checkout can resume an existing open session, or reissue the same unidentified attempt within 23 hours using its immutable snapshot and idempotency key. Aged or ambiguous attempts remain locked (fail-closed); operator reconciliation and cancellation procedures are still required before accepting live payments. Do not manually clear without confirming processor status.
 - Do not deploy until this branch's integration tests pass and an owner-approved public domain/delivery and sandbox config are supplied.
 
 ## Push notifications (optional)
@@ -18,3 +18,7 @@ This is a new GHL-sold digital-product service. It does not reuse any prior Trin
 Run `docker compose run --rm api bun backend/contabo/push-keys.ts` once, copy the three lines into
 `.env`, set `TRINITY_PUSH_SUBJECT` to a contact address you read, and restart. Keep the private key
 secret. Replacing the keys means every device has to turn notifications on again.
+
+## Guardian schema upgrade
+
+Back up and rehearse on a restored database before applying `guardian-schema.sql` after the existing schemas. It adds public session identifiers and binds new browser push subscriptions to the authenticating session. Old unbound subscriptions are not eligible for delivery; customers must enable them again. Remote revocation blocks new requests and removes session-bound push registrations, but in-flight work cannot be guaranteed reversible.

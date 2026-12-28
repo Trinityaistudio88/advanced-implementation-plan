@@ -52,3 +52,7 @@ The composer supports explicit user-initiated browser dictation on compatible se
 ## Guardian session hardening
 
 Apply `guardian-schema.sql` after existing Contabo schemas using the authorized schema owner, after backup and restore rehearsal. Existing sessions acquire public random IDs separate from credential hashes. Existing unbound push registrations are ineligible for delivery until the customer enables push again while signed in. Public session records include only ID, creation, expiry and current-session marker. Remote revocation and bound push removal are atomic; the next authenticated request fails. A request or send already in flight may complete. Lock-screen push messages carry only a generic notification count, never a user-generated title or body. No production migration or real device push was performed.
+
+## Sandbox checkout resume
+
+The same-origin live workspace can open an initial test tier checkout or resume the existing pending test checkout. The server retrieves previously identified sessions, and retries an unidentified attempt only inside a conservative 23-hour window using the saved price mapping and the original idempotency key. It never infers or grants payment success from the URL. Aged or ambiguous attempts remain blocked for operator reconciliation; no live payment is enabled. Existing checkout orders are unchanged; no additional migration is required for this follow-up.

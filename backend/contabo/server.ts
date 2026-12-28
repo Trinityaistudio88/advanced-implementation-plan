@@ -12,7 +12,8 @@ import { connections } from "./connections";
 import { budget } from "./budget";
 import { objectives } from "./objectives";
 import { decodePacks, decodeSkus, verifiedOrders } from "./orders";
-import { buildOrder, type PackId, type Sku } from "../../src/domain/pricing";
+import { buildOrder, type PackId } from "../../src/domain/pricing";
+import { pendingCheckout, resumeCheckout } from "./checkout-session";
 import { projectFulfillment } from "../../src/domain/fulfillment";
 import {
   createStripeIntake,
@@ -308,6 +309,20 @@ async function handle(req: Request) {
       packs: who.packs,
       paused: who.paused,
     });
+  if (path === "/v1/checkout" && req.method === "GET") {
+    const pending = await pendingCheckout(db, who);
+    return json("ok", 200, {
+      configured: stripeEnabled,
+      paused: who.paused,
+      pending: pending ? { id: pending.id, createdAt: pending.created_at } : null,
+      tier: who.tier,
+    });
+  }
+  if (path === "/v1/checkout/resume" && req.method === "POST") {
+    if (!stripeEnabled) return json("stripe_test_not_configured", 503);
+    const result = await resumeCheckout(db, who, stripe, appUrl);
+    return json(result.code, result.status, result.url ? { url: result.url } : {});
+  }
   if (path === "/v1/checkout" && req.method === "POST") {
     if (!stripeEnabled) return json("stripe_test_not_configured", 503);
     const { targetTier, packs = [], creditPack = false } = await req.json();
@@ -339,26 +354,8 @@ async function handle(req: Request) {
       return order ?? null;
     });
     if (!snapshot) return json("checkout_unavailable_or_pending", 409);
-    const customer = await stripe(
-      "customers",
-      new URLSearchParams({ email: who.email }),
-      "trinity-one-customer-" + who.customer_id,
-    );
-    const form = new URLSearchParams({
-      mode: "payment",
-      customer: customer.id,
-      success_url: appUrl + "/license",
-      cancel_url: appUrl + "/plans",
-      integration_identifier: "trinity-one-" + snapshot.id.replaceAll("-", "").slice(0, 8),
-    });
-    decodeSkus(snapshot.skus_json).forEach((sku: Sku, index: number) => {
-      form.set("line_items[" + index + "][price]", priceIds[sku]!);
-      form.set("line_items[" + index + "][quantity]", "1");
-    });
-    const checkout = await stripe("checkout/sessions", form, "trinity-one-checkout-" + snapshot.id);
-    if (checkout.livemode !== false || !checkout.url) throw new Error("checkout_unverified");
-    await db`UPDATE checkout_orders SET session_id=${checkout.id},stripe_customer_id=${customer.id} WHERE id=${snapshot.id} AND workspace_id=${who.workspace_id}`;
-    return json("test_checkout_created", 201, { url: checkout.url });
+    const result = await resumeCheckout(db, who, stripe, appUrl, snapshot.id);
+    return json(result.code, result.status, result.url ? { url: result.url } : {});
   }
   if (path === "/v1/memory") {
     // Read the body first: a slow client must never hold the workspace row lock or a pool slot.

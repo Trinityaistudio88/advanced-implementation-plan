@@ -4,7 +4,7 @@ Baseline: main `3624925d3dbdcfe8f9a1d23f29133cbc4ee7c29e` (merged PR 14). The re
 
 | Gate   | Evidence                                                                           | Outstanding                                                                                                 |
 | ------ | ---------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| 01–04  | License/order journal, same-origin API and live adapter                            | Real GHL fulfillment and SKU/upsell/refund proof; real onboarding; checkout recovery                        |
+| 01–04  | License/order journal, same-origin API and live adapter                            | Real GHL fulfillment and SKU/upsell/refund proof; real onboarding; aged/ambiguous checkout reconciliation                        |
 | 05–06  | Shared metered gateway, BYOK vault, voice dictation and bounded attachments        | Actual authorized model calls; full duplex audio/vision/PDF; live provider economics                        |
 | 07     | Durable workforce, specialist catalog, model verification and artifacts            | Live model quality, advanced shared team knowledge and agent creation                                       |
 | 08     | Governed action engine, browser sandbox, MCP, fixed app connectors                 | Desktop/mobile native integrations, broader OAuth, tool security and live evidence                          |
@@ -18,3 +18,7 @@ Baseline: main `3624925d3dbdcfe8f9a1d23f29133cbc4ee7c29e` (merged PR 14). The re
 | 21–22  | CI, isolated services and schema scripts                                           | Backup/restore, migration rehearsal, live operations, accessibility, load/security and device certification |
 
 Critical observations: pending checkout is fail-closed but a failed processor request can leave a workspace unable to create another checkout. Do not clear a pending row or retry an unknown payment without authoritative processor checks. No live keys, credentials or actual purchases are required for current tests. The product is not release-certified. Current audit prioritizes security of remote session revocation and push delivery over replacing the existing advanced workforce or graph architecture.
+
+## Sandbox checkout recovery follow-up
+
+A signed-in customer can list and resume a pending test checkout. A stored Stripe session is retrieved, never recreated. An unidentified pending attempt may resume only within a conservative 23-hour idempotency window, using the immutable saved SKU/price snapshot and same idempotency keys. Customer and session IDs are persisted separately. Checkout URLs must be verified test-mode, open, unpaid and on the approved Stripe host. Unknown, expired, completed or inconsistent attempts remain blocked; no payment is marked paid by the recovery path. The live workspace exposes initial test tier checkout and pending resume, independently of the demo checkout screen. This does not replace signed-webhook fulfillment or implement live GHL/Stripe commissioning. No actual Stripe request was made in tests.
