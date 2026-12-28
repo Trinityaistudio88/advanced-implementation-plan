@@ -191,8 +191,9 @@ async function handle(req:Request){
     return json("test_checkout_created",201,{url:checkout.url});
   }
   if(path==="/v1/memory"){
-    if(!who.tier||who.paused)return json("not_authorized",403);
     return db.begin(async tx=>{
+      const [w]=await tx`SELECT tier,paused FROM workspaces WHERE id=${who.workspace_id} AND customer_id=${who.customer_id} FOR UPDATE`;
+      if(!w?.tier||w.paused)return json("not_authorized",403);
       await tx`SELECT set_config('trinity.customer_id',${who.customer_id},true),set_config('trinity.workspace_id',${who.workspace_id},true)`;
       if(req.method==="GET"){const rows=await tx`SELECT id,content,created_at FROM memory_records WHERE customer_id=${who.customer_id} AND workspace_id=${who.workspace_id} AND NOT sensitive ORDER BY created_at DESC LIMIT 100`;return json("ok",200,{records:rows});}
       if(req.method==="POST"){
@@ -201,8 +202,8 @@ async function handle(req:Request){
         const [row]=await tx`INSERT INTO memory_records(customer_id,workspace_id,content,consent) VALUES(${who.customer_id},${who.workspace_id},${content},true) RETURNING id`;
         return json("stored",201,{id:row.id});
       }
-      if(req.method==="DELETE"){const {id}=await req.json();if(typeof id!=="string")return json("invalid_id",400);
-        await tx`DELETE FROM memory_records WHERE id=${id} AND customer_id=${who.customer_id} AND workspace_id=${who.workspace_id}`;return json("deleted");}
+      if(req.method==="DELETE"){const {id}=await req.json();if(typeof id!=="string"||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))return json("invalid_id",400);
+        const [record]=await tx`DELETE FROM memory_records WHERE id=${id} AND customer_id=${who.customer_id} AND workspace_id=${who.workspace_id} RETURNING id`;return record?json("deleted"):json("not_found",404);}
       return json("method_not_allowed",405);
     });
   }

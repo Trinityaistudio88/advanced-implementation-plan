@@ -3,6 +3,13 @@
  * src/test/i18n.test.ts fails when an interface string is missing here.
  */
 export const es: Record<string, string> = {
+  "Personal Brain — live memory": "Cerebro personal — memoria real",
+  "Memory to save": "Memoria para guardar",
+  "Save this nonsensitive personal memory with my consent.": "Guardar esta memoria personal no sensible con mi consentimiento.",
+  "Save memory": "Guardar memoria",
+  "Select up to five saved memories to send with your next AI request. Do not save passwords or sensitive information.": "Selecciona hasta cinco memorias para enviar con tu próxima solicitud de IA. No guardes contraseñas ni información sensible.",
+  "Delete memory": "Eliminar memoria",
+  "Choose model": "Elegir modelo",
   "Live routines and inbox": "Rutinas reales y bandeja",
   "Approved routines run on the server. Results arrive in this private inbox.": "Las rutinas aprobadas se ejecutan en el servidor. Los resultados llegan a esta bandeja privada.",
   "Live automation unavailable.": "Automatización real no disponible.",

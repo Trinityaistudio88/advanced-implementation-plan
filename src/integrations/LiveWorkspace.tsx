@@ -7,11 +7,11 @@ import { LiveAutomation } from "./LiveAutomation";
 type Plan = { id: string; title: string; status: string; scope: string; specialist: string };
 type Item = { id: string; title: string; completed_at: string | null; due_at: string | null };
 type Snapshot = { plans: Plan[]; items: Item[]; due: Item[] };
-async function call(path: string, data?: object) {
+async function call(path: string, data?: object, method = "POST") {
   const response = await fetch("/v1/" + path, {
     credentials: "same-origin",
     cache: "no-store",
-    ...(data ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(data) } : {}),
+    ...(data ? { method, headers: { "content-type": "application/json" }, body: JSON.stringify(data) } : {}),
   });
   const result = await response.json();
   if (!response.ok) throw new Error(typeof result.code === "string" ? result.code : "request_failed");
@@ -32,14 +32,19 @@ export function LiveWorkspace() {
   const [question, setQuestion] = useState("");
   const [answer, setAnswer] = useState("");
   const [model, setModel] = useState<string | null>(null);
+  const [models, setModels] = useState<string[]>([]);
+  const [memories, setMemories] = useState<{id:string;content:string}[]>([]);
+  const [memoryIds, setMemoryIds] = useState<string[]>([]);
+  const [memoryText, setMemoryText] = useState("");
+  const [memoryConsent, setMemoryConsent] = useState(false);
   const [message, setMessage] = useState("");
   async function refresh() {
     try {
       const me = await call("me");
       setPaused(Boolean(me.paused));
       if (!me.tier || me.paused) { setState("inactive"); return; }
-      const [operations, intelligence] = await Promise.all([call("operations"), call("intelligence")]);
-      setSnapshot(operations); setModel(intelligence.model); setState("ready");
+      const [operations, intelligence, memory] = await Promise.all([call("operations"), call("intelligence"), call("memory")]);
+      setSnapshot(operations); setModels(intelligence.models ?? []); setModel(current => intelligence.models?.includes(current) ? current : intelligence.model); setMemories(memory.records); setMemoryIds(current=>current.filter(id=>memory.records.some((r:{id:string})=>r.id===id))); setState("ready");
     } catch (e) {
       setState(e instanceof Error && e.message === "authentication_required" ? "signedout" : "unavailable");
     }
@@ -60,8 +65,8 @@ export function LiveWorkspace() {
       {state === "unavailable" && <p role="status">{t("Live backend unavailable. No action was executed.")}</p>}
       {state === "inactive" && <p role="status">{t("An active license and unpaused workspace are required.")}</p>}
       {(state === "ready" || state === "inactive") && <div className="flex flex-wrap gap-2">
-        <Button variant="outline" disabled={busy} onClick={() => void run(async () => { await call("guardian/pause", { paused: !paused }); setAnswer(""); await refresh(); })}>{paused ? t("Resume workspace") : t("Pause workspace")}</Button>
-        <Button variant="outline" disabled={busy} onClick={() => void run(async () => { await call("auth/logout", {}); setAnswer(""); setQuestion(""); setSnapshot({ plans: [], items: [], due: [] }); setState("signedout"); })}>{t("Sign out")}</Button>
+        <Button variant="outline" disabled={busy} onClick={() => void run(async () => { await call("guardian/pause", { paused: !paused }); setAnswer(""); setMemoryIds([]); setMemories([]); await refresh(); })}>{paused ? t("Resume workspace") : t("Pause workspace")}</Button>
+        <Button variant="outline" disabled={busy} onClick={() => void run(async () => { await call("auth/logout", {}); setAnswer(""); setQuestion(""); setMemories([]); setMemoryIds([]); setMemoryText(""); setMemoryConsent(false); setSnapshot({ plans: [], items: [], due: [] }); setState("signedout"); })}>{t("Sign out")}</Button>
       </div>}
       {state === "signedout" && <div className="grid gap-2 sm:grid-cols-2">
         <Input type="email" aria-label={t("Email")} value={email} onChange={e => setEmail(e.target.value)} placeholder={t("Email")} />
@@ -88,9 +93,20 @@ export function LiveWorkspace() {
         <h3 className="font-semibold">{t("Saved tasks and goals")}</h3>
         {snapshot.items.map(item => <div key={item.id} className="flex items-center justify-between gap-3 border-b py-2"><p>{item.title}</p>{item.completed_at ? <span className="text-xs">{t("Completed")}</span> : <Button size="sm" variant="outline" disabled={busy} onClick={() => void run(async () => { await call("operations/complete", { id: item.id }); await refresh(); })}>{t("Mark complete")}</Button>}</div>)}
         <LiveAutomation />
+        <section className="grid gap-2 rounded-xl border p-4">
+          <h3 className="font-semibold">{t("Personal Brain — live memory")}</h3>
+          <Input value={memoryText} maxLength={12000} aria-label={t("Memory to save")} onChange={e=>setMemoryText(e.target.value)} />
+          <label className="flex gap-2 text-sm"><input type="checkbox" checked={memoryConsent} onChange={e=>setMemoryConsent(e.target.checked)}/>{t("Save this nonsensitive personal memory with my consent.")}</label>
+          <Button disabled={busy||!memoryText.trim()||!memoryConsent} onClick={()=>void run(async()=>{await call("memory",{content:memoryText,consent:true,sensitive:false});setMemoryText("");setMemoryConsent(false);await refresh();})}>{t("Save memory")}</Button>
+          <p className="text-xs text-muted-foreground">{t("Select up to five saved memories to send with your next AI request. Do not save passwords or sensitive information.")}</p>
+          {memories.map(m=><div key={m.id} className="flex items-start justify-between gap-2 border-b py-2">
+            <label className="flex gap-2 text-sm"><input type="checkbox" checked={memoryIds.includes(m.id)} disabled={!memoryIds.includes(m.id)&&memoryIds.length>=5} onChange={e=>setMemoryIds(ids=>e.target.checked?[...ids,m.id]:ids.filter(id=>id!==m.id))}/><span className="break-all">{m.content}</span></label>
+            <Button size="sm" variant="outline" disabled={busy} onClick={()=>void run(async()=>{await call("memory",{id:m.id},"DELETE");await refresh();})}>{t("Delete memory")}</Button>
+          </div>)}
+        </section>
         <h3 className="font-semibold">{t("Live intelligence")}</h3>
-        {model ? <><p className="text-sm text-muted-foreground">{model}</p><Input aria-label={t("Ask a question")} value={question} onChange={e => setQuestion(e.target.value)} maxLength={6000} />
-          <Button disabled={busy || !question.trim()} onClick={() => void run(async () => { const r = await call("intelligence/chat", { requestId: crypto.randomUUID(), prompt: question }); setAnswer(r.text); })}>{t("Send")}</Button>
+        {model ? <><select className="rounded-md border bg-background p-2" aria-label={t("Choose model")} value={model} onChange={e=>setModel(e.target.value)}>{(models.length?models:[model]).map(m=><option key={m} value={m}>{m}</option>)}</select><Input aria-label={t("Ask a question")} value={question} onChange={e => setQuestion(e.target.value)} maxLength={6000} />
+          <Button disabled={busy || !question.trim()} onClick={() => void run(async () => { const r = await call("intelligence/chat", { requestId: crypto.randomUUID(), prompt: question, modelId:model, memoryIds }); setAnswer(r.text);setMemoryIds([]); })}>{t("Send")}</Button>
           {answer && <><p className="whitespace-pre-wrap text-sm">{answer}</p><Button variant="outline" disabled={busy} onClick={() => { if ("speechSynthesis" in window) { window.speechSynthesis.cancel(); window.speechSynthesis.speak(new SpeechSynthesisUtterance(answer)); } }}>{t("Read answer aloud")}</Button></>}
         </> : <p className="text-sm text-muted-foreground">{t("No authorized inference service configured.")}</p>}
       </>}

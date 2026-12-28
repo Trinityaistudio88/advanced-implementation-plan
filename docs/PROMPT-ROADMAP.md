@@ -5,8 +5,8 @@ This branch is not a production certification. Demo features do not count as wor
 | Prompt | Repository state after this change | Required before release |
 |---|---|---|
 | 01–02 | Lovable mobile/desktop design and demo shell | Real-device UX and replace demo paths with live data |
-| 03–04 | Isolated PostgreSQL, auth, test-only checkout, entitlement projection, consent memory | GHL delivery + sandbox upsell/refund verification, checkout reconciliation and live frontend activation |
-| 05 | Actual dedicated self-hosted chat gateway, durable metering, atomic daily quota, replay protection; fails closed when unconfigured | Real gateway commissioning, customer-owned authorized provider APIs, secure credential vault, managed wallet and verified purchase grants, supplier pricing evidence |
+| 03–04 | Isolated PostgreSQL, auth, test-only checkout, entitlement projection, consent memory with live save/delete and explicit per-request retrieval | GHL delivery + sandbox upsell/refund verification, checkout reconciliation and live frontend activation |
+| 05 | Actual dedicated self-hosted chat gateway with operator-approved model selection, durable metering, atomic daily quota, replay protection; fails closed when unconfigured | Real gateway commissioning, customer-owned authorized provider APIs, secure credential vault, managed wallet and verified purchase grants, supplier pricing evidence |
 | 06 | User-triggered browser speech output in live panel | Actual recording, transcription, authorized camera/document processing, voice conversations and device tests |
 | 07 | Deterministic specialist assignment persisted with actions | LLM workforce, task delegation and independent outcome verification |
 | 08 | Bounded command planning, approval, tenant-scoped task/goal/reminder creation, durable completion | Wider authorized external tools, independent evidence and safe cancellation |
@@ -25,9 +25,11 @@ This branch is not a production certification. Demo features do not count as wor
 
 ## Configuration
 Fresh isolated database: compose mounts the two additional schema files and init runs them. For an existing isolated database, back up first and run these SQL files in order with authorized schema-owner credentials; do not destroy or reset the volume.
-The optional live inference gateway uses an operator-controlled HTTPS OpenAI-compatible chat completion URL, dedicated secret, approved single model and bounded daily limit (default 20, max 100). Only self-hosted inference is enabled; never point this at a paid endpoint without a real prepaid ledger. The browser never receives the gateway credential. The gateway must return actual usage; an uncertain failure does not automatically retry.
+The optional live inference gateway uses an operator-controlled HTTPS OpenAI-compatible chat completion URL, dedicated secret, approved model list (or single model) and bounded daily limit (default 20, max 100). Only self-hosted inference is enabled; never point this at a paid endpoint without a real prepaid ledger. The browser never receives the gateway credential. The gateway must return actual usage; an uncertain failure does not automatically retry.
 `TRINITY_INFERENCE_URL`, `TRINITY_INFERENCE_TOKEN`, `TRINITY_INFERENCE_MODEL`, `TRINITY_INFERENCE_DAILY_LIMIT`.
 The live workspace sits in Actions and deliberately does not mingle with demo records. Requires same-origin API routing and active license.
 
 ## Durable scheduler
 The independent private-network worker processes approved reminders and two bounded recurring internal templates (24-hour or 168-hour UTC intervals). A workspace lock, RLS, unique source keys and a single database transaction make internal delivery atomic and replay-safe. Missed occurrences coalesce after downtime. No external push, provider spend or arbitrary tools are triggered. For existing databases apply automation-schema.sql with the authorized schema owner after backup. The UI requires same-origin routing; no hosting was provisioned.
+
+Optional `TRINITY_INFERENCE_MODELS_JSON` is an operator-controlled JSON array of up to 20 model IDs at the same approved self-hosted endpoint. The customer may choose only a listed model. Personal memory can be selected explicitly for one inference request (up to five records and 10,000 characters); sensitive, foreign, deleted, paused and unconsented records fail closed. No automated model training or unrestricted memory retrieval is enabled.
