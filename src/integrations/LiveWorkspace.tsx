@@ -11,6 +11,7 @@ import { LiveCommand } from "./LiveCommand";
 import { LiveBudget } from "./LiveBudget";
 import { LiveObjectives } from "./LiveObjectives";
 import { LiveWorkforce } from "./LiveWorkforce";
+import { disablePush } from "./push";
 import { callApi } from "./api";
 import { connectLive } from "./live/adapter";
 
@@ -146,6 +147,7 @@ export function LiveWorkspace() {
             disabled={busy}
             onClick={() =>
               void run(async () => {
+                await disablePush();
                 await callApi("auth/logout", {});
                 window.location.assign("/");
                 setAnswer("");

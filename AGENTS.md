@@ -37,4 +37,4 @@ use the editor.
 - Every record carries a `scope` (personal or a business id) and lists are filtered with `inScope` — personal and business data must never mix.
 - Interface text is written in English through `t()` and translated in `src/i18n/es.ts`; sample data uses `{ en, es }` pairs — `src/test/i18n.test.ts` fails on a missing translation.
 - Browser storage holds fictional demonstration data and preferences only; bump `STATE_VERSION` when the stored shape changes — no credentials or real customer data in the browser.
-- No service worker — installability is manifest-only so previews never go stale.
+- One service worker, `public/sw.js`, for push notifications only: no `fetch` handler and no caching, so previews never go stale. `src/test/push.test.ts` enforces this.

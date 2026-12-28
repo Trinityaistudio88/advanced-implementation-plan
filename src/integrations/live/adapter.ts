@@ -2,6 +2,7 @@
  * Production adapter for everything the TRINITY backend can do today. Anything it cannot
  * do yet refuses openly: a simulated success on a live account would be a false record.
  */
+import { disablePush } from "../push";
 import { parseSafetyCommand, type SafetyCommand } from "@/domain/safety-commands";
 import { toast } from "sonner";
 import { buildChatPrompt } from "@/domain/live-chat";
@@ -350,6 +351,7 @@ export const liveServices: Services = {
     ...demoServices.auth,
     async signOut() {
       try {
+        await disablePush();
         await callApi("auth/logout", {});
         // A full reload is the simplest proof that no account data survives in memory.
         window.location.assign("/");

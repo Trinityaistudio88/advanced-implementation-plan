@@ -2,6 +2,8 @@ import type { SQL } from "bun";
 import { parseInbox } from "../../src/domain/quiet-hours";
 import { heldSince, inboxPreferences, saveInboxPreferences, sendDigest } from "./inbox-preferences";
 import type { OperationIdentity } from "./operations";
+import { pushState, subscribe, unsubscribe } from "./push";
+import { pushConfig } from "./web-push";
 
 const uuid = (v: unknown): v is string =>
   typeof v === "string" &&
@@ -41,6 +43,7 @@ export async function automation(
         canSchedule: enabled(w.tier),
         preferences: await inboxPreferences(tx),
         held: held.n,
+        push: await pushState(tx, pushConfig()),
       });
     }
     if (req.method !== "POST" || !input || typeof input !== "object")
@@ -56,6 +59,14 @@ export async function automation(
       if (!preferences) return json("invalid_preferences", 400);
       await saveInboxPreferences(tx, who, preferences);
       return json("saved");
+    }
+    if (path === "/v1/automation/push/subscribe") {
+      const result = await subscribe(tx, who, pushConfig(), input);
+      return json(result.code, result.status);
+    }
+    if (path === "/v1/automation/push/unsubscribe") {
+      const result = await unsubscribe(tx, input.endpoint);
+      return json(result.code, result.status);
     }
     if (!enabled(w.tier)) return json("upgrade_required", 403);
     if (path === "/v1/automation/create") {

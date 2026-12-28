@@ -54,6 +54,17 @@ Third round: up to three files per pull request, `runtimes/egress.ts` no longer 
 proxy connection be reused (the cause of the intermittent MCP test failure), a restart drill that
 kills a real worker process (`restart.test.ts`) and prompt-injection tests. No new migration.
 
+Fourth round: push notifications. `public/sw.js` (notifications only; the repository rule was
+changed with the owner's approval), `backend/contabo/push.ts`, `web-push.ts`, `push-worker.ts`,
+`push-keys.ts`, `src/domain/push.ts`, `src/integrations/push.ts`, `LivePush.tsx` and tests. It adds
+table `push_subscriptions` and column `workspace_notifications.pushed_at`, so run
+`automation-schema.sql` again, and a new `push-worker` service.
+
+To turn push on: run `docker compose run --rm api bun backend/contabo/push-keys.ts`, put the three
+lines in `.env` with a real contact address, then `docker compose up -d --build`. Without them the
+screen says push is not set up. Only a notice's title is sent; quiet hours hold it; signing out
+removes the device's subscription (an expired session does not).
+
 ## 7. Database migrations
 
 As the schema owner, back up, then run `intelligence-schema.sql`, `automation-schema.sql`,
@@ -111,8 +122,8 @@ million tokens. Without it, a money limit blocks all model calls.
 
 | Check                                         | Result                |
 | --------------------------------------------- | --------------------- |
-| `bun run test`                                | 214 passed            |
-| Backend integration tests (local Postgres)    | 97 passed             |
+| `bun run test`                                | 217 passed            |
+| Backend integration tests (local Postgres)    | 103 passed            |
 | `tsc` (web and backend)                       | Clean                 |
 | `bun run lint`                                | 0 errors, 15 warnings |
 | `bun run build`                               | Succeeded             |
@@ -129,15 +140,15 @@ did when it happens.
 
 ## 18–19. External integrations and blockers
 
-| Item                                   | What is needed                                                    |
-| -------------------------------------- | ----------------------------------------------------------------- |
-| Push notifications                     | Push keys and a service worker, which the repository rules forbid |
-| Dollar limits                          | `TRINITY_MODEL_PRICES_JSON` set by the operator                   |
-| Device events, cross-device bridge     | A device client                                                   |
-| Hermes adapter                         | A separately hosted, isolated Hermes runtime                      |
-| Live email, calendar and GitHub checks | Real accounts and authorization                                   |
+| Item                                   | What is needed                                           |
+| -------------------------------------- | -------------------------------------------------------- |
+| Push notifications                     | Operator keys on the server, then a test on real devices |
+| Dollar limits                          | `TRINITY_MODEL_PRICES_JSON` set by the operator          |
+| Device events, cross-device bridge     | A device client                                          |
+| Hermes adapter                         | A separately hosted, isolated Hermes runtime             |
+| Live email, calendar and GitHub checks | Real accounts and authorization                          |
 
-Not implemented: push notifications, device events, Hermes adapter, general prompt-injection
+Not implemented: device events, Hermes adapter, general prompt-injection
 certification.
 
 Limits: recalled text stays in run history after the memory is deleted; recall is a literal match;
@@ -157,7 +168,7 @@ Pull request #9 (`claude/persistent-runtime-09c`) and the follow-up from
 | C Background execution  | IMPLEMENTED — NOT LIVE VERIFIED | Server worker                                                         |
 | D Worker failure        | IMPLEMENTED — NOT LIVE VERIFIED | Lease takeover tests                                                  |
 | E Provider failure      | IMPLEMENTED — NOT LIVE VERIFIED | Fallback test with simulated provider                                 |
-| F Cross-device approval | PARTIAL                         | Approve from any signed-in browser; no push or device bridge          |
+| F Cross-device approval | PARTIAL                         | Approve from any browser; push not tried on devices; no bridge        |
 | G Skill creation        | PARTIAL                         | Existing registry, unchanged                                          |
 | H Learning              | IMPLEMENTED — NOT LIVE VERIFIED | Owner note reaches the next model step (test)                         |
 | I Spending protection   | IMPLEMENTED — NOT LIVE VERIFIED | Token and money ceiling tests                                         |
