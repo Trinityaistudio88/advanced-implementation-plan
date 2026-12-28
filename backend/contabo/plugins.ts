@@ -1,0 +1,141 @@
+/** Installs declarative skill packages. Skills are written through the skill library's own
+ * path, so a package gets the same validation and versioning as a skill saved by hand. */
+import type { SQL } from "bun";
+import type { Tier } from "../../src/domain/types";
+import { parsePlugin } from "../../src/domain/workflow/plugin";
+import { sha256 } from "./action-engine";
+import { scoped } from "./gateway";
+import { canExecuteStudio, lockWorkspace } from "./studio-policy";
+import type { OperationIdentity } from "./operations";
+import { studioSkills } from "./studio-skills";
+
+const json = (code: string, status = 200, extra: object = {}) =>
+  Response.json(
+    { code, ...extra },
+    { status, headers: { "cache-control": "no-store", "x-content-type-options": "nosniff" } },
+  );
+const fromJson = <T>(v: unknown): T => (typeof v === "string" ? JSON.parse(v) : v) as T;
+const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+const route = new RegExp(`^/v1/plugins/(${UUID})/(enable|disable|rollback)$`, "i");
+
+/** Thrown so the transaction rolls back: a package installs completely or not at all. */
+class Refused extends Error {}
+
+async function activate(tx: SQL, who: OperationIdentity, tier: Tier, id: string, raw: unknown) {
+  const parsed = parsePlugin(raw);
+  if (!parsed.ok) throw new Refused(parsed.error);
+  const kept: string[] = [];
+  for (const bundle of parsed.skills) {
+    const name = String(bundle.name).trim();
+    const [existing] = await tx`SELECT id,plugin_id FROM workflow_skills
+      WHERE lower(name)=lower(${name}) AND (archived_at IS NULL OR plugin_id=${id})
+      ORDER BY archived_at NULLS FIRST LIMIT 1`;
+    // The owner's own skill of the same name is never overwritten.
+    if (existing && existing.plugin_id !== id) throw new Refused("skill_name_taken");
+    if (existing) await tx`UPDATE workflow_skills SET archived_at=NULL WHERE id=${existing.id}`;
+    const res = (await studioSkills(
+      tx,
+      who,
+      tier,
+      "POST",
+      existing ? `/v1/studio/skills/${existing.id}/versions` : "/v1/studio/skills",
+      existing
+        ? { definition: bundle.definition, examples: bundle.examples ?? [] }
+        : { bundle: { ...bundle, format: "trinity.skill/1" } },
+    ))!;
+    const body = await res.json();
+    if (!res.ok) throw new Refused(body.code);
+    await tx`UPDATE workflow_skills SET plugin_id=${id} WHERE id=${body.id}`;
+    kept.push(body.id);
+  }
+  const rows =
+    await tx`SELECT id FROM workflow_skills WHERE plugin_id=${id} AND archived_at IS NULL`;
+  for (const r of rows)
+    if (!kept.includes(r.id))
+      await tx`UPDATE workflow_skills SET archived_at=now() WHERE id=${r.id}`;
+  return parsed.manifest;
+}
+
+export async function plugins(
+  db: SQL,
+  req: Request,
+  who: OperationIdentity,
+  path: string,
+): Promise<Response | null> {
+  if (path !== "/v1/plugins" && !path.startsWith("/v1/plugins/")) return null;
+  if (req.method === "GET" && path === "/v1/plugins")
+    return scoped(db, who, async (tx) => {
+      const rows =
+        await tx`SELECT p.id,p.key,p.name,p.publisher,p.enabled,p.version,v.manifest,v.digest,
+          (SELECT jsonb_agg(x.version ORDER BY x.created_at DESC) FROM plugin_versions x WHERE x.plugin_id=p.id) AS versions
+        FROM plugins p JOIN plugin_versions v ON v.plugin_id=p.id AND v.version=p.version ORDER BY p.name`;
+      return json("ok", 200, {
+        plugins: rows.map(
+          ({ manifest, versions, ...p }: { manifest: unknown; versions: unknown }) => ({
+            ...p,
+            permissions: fromJson<{ permissions: string[] }>(manifest).permissions,
+            versions: fromJson(versions),
+          }),
+        ),
+      });
+    });
+  if (req.method !== "POST") return json("method_not_allowed", 405);
+  const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!body) return json("invalid_request", 400);
+  const match = route.exec(path);
+  if (!match && path !== "/v1/plugins") return json("not_found", 404);
+  try {
+    return await scoped(db, who, async (tx) => {
+      const w = await lockWorkspace(tx, who);
+      // Switching a package off must work even when the workspace is paused.
+      if (!w || (match?.[2] !== "disable" && !canExecuteStudio(w)))
+        return json("not_authorized", 403);
+      const tier = (w.tier ?? "essential") as Tier;
+      if (!match) {
+        const parsed = parsePlugin(body["manifest"]);
+        if (!parsed.ok) return json(parsed.error, 400);
+        const m = parsed.manifest;
+        // The owner confirms the permissions they were shown, not whatever the file says now.
+        const agreed = body["permissions"];
+        if (!Array.isArray(agreed) || m.permissions.some((p) => !agreed.includes(p)))
+          return json("permissions_not_confirmed", 409, { permissions: m.permissions });
+        const serialized = JSON.stringify(m);
+        if (serialized.length > 64_000) return json("invalid_plugin", 400);
+        const digest = sha256(serialized);
+        const [plugin] =
+          await tx`INSERT INTO plugins(customer_id,workspace_id,key,name,publisher,version)
+          VALUES(${who.customer_id},${who.workspace_id},${m.key},${m.name},${m.publisher},${m.version})
+          ON CONFLICT(workspace_id,key) DO UPDATE SET name=${m.name},updated_at=now() RETURNING id,publisher`;
+        if (plugin.publisher !== m.publisher) throw new Refused("publisher_changed");
+        const [seen] = await tx`SELECT digest FROM plugin_versions
+          WHERE plugin_id=${plugin.id} AND version=${m.version}`;
+        // A published version never changes; new content needs a new number.
+        if (seen && seen.digest !== digest) throw new Refused("version_content_changed");
+        if (!seen)
+          await tx`INSERT INTO plugin_versions(plugin_id,customer_id,workspace_id,version,manifest,digest)
+            VALUES(${plugin.id},${who.customer_id},${who.workspace_id},${m.version},${serialized}::text::jsonb,${digest})`;
+        await activate(tx, who, tier, plugin.id, m);
+        await tx`UPDATE plugins SET version=${m.version},enabled=true WHERE id=${plugin.id}`;
+        return json("installed", 201, { id: plugin.id, digest });
+      }
+      const [, id, verb] = match;
+      const [plugin] = await tx`SELECT id,version FROM plugins WHERE id=${id!}`;
+      if (!plugin) return json("not_found", 404);
+      if (verb === "disable") {
+        await tx`UPDATE workflow_skills SET archived_at=now() WHERE plugin_id=${id!} AND archived_at IS NULL`;
+        await tx`UPDATE plugins SET enabled=false,updated_at=now() WHERE id=${id!}`;
+        return json("disabled");
+      }
+      const version = verb === "rollback" ? String(body["version"] ?? "") : plugin.version;
+      const [row] =
+        await tx`SELECT manifest FROM plugin_versions WHERE plugin_id=${id!} AND version=${version}`;
+      if (!row) return json("not_found", 404);
+      await activate(tx, who, tier, id!, fromJson(row.manifest));
+      await tx`UPDATE plugins SET version=${version},enabled=true,updated_at=now() WHERE id=${id!}`;
+      return json(verb === "rollback" ? "rolled_back" : "enabled");
+    });
+  } catch (error) {
+    if (error instanceof Refused) return json(error.message, 409);
+    throw error;
+  }
+}

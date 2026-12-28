@@ -164,8 +164,44 @@ CREATE TABLE IF NOT EXISTS workflow_events (
  created_at timestamptz NOT NULL DEFAULT now(),
  FOREIGN KEY(customer_id,workspace_id,run_id) REFERENCES workflow_runs(customer_id,workspace_id,id) ON DELETE CASCADE
 );
+-- Documents the owner or an automation keeps. Every change is a new version.
+CREATE TABLE IF NOT EXISTS artifacts (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ customer_id uuid NOT NULL, workspace_id uuid NOT NULL,
+ name text NOT NULL CHECK(length(name) BETWEEN 1 AND 120),
+ project text NOT NULL DEFAULT '' CHECK(length(project)<=80),
+ mime text NOT NULL, archived_at timestamptz, updated_at timestamptz NOT NULL DEFAULT now(),
+ UNIQUE(customer_id,workspace_id,id),
+ FOREIGN KEY(customer_id,workspace_id) REFERENCES workspaces(customer_id,id) ON DELETE CASCADE
+);
+CREATE UNIQUE INDEX IF NOT EXISTS artifacts_name ON artifacts(workspace_id,lower(name)) WHERE archived_at IS NULL;
+CREATE TABLE IF NOT EXISTS artifact_versions (
+ artifact_id uuid NOT NULL, customer_id uuid NOT NULL, workspace_id uuid NOT NULL,
+ version integer NOT NULL, content text NOT NULL, sha256 text NOT NULL, source text NOT NULL,
+ created_at timestamptz NOT NULL DEFAULT now(),
+ PRIMARY KEY(artifact_id,version),
+ FOREIGN KEY(customer_id,workspace_id,artifact_id) REFERENCES artifacts(customer_id,workspace_id,id) ON DELETE CASCADE
+);
+-- Declarative packages of skills. They hold no code.
+CREATE TABLE IF NOT EXISTS plugins (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ customer_id uuid NOT NULL, workspace_id uuid NOT NULL,
+ key text NOT NULL, name text NOT NULL, publisher text NOT NULL,
+ enabled boolean NOT NULL DEFAULT true, version text NOT NULL,
+ updated_at timestamptz NOT NULL DEFAULT now(),
+ UNIQUE(workspace_id,key), UNIQUE(customer_id,workspace_id,id),
+ FOREIGN KEY(customer_id,workspace_id) REFERENCES workspaces(customer_id,id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS plugin_versions (
+ plugin_id uuid NOT NULL, customer_id uuid NOT NULL, workspace_id uuid NOT NULL,
+ version text NOT NULL, manifest jsonb NOT NULL, digest text NOT NULL,
+ created_at timestamptz NOT NULL DEFAULT now(),
+ PRIMARY KEY(plugin_id,version),
+ FOREIGN KEY(customer_id,workspace_id,plugin_id) REFERENCES plugins(customer_id,workspace_id,id) ON DELETE CASCADE
+);
+ALTER TABLE workflow_skills ADD COLUMN IF NOT EXISTS plugin_id uuid;
 DO $$ DECLARE tbl text; BEGIN
- FOREACH tbl IN ARRAY ARRAY['workflows','workflow_versions','workflow_runs','workflow_events','workflow_invocations','workflow_approvals','workflow_skills','workflow_skill_versions','objectives','objective_workflows','objective_events','workflow_lessons'] LOOP
+ FOREACH tbl IN ARRAY ARRAY['workflows','workflow_versions','workflow_runs','workflow_events','workflow_invocations','workflow_approvals','workflow_skills','workflow_skill_versions','objectives','objective_workflows','objective_events','workflow_lessons','artifacts','artifact_versions','plugins','plugin_versions'] LOOP
  EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY',tbl);
  EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY',tbl);
  EXECUTE format('DROP POLICY IF EXISTS tenant_scope ON %I',tbl);
@@ -179,5 +215,7 @@ GRANT SELECT,INSERT,UPDATE ON workflow_skills,objectives TO trinity_one_app;
 GRANT SELECT,INSERT ON objective_workflows,objective_events TO trinity_one_app;
 GRANT UPDATE(days_before) ON objective_workflows TO trinity_one_app;
 GRANT SELECT,INSERT,DELETE ON workflow_lessons TO trinity_one_app;
+GRANT SELECT,INSERT,UPDATE ON artifacts,plugins TO trinity_one_app;
+GRANT SELECT,INSERT ON artifact_versions,plugin_versions TO trinity_one_app;
 GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO trinity_one_app;
 COMMIT;

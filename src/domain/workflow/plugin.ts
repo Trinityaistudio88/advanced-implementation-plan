@@ -1,0 +1,61 @@
+/** A plugin is data: a set of saved skills and the tools they may use. It cannot carry code. */
+import { TOOLS } from "../actions/registry";
+import { validate, type Definition } from "./graph";
+import { describeSkill, parseBundle } from "./skill";
+
+export const PLUGIN_FORMAT = "trinity.plugin/1";
+export interface PluginManifest {
+  format: typeof PLUGIN_FORMAT;
+  key: string;
+  name: string;
+  version: string;
+  publisher: string;
+  description: string;
+  permissions: string[];
+  skills: unknown[];
+}
+const FIELDS = [
+  "format",
+  "key",
+  "name",
+  "version",
+  "publisher",
+  "description",
+  "permissions",
+  "skills",
+];
+const short = (v: unknown, max: number): v is string =>
+  typeof v === "string" && !!v.trim() && v.length <= max;
+
+export function parsePlugin(raw: unknown) {
+  const fail = (error: string) => ({ ok: false as const, error });
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return fail("invalid_plugin");
+  const p = raw as unknown as PluginManifest;
+  if (p.format !== PLUGIN_FORMAT || Object.keys(raw).some((k) => !FIELDS.includes(k)))
+    return fail("invalid_plugin");
+  if (
+    !/^[a-z][a-z0-9-]{1,39}$/.test(String(p.key)) ||
+    !short(p.name, 80) ||
+    !/^\d+\.\d+\.\d+$/.test(String(p.version)) ||
+    !short(p.publisher, 80) ||
+    typeof p.description !== "string" ||
+    p.description.length > 500 ||
+    !Array.isArray(p.permissions) ||
+    p.permissions.some((x) => !Object.hasOwn(TOOLS, x)) ||
+    !Array.isArray(p.skills) ||
+    !p.skills.length ||
+    p.skills.length > 10
+  )
+    return fail("invalid_plugin");
+  const skills = [];
+  for (const item of p.skills) {
+    const bundle = parseBundle(item);
+    if (!bundle || !short(bundle.name, 60) || validate(bundle.definition).length)
+      return fail("invalid_plugin_skill");
+    // A package can never use a tool it did not declare and the owner did not see.
+    const used = describeSkill(bundle.definition as Definition).tools;
+    if (used.some((t: string) => !p.permissions.includes(t))) return fail("undeclared_permission");
+    skills.push(bundle);
+  }
+  return { ok: true as const, manifest: p, skills };
+}

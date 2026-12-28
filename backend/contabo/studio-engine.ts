@@ -17,6 +17,7 @@ import type { Tier } from "../../src/domain/types";
 import { sha256 } from "./action-engine";
 import { actions } from "./actions";
 import { complete, scoped, type Complete } from "./gateway";
+import { saveArtifact } from "./artifacts";
 import { lessonsFor } from "./studio-learning";
 import { pollMissions } from "./studio-missions";
 import type { OperationIdentity } from "./operations";
@@ -350,6 +351,19 @@ async function execute(
         await remember(tx, who, content);
       });
       return done(state, content);
+    }
+    case "artifact": {
+      const content = interpolate(String(config["content"]), context);
+      const saved = await scoped(db, who, async (tx) => {
+        await lockWorkspace(tx, who);
+        if (!(await ownsLease(tx, who, run))) throw new Error("workflow_stopped");
+        return saveArtifact(tx, who, {
+          name: String(config["name"]),
+          content: content || node.label,
+          source: "run:" + run.id,
+        });
+      });
+      return typeof saved === "string" ? failed(state, saved) : done(state, content);
     }
     case "wait": {
       const until = Date.parse(state.startedAt!) + Number(config["minutes"]) * 60_000;

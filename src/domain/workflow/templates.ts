@@ -5,10 +5,12 @@ export const TEMPLATES: {
   id: string;
   name: string;
   description: string;
+  category: "Business" | "Content" | "Research" | "Productivity" | "Development";
   definition: Definition;
 }[] = [
   {
     id: "morning_briefing",
+    category: "Productivity",
     name: "Morning briefing",
     description: "Every weekday, write a short plan for the day and notify you.",
     definition: {
@@ -36,6 +38,7 @@ export const TEMPLATES: {
   },
   {
     id: "page_report",
+    category: "Research",
     name: "Web page report",
     description: "Read a public page, summarize it and ask before sharing the result.",
     definition: {
@@ -86,6 +89,7 @@ export const TEMPLATES: {
   },
   {
     id: "research_report",
+    category: "Research",
     name: "Researched report",
     description: "Hand a research objective to your specialists, then notify you.",
     definition: {
@@ -112,6 +116,7 @@ export const TEMPLATES: {
   },
   {
     id: "urgent_triage",
+    category: "Business",
     name: "Urgent request triage",
     description: "Receive a signed event, and escalate only when it says it is urgent.",
     definition: {
@@ -144,3 +149,115 @@ export const TEMPLATES: {
     },
   },
 ];
+
+/** The common shape: ask for the facts, draft, let the owner check, keep the document. */
+const drafted = (
+  id: string,
+  category: (typeof TEMPLATES)[number]["category"],
+  name: string,
+  description: string,
+  question: string,
+  instructions: string,
+): (typeof TEMPLATES)[number] => ({
+  id,
+  category,
+  name,
+  description,
+  definition: {
+    schema: 1,
+    trigger: { type: "manual" },
+    nodes: [
+      { id: "facts", type: "ask", label: "Ask me", config: { message: question } },
+      {
+        id: "draft",
+        type: "ai",
+        label: "Draft it",
+        config: { instructions, data: "{{steps.facts.output}}" },
+      },
+      {
+        id: "review",
+        type: "approval",
+        label: "Review",
+        config: { message: "{{steps.draft.output}}" },
+      },
+      {
+        id: "keep",
+        type: "artifact",
+        label: "Save the document",
+        config: { name, content: "{{steps.draft.output}}" },
+      },
+    ],
+    edges: [
+      { from: "facts", to: "draft" },
+      { from: "draft", to: "review" },
+      { from: "review", to: "keep" },
+    ],
+  },
+});
+
+TEMPLATES.push(
+  drafted(
+    "proposal",
+    "Business",
+    "Client proposal",
+    "Turn a few facts into a proposal you approve before it is saved.",
+    "Who is the client, what do they need, what will you deliver and at what price?",
+    "Write a clear one page proposal with scope, deliverables, price and next step. Use only the facts given.",
+  ),
+  drafted(
+    "meeting_followup",
+    "Business",
+    "Meeting follow-up",
+    "Decisions, owners and dates from your meeting notes, plus a follow-up message.",
+    "Paste your meeting notes.",
+    "List decisions, then actions with owner and date, then a short follow-up message. Do not invent names or dates.",
+  ),
+  drafted(
+    "content_week",
+    "Content",
+    "Week of social posts",
+    "Seven post drafts for your offer. Nothing is published.",
+    "What do you offer, to whom, and on which network?",
+    "Write seven distinct post drafts with a hook, body and call to action. Invent no results or testimonials.",
+  ),
+  drafted(
+    "video_script",
+    "Content",
+    "Short video script",
+    "A shot by shot script and narration. It writes the plan, not the video.",
+    "What is the video about, who is it for and how long?",
+    "Write a shot list with on-screen action, narration and on-screen text for each shot.",
+  ),
+  drafted(
+    "compare_options",
+    "Research",
+    "Decision comparison",
+    "Compare options you name and get a recommendation with its reasons.",
+    "Which options are you choosing between, and what matters most?",
+    "Compare the options in a table, then recommend one with reasons. Say which claims you could not check.",
+  ),
+  drafted(
+    "weekly_plan",
+    "Productivity",
+    "Weekly plan",
+    "Priorities and a realistic schedule from your list.",
+    "What must happen this week, and how much time do you have?",
+    "Order the work by importance, spread it over the week and name what will not fit.",
+  ),
+  drafted(
+    "bug_report",
+    "Development",
+    "Bug report",
+    "A reproducible report from a rough description.",
+    "What happened, what did you expect and what did you do?",
+    "Write a bug report with title, steps, expected, actual and missing information.",
+  ),
+  drafted(
+    "release_notes",
+    "Development",
+    "Release notes",
+    "Plain release notes from a list of changes.",
+    "Paste the list of changes.",
+    "Write release notes grouped into new, improved and fixed, in plain language.",
+  ),
+);

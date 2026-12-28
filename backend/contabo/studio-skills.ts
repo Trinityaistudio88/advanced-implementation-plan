@@ -10,6 +10,7 @@ import {
   SKILL_LIMITS,
   type SkillExample,
 } from "../../src/domain/workflow/skill";
+import { proposeRollback, type VersionRuns } from "../../src/domain/workflow/skill-metrics";
 import { sha256 } from "./action-engine";
 import type { OperationIdentity } from "./operations";
 
@@ -21,7 +22,10 @@ const json = (code: string, status = 200, extra: object = {}) =>
 const fromJson = <T>(value: unknown): T =>
   (typeof value === "string" ? JSON.parse(value) : value) as T;
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
-const route = new RegExp(`^/v1/studio/skills/(${UUID})(?:/(versions|compile|archive))?$`, "i");
+const route = new RegExp(
+  `^/v1/studio/skills/(${UUID})(?:/(versions|compile|archive|metrics))?$`,
+  "i",
+);
 const sized = (value: unknown) => JSON.stringify(value ?? null).length <= 16000;
 
 export async function listSkills(tx: SQL) {
@@ -100,6 +104,20 @@ export async function studioSkills(
       })),
     });
   }
+  if (method === "GET" && id && verb === "metrics") {
+    // Measured from runs of automations whose published steps include this skill.
+    const rows: VersionRuns[] = await tx`SELECT (s->>'version')::int AS version,
+        count(*) FILTER (WHERE r.status='completed')::int AS completed,
+        count(*) FILTER (WHERE r.status='failed')::int AS failed,
+        round(avg(extract(epoch FROM r.updated_at-r.created_at)) FILTER (WHERE r.status='completed'))::int AS seconds,
+        round(avg((SELECT sum(COALESCE((n.value->>'tokens')::int,0)) FROM jsonb_each(r.state) n))
+          FILTER (WHERE r.status='completed'))::int AS tokens
+      FROM workflow_runs r
+      JOIN workflow_versions v ON v.workflow_id=r.workflow_id AND v.version=r.version
+      CROSS JOIN LATERAL jsonb_array_elements(COALESCE(v.definition->'skills','[]'::jsonb)) s
+      WHERE s->>'id'=${id} GROUP BY 1 ORDER BY 1 DESC`;
+    return json("ok", 200, { versions: rows, rollbackTo: proposeRollback(rows) });
+  }
   if (method !== "POST") return json("not_found", 404);
   if (id && verb === "archive") {
     const [row] = await tx`UPDATE workflow_skills SET archived_at=now() WHERE id=${id}
@@ -147,7 +165,13 @@ export async function studioSkills(
     const compiledErrors = validate(result);
     if (compiledErrors.length || !sized(result))
       return json("compile_invalid", 400, { errors: compiledErrors });
-    return json("compiled", 200, { definition: result, skillId: id, version, digest: row.digest });
+    const skills = [...(result.skills ?? []).filter((s) => s.id !== id), { id, version }];
+    return json("compiled", 200, {
+      definition: { ...result, skills },
+      skillId: id,
+      version,
+      digest: row.digest,
+    });
   }
   if (!(path === "/v1/studio/skills" || (id && verb === "versions"))) return json("not_found", 404);
   // Three sources, one path: the draft on screen, a successful run, or an imported file.
