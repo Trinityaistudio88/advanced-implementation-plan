@@ -1,4 +1,4 @@
-import { FILE_LIMIT } from "../../../src/domain/actions/connectors";
+import { FILE_LIMIT, FILE_SLOTS } from "../../../src/domain/actions/connectors";
 import { ActionError } from "./contract";
 
 /** Operations that need several provider calls but are approved as one, with exact values. */
@@ -23,7 +23,7 @@ async function expect2xx(reply: Promise<Reply>, changed = false) {
 
 const repo = (a: Args) =>
   `/repos/${encodeURIComponent(a["owner"]!)}/${encodeURIComponent(a["repo"]!)}`;
-const file = (a: Args) => a["path"]!.split("/").map(encodeURIComponent).join("/");
+const file = (path: string) => path.split("/").map(encodeURIComponent).join("/");
 const fromBase64 = (v: string) =>
   new TextDecoder("utf-8", { fatal: true }).decode(
     Uint8Array.from(atob(v.replace(/\s/g, "")), (c) => c.charCodeAt(0)),
@@ -32,7 +32,7 @@ const toBase64 = (v: string) => btoa(String.fromCharCode(...new TextEncoder().en
 
 async function readFile(call: Call, a: Args) {
   const at = a["ref"] ? `?ref=${encodeURIComponent(a["ref"])}` : "";
-  const found = await expect2xx(call("GET", `${repo(a)}/contents/${file(a)}${at}`));
+  const found = await expect2xx(call("GET", `${repo(a)}/contents/${file(a["path"]!)}${at}`));
   let text: string;
   try {
     text = fromBase64(String(found["content"] ?? ""));
@@ -47,21 +47,38 @@ async function openPullRequest(call: Call, a: Args) {
   const base = String((await expect2xx(call("GET", repo(a))))["default_branch"]);
   const head = await expect2xx(call("GET", `${repo(a)}/git/ref/heads/${encodeURIComponent(base)}`));
   const sha = (head["object"] as { sha?: string } | undefined)?.sha;
+  const wanted = FILE_SLOTS.filter((slot) => a["path" + slot]).map((slot) => ({
+    path: a["path" + slot]!,
+    content: a["content" + slot]!,
+  }));
+  // Compared before anything is written, so an unchanged proposal leaves no empty branch.
+  const changes: { path: string; content: string; sha?: string }[] = [];
+  for (const f of wanted) {
+    const url = `${repo(a)}/contents/${file(f.path)}`;
+    const current = await call("GET", `${url}?ref=${encodeURIComponent(base)}`);
+    if (current.status === 404) changes.push(f);
+    else if (current.status !== 200) throw refused(current, false);
+    else if (current.json["content"] === undefined) throw new ActionError("not_a_text_file", false);
+    else if (String(current.json["content"]).replace(/\s/g, "") !== toBase64(f.content))
+      changes.push({ ...f, sha: String(current.json["sha"]) });
+  }
+  if (!changes.length) throw new ActionError("nothing_to_change", false);
   // The branch name follows from the change, so the same change cannot be proposed twice.
-  const hash = new Bun.CryptoHasher("sha256").update(a["path"] + "\n" + a["content"]).digest("hex");
+  const hash = new Bun.CryptoHasher("sha256")
+    .update(JSON.stringify(wanted.map((f) => [f.path, f.content])))
+    .digest("hex");
   const branch = "trinity/" + hash.slice(0, 16);
   await expect2xx(call("POST", `${repo(a)}/git/refs`, { ref: "refs/heads/" + branch, sha }));
-  const current = await call("GET", `${repo(a)}/contents/${file(a)}?ref=${branch}`);
-  if (current.status !== 200 && current.status !== 404) throw refused(current, true);
-  await expect2xx(
-    call("PUT", `${repo(a)}/contents/${file(a)}`, {
-      message: a["title"],
-      content: toBase64(a["content"]!),
-      branch,
-      ...(current.status === 200 ? { sha: current.json["sha"] } : {}),
-    }),
-    true,
-  );
+  for (const f of changes)
+    await expect2xx(
+      call("PUT", `${repo(a)}/contents/${file(f.path)}`, {
+        message: a["title"],
+        content: toBase64(f.content),
+        branch,
+        ...(f.sha ? { sha: f.sha } : {}),
+      }),
+      true,
+    );
   const pull = await expect2xx(
     call("POST", `${repo(a)}/pulls`, {
       title: a["title"],

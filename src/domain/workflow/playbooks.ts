@@ -1,3 +1,4 @@
+import { FILE_SLOTS } from "../actions/connectors";
 import type { Definition, WorkflowNode } from "./graph";
 
 /** Ready-made automations that need the owner's own connections. Each is only a draft: it is
@@ -69,40 +70,57 @@ export function morningBriefing(input: {
   };
 }
 
-/** Read a file, draft a corrected version, open a pull request. The request step shows the exact
- * new content for approval, the repository's own checks run on it, and nothing is merged. */
+/** Read up to three files, draft corrected versions, open one pull request. The person names the
+ * files; a model only writes their content. The request step shows the exact new content for
+ * approval, the repository's own checks run on it, and nothing is merged. */
 export function repairPullRequest(input: {
   connectionId: string;
   owner: string;
   repo: string;
-  path: string;
+  paths: string[];
   problem: string;
 }): Definition {
-  const where = { owner: input.owner, repo: input.repo, path: input.path };
+  const files = input.paths.slice(0, FILE_SLOTS.length).map((path, i) => ({
+    path,
+    slot: FILE_SLOTS[i]!,
+    where: { owner: input.owner, repo: input.repo, path },
+  }));
+  const reads = files.map((f) =>
+    app(`read${f.slot}`, `Read ${f.path}`.slice(0, 80), input.connectionId, "read_file", f.where),
+  );
+  const context = files.map((f) => `## ${f.path}\n{{steps.read${f.slot}.output}}`).join("\n");
+  const fixes: WorkflowNode[] = files.map((f) => ({
+    id: `fix${f.slot}`,
+    type: "ai",
+    label: `Draft ${f.path}`.slice(0, 80),
+    config: {
+      instructions: `Fix this problem: ${input.problem.slice(0, 1000)}\nReply with the complete corrected content of ${f.path} and nothing else: no explanation, no code fence. If this file needs no change, reply with it unchanged.`,
+      data: context,
+    },
+  }));
+  const written = Object.fromEntries(
+    files.flatMap((f) => [
+      [`path${f.slot}`, f.path],
+      [`content${f.slot}`, `{{steps.fix${f.slot}.output}}`],
+    ]),
+  );
   return {
     schema: 1,
     trigger: { type: "manual" },
     nodes: [
-      app("read", "Read the file", input.connectionId, "read_file", where),
-      {
-        id: "fix",
-        type: "ai",
-        label: "Draft the fix",
-        config: {
-          instructions: `Fix this problem: ${input.problem.slice(0, 1000)}\nReply with the complete corrected file and nothing else: no explanation, no code fence.`,
-          data: "{{steps.read.output}}",
-        },
-      },
+      ...reads,
+      ...fixes,
       app("request", "Open the pull request", input.connectionId, "open_pull_request", {
-        ...where,
-        content: "{{steps.fix.output}}",
-        title: `Fix ${input.path}`.slice(0, 120),
+        owner: input.owner,
+        repo: input.repo,
+        ...written,
+        title: `Fix ${files.map((f) => f.path).join(", ")}`.slice(0, 120),
         body: `Problem: ${input.problem.slice(0, 500)}\n\nDrafted by TRINITY. Review before merging.`,
       }),
     ],
-    edges: [
-      { from: "read", to: "fix" },
-      { from: "fix", to: "request" },
-    ],
+    edges: files.flatMap((f) => [
+      ...reads.map((r) => ({ from: r.id, to: `fix${f.slot}` })),
+      { from: `fix${f.slot}`, to: "request" },
+    ]),
   };
 }

@@ -41,6 +41,40 @@ export async function createEgress(options: EgressOptions = {}) {
     });
   }
 
+  /**
+   * Tells the client not to reuse the connection. Without this it may send its next request
+   * down a socket whose far end is closing (or belongs to another host) and fail at random.
+   */
+  function pipeClosing(upstream: Socket, client: Socket) {
+    let head = Buffer.alloc(0);
+    const onData = (chunk: Buffer) => {
+      head = Buffer.concat([head, chunk]);
+      const end = head.indexOf("\r\n\r\n");
+      if (end < 0) {
+        if (head.length > 65_536) client.destroy();
+        return;
+      }
+      const lines = head.subarray(0, end).toString("latin1").split("\r\n");
+      const rest = head.subarray(end + 4);
+      // An interim response (100 Continue) is passed on and the real one is still to come.
+      if (/^HTTP\/1\.[01] 1\d\d/.test(lines[0]!)) {
+        client.write(head.subarray(0, end + 4));
+        head = Buffer.alloc(0);
+        if (rest.length) onData(rest);
+        return;
+      }
+      upstream.off("data", onData);
+      upstream.off("end", onEnd);
+      const headers = lines.filter((l) => !/^(connection|keep-alive):/i.test(l));
+      client.write([...headers, "Connection: close"].join("\r\n") + "\r\n\r\n", "latin1");
+      if (rest.length) client.write(rest);
+      upstream.pipe(client);
+    };
+    const onEnd = () => client.end(head);
+    upstream.on("data", onData);
+    upstream.on("end", onEnd);
+  }
+
   const server = createServer((client) => {
     track(client);
     let head = Buffer.alloc(0);
@@ -73,7 +107,8 @@ export async function createEgress(options: EgressOptions = {}) {
           );
         }
         if (rest.length) upstream.write(rest);
-        upstream.pipe(client);
+        if (tunnel) upstream.pipe(client);
+        else pipeClosing(upstream, client);
         client.pipe(upstream);
         client.resume();
       } catch {

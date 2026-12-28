@@ -160,7 +160,7 @@ services:
     build:
       context: ../..
       dockerfile: backend/contabo/Dockerfile.actions
-    command: ["bun", "test", "backend/contabo/runtimes/actions.test.ts"]
+    command: ["bun", "test", "backend/contabo/runtimes/actions.test.ts", "backend/contabo/runtimes/egress.test.ts"]
     environment:
       DB_HOST: database
       DB_PASSWORD: ${TRINITY_ONE_DB_APP_PASSWORD:?required}
