@@ -57,12 +57,12 @@ test("unknown old checkout, foreign session, and non-test response fail closed",
   );
   expect(checkoutResumeWindow(new Date(Date.now() - 23 * 60 * 60 * 1000))).toBe(false);
   const active = await pending();
-  await db`UPDATE checkout_orders SET stripe_customer_id='cus_example',session_id='cs_test_example' WHERE id=${active.id}`;
-  const other = async () => ({ id: "cs_test_example", customer: "cus_other", livemode: false });
+  await db`UPDATE checkout_orders SET stripe_customer_id='cus_example',session_id='cs_test_reviewfixture' WHERE id=${active.id}`;
+  const other = async () => ({ id: "cs_test_reviewfixture", customer: "cus_other", livemode: false });
   expect((await resumeCheckout(db, active.who, other, appUrl)).code).toBe(
     "checkout_review_required",
   );
-  const live = async () => ({ id: "cs_test_example", customer: "cus_example", livemode: true });
+  const live = async () => ({ id: "cs_test_reviewfixture", customer: "cus_example", livemode: true });
   expect((await resumeCheckout(db, active.who, live, appUrl)).code).toBe(
     "checkout_review_required",
   );
