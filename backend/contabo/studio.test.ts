@@ -447,3 +447,36 @@ test("an expired approval is not actionable in the API or overview", async () =>
     (await api(who, `/runs/${run}/approve`, { nodeId: "review", digest: state.ref })).body.code,
   ).toBe("approval_expired_or_unavailable");
 });
+
+test("versioned skills compile a pinned reusable block without scheduling or executing it", async () => {
+  const who = await fixture();
+  const other = await fixture();
+  const definition = { ...oneStep, maxTokens: 700 };
+  const saved = await api(who, "/skills", { name: "Research block", definition });
+  expect(saved.status).toBe(201);
+  const id = saved.body.id;
+  expect((await api(other, `/skills/${id}/versions`)).status).toBe(404);
+  const changed = structuredClone(definition);
+  changed.nodes[0]!.config = { instructions: "Changed" };
+  expect((await api(who, `/skills/${id}/versions`, { definition: changed })).body.version).toBe(2);
+  expect((await api(who, `/skills/${id}/versions`, { definition: changed })).body.code).toBe(
+    "unchanged",
+  );
+  const empty: Definition = { schema: 1, trigger: { type: "manual" }, nodes: [], edges: [] };
+  const compiled = await api(who, `/skills/${id}/compile`, { version: 1, definition: empty });
+  expect(compiled.status).toBe(200);
+  expect(compiled.body.definition).toEqual(definition);
+  expect(
+    (await api(other, `/skills/${id}/compile`, { version: 1, definition: empty })).status,
+  ).toBe(404);
+  expect((await api(who, "")).body.runs).toHaveLength(0);
+  expect((await api(who, "")).body.skills[0].versions).toEqual([2, 1]);
+  await expect(
+    scoped(db, who, async (tx) => tx`UPDATE workflow_skill_versions SET definition='{}'`),
+  ).rejects.toThrow();
+  expect((await api(who, `/skills/${id}/archive`, {})).status).toBe(200);
+  expect((await api(who, `/skills/${id}/compile`, { version: 1, definition: empty })).status).toBe(
+    404,
+  );
+  expect((await api(who, `/skills/${id}/versions`)).body.versions).toHaveLength(2);
+});

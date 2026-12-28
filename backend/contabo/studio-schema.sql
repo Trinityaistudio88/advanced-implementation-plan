@@ -76,6 +76,25 @@ CREATE TABLE IF NOT EXISTS workflow_approvals (
  FOREIGN KEY(customer_id,workspace_id,run_id) REFERENCES workflow_runs(customer_id,workspace_id,id) ON DELETE CASCADE
 );
 
+-- Reusable skill definitions are immutable versioned blocks, not an alternate execution engine.
+CREATE TABLE IF NOT EXISTS workflow_skills (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ customer_id uuid NOT NULL, workspace_id uuid NOT NULL,
+ name text NOT NULL CHECK(length(name) BETWEEN 1 AND 120),
+ archived_at timestamptz, created_at timestamptz NOT NULL DEFAULT now(),
+ UNIQUE(customer_id,workspace_id,id),
+ FOREIGN KEY(customer_id,workspace_id) REFERENCES workspaces(customer_id,id) ON DELETE CASCADE
+);
+CREATE UNIQUE INDEX IF NOT EXISTS workflow_skills_name ON workflow_skills(workspace_id,lower(name))
+ WHERE archived_at IS NULL;
+CREATE TABLE IF NOT EXISTS workflow_skill_versions (
+ skill_id uuid NOT NULL, customer_id uuid NOT NULL, workspace_id uuid NOT NULL,
+ version integer NOT NULL CHECK(version>0), definition jsonb NOT NULL,
+ digest text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(),
+ PRIMARY KEY(skill_id,version),
+ FOREIGN KEY(customer_id,workspace_id,skill_id) REFERENCES workflow_skills(customer_id,workspace_id,id)
+ ON DELETE CASCADE
+);
 CREATE INDEX IF NOT EXISTS workflow_runs_due ON workflow_runs(workspace_id,wake_at) WHERE status IN ('queued','running','waiting');
 CREATE INDEX IF NOT EXISTS workflows_due ON workflows(workspace_id,next_at) WHERE enabled;
 CREATE TABLE IF NOT EXISTS workflow_events (
@@ -86,7 +105,7 @@ CREATE TABLE IF NOT EXISTS workflow_events (
  FOREIGN KEY(customer_id,workspace_id,run_id) REFERENCES workflow_runs(customer_id,workspace_id,id) ON DELETE CASCADE
 );
 DO $$ DECLARE tbl text; BEGIN
- FOREACH tbl IN ARRAY ARRAY['workflows','workflow_versions','workflow_runs','workflow_events','workflow_invocations','workflow_approvals'] LOOP
+ FOREACH tbl IN ARRAY ARRAY['workflows','workflow_versions','workflow_runs','workflow_events','workflow_invocations','workflow_approvals','workflow_skills','workflow_skill_versions'] LOOP
  EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY',tbl);
  EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY',tbl);
  EXECUTE format('DROP POLICY IF EXISTS tenant_scope ON %I',tbl);
@@ -95,6 +114,7 @@ DO $$ DECLARE tbl text; BEGIN
 END $$;
 REVOKE DELETE ON workflows,workflow_runs FROM trinity_one_app;
 GRANT SELECT,INSERT,UPDATE ON workflows,workflow_runs,workflow_invocations,workflow_approvals TO trinity_one_app;
-GRANT SELECT,INSERT ON workflow_versions,workflow_events TO trinity_one_app;
+GRANT SELECT,INSERT ON workflow_versions,workflow_events,workflow_skill_versions TO trinity_one_app;
+GRANT SELECT,INSERT,UPDATE ON workflow_skills TO trinity_one_app;
 GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO trinity_one_app;
 COMMIT;
