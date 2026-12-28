@@ -22,6 +22,10 @@ test("explicit memory selection rejects foreign, sensitive, duplicate and delete
     return tx`INSERT INTO memory_records(customer_id,workspace_id,content,consent,sensitive) VALUES(${a.customer_id},${a.workspace_id},'prefers concise replies',true,false),(${a.customer_id},${a.workspace_id},'sensitive record',true,true) RETURNING id`;
   });
   expect(validMemorySelection([normal.id, normal.id])).toBe(false);
+  expect(validMemorySelection([])).toBe(true);
+  const [workspace] = await db`SELECT tier,paused FROM workspaces WHERE id=${a.workspace_id}`;
+  expect(workspace.tier).toBe("pro");
+  expect(workspace.paused).toBe(false);
   expect(await selectedMemory(a, [])).toEqual([]);
   expect(await selectedMemory(a, [normal.id])).toEqual([
     { id: normal.id, content: "prefers concise replies" },
