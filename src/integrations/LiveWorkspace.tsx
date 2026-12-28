@@ -3,6 +3,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { LiveComposerTools } from "./LiveComposerTools";
+import { LiveVoice } from "./LiveVoice";
+import type { ImageInput } from "@/domain/media";
+import { silence, speak, speechLanguage } from "./speech";
 import { useI18n } from "@/i18n";
 import { LiveAutomation } from "./LiveAutomation";
 import { LiveActions } from "./LiveActions";
@@ -37,6 +40,7 @@ export function LiveWorkspace() {
   const [due, setDue] = useState("");
   const [question, setQuestion] = useState("");
   const [document, setDocument] = useState<{ name: string; text: string } | null>(null);
+  const [image, setImage] = useState<ImageInput | null>(null);
   const [answer, setAnswer] = useState("");
   const [model, setModel] = useState<string | null>(null);
   const [models, setModels] = useState<string[]>([]);
@@ -132,7 +136,8 @@ export function LiveWorkspace() {
                 setAnswer("");
                 setMemoryIds([]);
                 setDocument(null);
-                if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+                setImage(null);
+                silence();
                 setApiKey("");
                 setProviderConsent(false);
                 setMemories([]);
@@ -155,6 +160,7 @@ export function LiveWorkspace() {
                 setMemories([]);
                 setMemoryIds([]);
                 setDocument(null);
+                setImage(null);
                 setApiKey("");
                 setProviderConsent(false);
                 setMemoryText("");
@@ -568,11 +574,26 @@ export function LiveWorkspace() {
                 busy={busy}
                 document={document}
                 onDocument={setDocument}
+                image={image}
+                onImage={setImage}
                 onTranscript={(transcript) => {
                   setQuestion((draft) =>
                     (draft ? draft + " " + transcript : transcript).slice(0, 6000),
                   );
                 }}
+              />
+              <LiveVoice
+                disabled={busy}
+                ask={async (prompt, history) =>
+                  (
+                    await callApi("intelligence/chat", {
+                      requestId: crypto.randomUUID(),
+                      prompt: prompt.slice(0, 6000),
+                      modelId: model,
+                      history,
+                    })
+                  ).text
+                }
               />
               <Button
                 disabled={busy || !question.trim()}
@@ -584,9 +605,11 @@ export function LiveWorkspace() {
                       modelId: model,
                       memoryIds,
                       documentText: document?.text ?? "",
+                      image,
                     });
                     setAnswer(r.text);
                     setDocument(null);
+                    setImage(null);
                     setMemoryIds([]);
                   })
                 }
@@ -599,12 +622,7 @@ export function LiveWorkspace() {
                   <Button
                     variant="outline"
                     disabled={busy}
-                    onClick={() => {
-                      if ("speechSynthesis" in window) {
-                        window.speechSynthesis.cancel();
-                        window.speechSynthesis.speak(new SpeechSynthesisUtterance(answer));
-                      }
-                    }}
+                    onClick={() => speak(answer, speechLanguage())}
                   >
                     {t("Read answer aloud")}
                   </Button>

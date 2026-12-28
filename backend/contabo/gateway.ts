@@ -9,9 +9,11 @@ import type { RoutableModel, TokenUsage } from "../../src/domain/intelligence-ro
 import type { Tier } from "../../src/domain/types";
 import type { OperationIdentity } from "./operations";
 import { creditBalance } from "./credits";
+import type { ImageInput } from "../../src/domain/media";
 import { costBound, price, withinBudget } from "./budget";
 import {
   loadConnection,
+  openAiContent,
   providerInference,
   rejectedBeforeExecution,
   vaultConfig,
@@ -142,6 +144,7 @@ export interface Completion {
   modelId?: string | undefined;
   system: string;
   message: string;
+  image?: ImageInput | undefined;
   maxInputTokens: number;
   maxOutputTokens: number;
 }
@@ -214,6 +217,8 @@ export async function complete(
           system,
           message,
           maxOutputTokens,
+          fetch,
+          input.image,
         );
       if (!config) throw new Error("inference_not_configured");
       const r = await fetch(config.url, {
@@ -229,14 +234,15 @@ export async function complete(
           model: model.id,
           messages: [
             { role: "system", content: system },
-            { role: "user", content: message },
+            { role: "user", content: openAiContent(message, input.image) },
           ],
           max_tokens: maxOutputTokens,
           stream: false,
         }),
       });
       if (!r.ok) {
-        if (rejectedBeforeExecution(r.status)) throw new NoProviderExecution("gateway_rejected");
+        if (rejectedBeforeExecution(r.status, Boolean(input.image)))
+          throw new NoProviderExecution("gateway_rejected");
         throw new Error("gateway_unverified");
       }
       const data = await r.json(),

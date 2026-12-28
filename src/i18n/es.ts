@@ -1625,8 +1625,6 @@ export const es: Record<string, string> = {
     "Tu solicitud, documento y memorias seleccionadas se enviarán al proveedor elegido. Pueden aplicar cargos.",
   "Dictation unavailable. Check microphone permission or type instead.":
     "Dictado no disponible. Verifica el permiso del micrófono o escribe.",
-  "Choose a small TXT, MD, CSV or JSON document.":
-    "Selecciona un documento TXT, MD, CSV o JSON pequeño.",
   "Document is empty, too large or unreadable.":
     "El documento está vacío, es demasiado grande o no se puede leer.",
   "Dictation uses your browser's speech service. Review your draft before sending.":
@@ -1635,9 +1633,6 @@ export const es: Record<string, string> = {
   "Stop dictation": "Detener dictado",
   "Start dictation": "Iniciar dictado",
   "Dictation is not supported here.": "El dictado no es compatible aquí.",
-  "Attach a plain-text document": "Adjuntar un documento de texto",
-  "Up to 8,000 characters. The selected text is sent only when you submit your request.":
-    "Hasta 8.000 caracteres. El texto seleccionado solo se envía al enviar tu solicitud.",
   "Remove document": "Quitar documento",
   "Loading workforce…": "Cargando especialistas…",
   "Specialist workforce": "Equipo de especialistas",
@@ -1999,4 +1994,27 @@ export const es: Record<string, string> = {
   "Never use these models (comma separated; end with / to block a provider)":
     "No usar nunca estos modelos (separados por comas; termina con / para bloquear un proveedor)",
   "Agents working at once, at most": "Máximo de agentes trabajando a la vez",
+  "Take a photo": "Tomar una foto",
+  "Attach a photo or document": "Adjuntar una foto o un documento",
+  "Choose a photo, a PDF, or a small TXT, MD, CSV or JSON document.":
+    "Elige una foto, un PDF o un documento TXT, MD, CSV o JSON pequeño.",
+  "This PDF has no text, so its first page is attached as a picture.":
+    "Este PDF no tiene texto, así que se adjunta su primera página como imagen.",
+  "Only the beginning of this PDF was attached.": "Solo se adjuntó el comienzo de este PDF.",
+  "Up to 8,000 characters of text or one picture, sent only when you submit your request.":
+    "Hasta 8.000 caracteres de texto o una imagen, enviados solo cuando envías tu solicitud.",
+  "Attached picture": "Imagen adjunta",
+  "Remove picture": "Quitar imagen",
+  "Microphone unavailable. Check its permission.": "Micrófono no disponible. Revisa el permiso.",
+  "Conversation ended after silence.": "La conversación terminó tras un silencio.",
+  "Conversation stopped.": "La conversación se detuvo.",
+  "Thinking…": "Pensando…",
+  "Speaking…": "Hablando…",
+  "Voice conversation is not supported in this browser.":
+    "La conversación por voz no es compatible con este navegador.",
+  "Voice conversation uses your browser's speech service. Each turn is one AI request. Attachments and memories are not included.":
+    "La conversación por voz usa el servicio de voz de tu navegador. Cada turno es una solicitud de IA. No incluye adjuntos ni memorias.",
+  "Start voice conversation": "Iniciar conversación por voz",
+  "End voice conversation": "Terminar conversación por voz",
+  "Attach a document": "Adjuntar un documento",
 };
