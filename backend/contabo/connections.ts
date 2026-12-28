@@ -61,12 +61,7 @@ export async function seal(raw: string, binding: Binding, secret: string) {
     ciphertext: Buffer.from(encrypted).toString("base64"),
   };
 }
-export async function unseal(
-  raw: string,
-  binding: Binding,
-  nonce: string,
-  ciphertext: string,
-) {
+export async function unseal(raw: string, binding: Binding, nonce: string, ciphertext: string) {
   const clear = await crypto.subtle.decrypt(
     { name: "AES-GCM", iv: Buffer.from(nonce, "base64"), additionalData: aad(binding) },
     await key(raw),
@@ -97,13 +92,19 @@ export async function loadConnection(
   const [row] = await scoped(
     db,
     who,
-    (tx) => tx`SELECT version,nonce,ciphertext FROM provider_connections WHERE provider=${provider}`,
+    (tx) =>
+      tx`SELECT version,nonce,ciphertext FROM provider_connections WHERE provider=${provider}`,
   );
   if (!row) return null;
   return {
     provider,
     version: row.version as string,
-    secret: await unseal(config.raw, { ...who, provider, version: row.version }, row.nonce, row.ciphertext),
+    secret: await unseal(
+      config.raw,
+      { ...who, provider, version: row.version },
+      row.nonce,
+      row.ciphertext,
+    ),
   };
 }
 export async function connections(
@@ -120,7 +121,8 @@ export async function connections(
   const { provider, secret, consent } = await req.json();
   if (!isProvider(provider)) return json("invalid_provider", 400);
   return scoped(db, who, async (tx) => {
-    const [w] = await tx`SELECT tier,paused FROM workspaces WHERE id=${who.workspace_id} AND customer_id=${who.customer_id} FOR UPDATE`;
+    const [w] =
+      await tx`SELECT tier,paused FROM workspaces WHERE id=${who.workspace_id} AND customer_id=${who.customer_id} FOR UPDATE`;
     if (!w) return json("not_authorized", 403);
     if (req.method === "DELETE") {
       await tx`DELETE FROM provider_connections WHERE provider=${provider}`;
@@ -156,16 +158,36 @@ export async function providerInference(
   if (provider === "openai") {
     url = "https://api.openai.com/v1/chat/completions";
     headers.authorization = "Bearer " + secret;
-    body = { model, messages: [{ role: "system", content: system }, { role: "user", content: prompt }], max_completion_tokens: maxOutputTokens, stream: false };
+    body = {
+      model,
+      messages: [
+        { role: "system", content: system },
+        { role: "user", content: prompt },
+      ],
+      max_completion_tokens: maxOutputTokens,
+      stream: false,
+    };
   } else if (provider === "anthropic") {
     url = "https://api.anthropic.com/v1/messages";
     headers["x-api-key"] = secret;
     headers["anthropic-version"] = "2023-06-01";
-    body = { model, system, messages: [{ role: "user", content: prompt }], max_tokens: maxOutputTokens };
+    body = {
+      model,
+      system,
+      messages: [{ role: "user", content: prompt }],
+      max_tokens: maxOutputTokens,
+    };
   } else {
-    url = "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent";
+    url =
+      "https://generativelanguage.googleapis.com/v1beta/models/" +
+      encodeURIComponent(model) +
+      ":generateContent";
     headers["x-goog-api-key"] = secret;
-    body = { systemInstruction: { parts: [{ text: system }] }, contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { maxOutputTokens } };
+    body = {
+      systemInstruction: { parts: [{ text: system }] },
+      contents: [{ role: "user", parts: [{ text: prompt }] }],
+      generationConfig: { maxOutputTokens },
+    };
   }
   const r = await send(url, {
     method: "POST",
@@ -184,20 +206,29 @@ export async function providerInference(
     output = data.usage?.completion_tokens;
     cachedInput = data.usage?.prompt_tokens_details?.cached_tokens ?? 0;
   } else if (provider === "anthropic") {
-    text = data.content?.filter((b: { type: string }) => b.type === "text").map((b: { text: string }) => b.text).join("\n");
+    text = data.content
+      ?.filter((b: { type: string }) => b.type === "text")
+      .map((b: { text: string }) => b.text)
+      .join("\n");
     cachedInput = data.usage?.cache_read_input_tokens ?? 0;
     input = data.usage?.input_tokens + cachedInput + (data.usage?.cache_creation_input_tokens ?? 0);
     output = data.usage?.output_tokens;
   } else {
-    text = data.candidates?.[0]?.content?.parts?.filter((b: { thought?: boolean }) => !b.thought).map((b: { text?: string }) => b.text ?? "").join("\n");
+    text = data.candidates?.[0]?.content?.parts
+      ?.filter((b: { thought?: boolean }) => !b.thought)
+      .map((b: { text?: string }) => b.text ?? "")
+      .join("\n");
     input = data.usageMetadata?.promptTokenCount;
-    output = data.usageMetadata?.candidatesTokenCount + (data.usageMetadata?.thoughtsTokenCount ?? 0);
+    output =
+      data.usageMetadata?.candidatesTokenCount + (data.usageMetadata?.thoughtsTokenCount ?? 0);
     cachedInput = data.usageMetadata?.cachedContentTokenCount ?? 0;
   }
   if (
-    typeof text !== "string" || !text.trim() ||
+    typeof text !== "string" ||
+    !text.trim() ||
     ![input, output, cachedInput].every((n) => Number.isSafeInteger(n) && n >= 0) ||
     cachedInput > input
-  ) throw new Error("usage_unverified");
+  )
+    throw new Error("usage_unverified");
   return { text, usage: { input, output, cachedInput } };
 }

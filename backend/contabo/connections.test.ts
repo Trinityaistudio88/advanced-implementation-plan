@@ -1,6 +1,13 @@
 import { SQL } from "bun";
 import { expect, test } from "bun:test";
-import { connections, loadConnection, providerInference, seal, unseal, vaultConfig } from "./connections";
+import {
+  connections,
+  loadConnection,
+  providerInference,
+  seal,
+  unseal,
+  vaultConfig,
+} from "./connections";
 import { inferencePorts } from "./intelligence";
 import type { RoutableModel } from "../../src/domain/intelligence-router";
 const db = new SQL({
@@ -12,50 +19,146 @@ const db = new SQL({
 });
 const cfg = vaultConfig({
   TRINITY_BYOK_VAULT_KEY: "a".repeat(64),
-  TRINITY_BYOK_MODELS_JSON: '{"openai":["test-model"],"anthropic":["test-model"],"google":["test-model"]}',
+  TRINITY_BYOK_MODELS_JSON:
+    '{"openai":["test-model"],"anthropic":["test-model"],"google":["test-model"]}',
 })!;
 async function fixture() {
-  const [c] = await db`INSERT INTO customers(email) VALUES(${crypto.randomUUID() + "@test.invalid"}) RETURNING id`;
+  const [c] =
+    await db`INSERT INTO customers(email) VALUES(${crypto.randomUUID() + "@test.invalid"}) RETURNING id`;
   const [w] = await db`INSERT INTO workspaces(customer_id,tier) VALUES(${c.id},'pro') RETURNING id`;
-  return {customer_id:c.id,workspace_id:w.id};
+  return { customer_id: c.id, workspace_id: w.id };
 }
-const request = (method: string, body?: object) => new Request("https://unit.test/v1/connections", {method,...(body ? {body:JSON.stringify(body)} : {})});
+const request = (method: string, body?: object) =>
+  new Request("https://unit.test/v1/connections", {
+    method,
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
 test("vault ciphertext binds tenant, provider and version; no plaintext in response; rotation and revocation invalidate reservations", async () => {
-  const a = await fixture(), b = await fixture();
+  const a = await fixture(),
+    b = await fixture();
   const secret = "synthetic-test-secret";
-  const save = () => connections(db,request("POST",{provider:"openai",secret,consent:true}),a,"/v1/connections",cfg);
+  const save = () =>
+    connections(
+      db,
+      request("POST", { provider: "openai", secret, consent: true }),
+      a,
+      "/v1/connections",
+      cfg,
+    );
   expect((await save())!.status).toBe(201);
-  const credential = (await loadConnection(db,a,"openai",cfg))!;
+  const credential = (await loadConnection(db, a, "openai", cfg))!;
   expect(credential.secret).toBe(secret);
-  expect(await loadConnection(db,b,"openai",cfg)).toBeNull();
+  expect(await loadConnection(db, b, "openai", cfg)).toBeNull();
   expect(await db`SELECT * FROM provider_connections`).toHaveLength(0);
-  const list = await connections(db,request("GET"),a,"/v1/connections",cfg);
+  const list = await connections(db, request("GET"), a, "/v1/connections", cfg);
   expect(await list!.text()).not.toContain(secret);
-  const binding = {...a,provider:"openai" as const,version:credential.version};
-  const sealed = await seal(cfg.raw,binding,secret);
+  const binding = { ...a, provider: "openai" as const, version: credential.version };
+  const sealed = await seal(cfg.raw, binding, secret);
   expect(sealed.ciphertext).not.toContain(secret);
-  expect(await unseal(cfg.raw,binding,sealed.nonce,sealed.ciphertext)).toBe(secret);
-  await expect(unseal(cfg.raw,{...binding,...b},sealed.nonce,sealed.ciphertext)).rejects.toThrow();
-  await expect(unseal("b".repeat(64),binding,sealed.nonce,sealed.ciphertext)).rejects.toThrow();
-  const model: RoutableModel = {id:"byok/openai/test-model",connectionId:"openai",mode:"authorized",tasks:["chat"],healthy:true,enabled:true,inputWeight:1000,outputWeight:1000,cacheWeight:1000};
-  const identity = {customerId:a.customer_id,workspaceId:a.workspace_id,requestId:crypto.randomUUID()};
-  const ports = inferencePorts(db,a,20,async()=>{throw new Error("no live provider")},false,credential);
-  expect(await ports.reserve(identity,model,100)).not.toBeNull();
+  expect(await unseal(cfg.raw, binding, sealed.nonce, sealed.ciphertext)).toBe(secret);
+  await expect(
+    unseal(cfg.raw, { ...binding, ...b }, sealed.nonce, sealed.ciphertext),
+  ).rejects.toThrow();
+  await expect(unseal("b".repeat(64), binding, sealed.nonce, sealed.ciphertext)).rejects.toThrow();
+  const model: RoutableModel = {
+    id: "byok/openai/test-model",
+    connectionId: "openai",
+    mode: "authorized",
+    tasks: ["chat"],
+    healthy: true,
+    enabled: true,
+    inputWeight: 1000,
+    outputWeight: 1000,
+    cacheWeight: 1000,
+  };
+  const identity = {
+    customerId: a.customer_id,
+    workspaceId: a.workspace_id,
+    requestId: crypto.randomUUID(),
+  };
+  const ports = inferencePorts(
+    db,
+    a,
+    20,
+    async () => {
+      throw new Error("no live provider");
+    },
+    false,
+    credential,
+  );
+  expect(await ports.reserve(identity, model, 100)).not.toBeNull();
   expect((await save())!.status).toBe(201);
-  expect(await ports.reserve({...identity,requestId:crypto.randomUUID()},model,100)).toBeNull();
-  const replacement = (await loadConnection(db,a,"openai",cfg))!;
-  const fresh = inferencePorts(db,a,20,async()=>{throw new Error("no live provider")},false,replacement);
-  expect((await connections(db,request("DELETE",{provider:"openai"}),a,"/v1/connections",null))!.status).toBe(200);
-  expect(await fresh.reserve({...identity,requestId:crypto.randomUUID()},model,100)).toBeNull();
-  expect(await loadConnection(db,a,"openai",cfg)).toBeNull();
+  expect(
+    await ports.reserve({ ...identity, requestId: crypto.randomUUID() }, model, 100),
+  ).toBeNull();
+  const replacement = (await loadConnection(db, a, "openai", cfg))!;
+  const fresh = inferencePorts(
+    db,
+    a,
+    20,
+    async () => {
+      throw new Error("no live provider");
+    },
+    false,
+    replacement,
+  );
+  expect(
+    (await connections(db, request("DELETE", { provider: "openai" }), a, "/v1/connections", null))!
+      .status,
+  ).toBe(200);
+  expect(
+    await fresh.reserve({ ...identity, requestId: crypto.randomUUID() }, model, 100),
+  ).toBeNull();
+  expect(await loadConnection(db, a, "openai", cfg)).toBeNull();
 });
 test("all three provider adapters use fixed endpoints, own credential, no redirects and reported usage", async () => {
   const fixtures = [
-    ["openai","https://api.openai.com/v1/chat/completions","authorization","Bearer synthetic-key",{choices:[{message:{content:"hello"}}],usage:{prompt_tokens:10,completion_tokens:5,prompt_tokens_details:{cached_tokens:2}}}],
-    ["anthropic","https://api.anthropic.com/v1/messages","x-api-key","synthetic-key",{content:[{type:"text",text:"hello"}],usage:{input_tokens:6,output_tokens:5,cache_read_input_tokens:2,cache_creation_input_tokens:2}}],
-    ["google","https://generativelanguage.googleapis.com/v1beta/models/test-model:generateContent","x-goog-api-key","synthetic-key",{candidates:[{content:{parts:[{text:"hello"}]}}],usageMetadata:{promptTokenCount:10,candidatesTokenCount:3,thoughtsTokenCount:2,cachedContentTokenCount:2}}],
+    [
+      "openai",
+      "https://api.openai.com/v1/chat/completions",
+      "authorization",
+      "Bearer synthetic-key",
+      {
+        choices: [{ message: { content: "hello" } }],
+        usage: {
+          prompt_tokens: 10,
+          completion_tokens: 5,
+          prompt_tokens_details: { cached_tokens: 2 },
+        },
+      },
+    ],
+    [
+      "anthropic",
+      "https://api.anthropic.com/v1/messages",
+      "x-api-key",
+      "synthetic-key",
+      {
+        content: [{ type: "text", text: "hello" }],
+        usage: {
+          input_tokens: 6,
+          output_tokens: 5,
+          cache_read_input_tokens: 2,
+          cache_creation_input_tokens: 2,
+        },
+      },
+    ],
+    [
+      "google",
+      "https://generativelanguage.googleapis.com/v1beta/models/test-model:generateContent",
+      "x-goog-api-key",
+      "synthetic-key",
+      {
+        candidates: [{ content: { parts: [{ text: "hello" }] } }],
+        usageMetadata: {
+          promptTokenCount: 10,
+          candidatesTokenCount: 3,
+          thoughtsTokenCount: 2,
+          cachedContentTokenCount: 2,
+        },
+      },
+    ],
   ] as const;
-  for (const [provider,url,header,value,response] of fixtures) {
+  for (const [provider, url, header, value, response] of fixtures) {
     const send = (async (target, init) => {
       expect(target).toBe(url);
       expect(init!.redirect).toBe("error");
@@ -63,7 +166,27 @@ test("all three provider adapters use fixed endpoints, own credential, no redire
       expect(String(init!.body)).not.toContain("synthetic-key");
       return Response.json(response);
     }) as typeof fetch;
-    expect(await providerInference(provider,"test-model","synthetic-key","system","question",100,send)).toEqual({text:"hello",usage:{input:10,output:5,cachedInput:2}});
+    expect(
+      await providerInference(
+        provider,
+        "test-model",
+        "synthetic-key",
+        "system",
+        "question",
+        100,
+        send,
+      ),
+    ).toEqual({ text: "hello", usage: { input: 10, output: 5, cachedInput: 2 } });
   }
-  await expect(providerInference("openai","test-model","synthetic-key","system","question",100,(async()=>Response.json({choices:[{message:{content:"hello"}}]})) as typeof fetch)).rejects.toThrow();
+  await expect(
+    providerInference(
+      "openai",
+      "test-model",
+      "synthetic-key",
+      "system",
+      "question",
+      100,
+      (async () => Response.json({ choices: [{ message: { content: "hello" } }] })) as typeof fetch,
+    ),
+  ).rejects.toThrow();
 });
