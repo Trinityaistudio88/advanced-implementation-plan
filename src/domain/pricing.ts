@@ -7,6 +7,7 @@ import {
   type Feature,
 } from "./entitlements";
 import type { L, Lang, Tier } from "./types";
+import { CREDIT_PACK } from "./intelligence-router";
 
 /**
  * The single place where products, prices and offers are calculated.
@@ -28,11 +29,12 @@ export type Sku =
   | "TRI-UP-ESS-PRO"
   | "TRI-UP-ESS-OMNI"
   | "TRI-UP-PRO-OMNI"
-  | "TRI-PACK-QUICKSTART";
+  | "TRI-PACK-QUICKSTART"
+  | "TRI-CREDIT-69";
 
 export interface Product {
   sku: Sku;
-  kind: "tier" | "upgrade" | "enhancement";
+  kind: "tier" | "upgrade" | "enhancement" | "credit";
   name: L;
   price: Price;
   /** The tier this product grants (tier and upgrade products). */
@@ -88,6 +90,12 @@ export const CATALOG: readonly Product[] = [
     pack: "quickstart",
     price: usd(QUICKSTART_PRICE),
     name: { en: "QuickStart Automation Pack", es: "Pack de automatización QuickStart" },
+  },
+  {
+    sku: "TRI-CREDIT-69",
+    kind: "credit",
+    price: { amount: CREDIT_PACK.priceMinor, currency: "USD" },
+    name: { en: "625M reference-credit pack", es: "Paquete de 625M créditos de referencia" },
   },
 ];
 
@@ -195,6 +203,7 @@ export function buildOrder(input: {
   targetTier: Tier | null;
   packs: readonly PackId[];
   ownedPacks: readonly PackId[];
+  creditPack?: boolean;
 }): { ok: true; value: OrderDraft } | { ok: false; error: OrderError } {
   const items: OrderItem[] = [];
   let credit = 0;
@@ -208,6 +217,10 @@ export function buildOrder(input: {
     if (ownsPack(input.ownedPacks, pack)) return { ok: false, error: "pack_owned" };
     const product = CATALOG.find((p) => p.pack === pack);
     if (product) items.push({ sku: product.sku, name: product.name, price: product.price });
+  }
+  if (input.creditPack && (input.currentTier || input.targetTier)) {
+    const product = productBySku("TRI-CREDIT-69")!;
+    items.push({ sku: product.sku, name: product.name, price: product.price });
   }
   if (items.length === 0) return { ok: false, error: "nothing_to_buy" };
   return {

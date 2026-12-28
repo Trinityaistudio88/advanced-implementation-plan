@@ -15,6 +15,7 @@ services:
       - ./operations-schema.sql:/opt/trinity-one/operations-schema.sql:ro
       - ./intelligence-schema.sql:/opt/trinity-one/intelligence-schema.sql:ro
       - ./automation-schema.sql:/opt/trinity-one/automation-schema.sql:ro
+      - ./credit-schema.sql:/opt/trinity-one/credit-schema.sql:ro
     networks: [private]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U trinity_one_owner -d trinity_one"]
@@ -37,6 +38,7 @@ services:
       TRINITY_INFERENCE_TOKEN: ${TRINITY_INFERENCE_TOKEN:-}
       TRINITY_INFERENCE_MODEL: ${TRINITY_INFERENCE_MODEL:-}
       TRINITY_INFERENCE_MODELS_JSON: ${TRINITY_INFERENCE_MODELS_JSON:-}
+      TRINITY_CREDIT_PACK_TEST_ENABLED: ${TRINITY_CREDIT_PACK_TEST_ENABLED:-false}
       TRINITY_INFERENCE_DAILY_LIMIT: ${TRINITY_INFERENCE_DAILY_LIMIT:-20}
       PUBLIC_APP_URL: ${PUBLIC_APP_URL:-}
       AUTH_DELIVERY_URL: ${AUTH_DELIVERY_URL:-}

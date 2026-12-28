@@ -3,6 +3,13 @@
  * src/test/i18n.test.ts fails when an interface string is missing here.
  */
 export const es: Record<string, string> = {
+  "Intelligence credits — sandbox": "Créditos de inteligencia — pruebas",
+  "Available reference units": "Unidades de referencia disponibles",
+  "Reserved reference units": "Unidades de referencia reservadas",
+  "Consumed reference units": "Unidades de referencia consumidas",
+  "Credit shortfall": "Déficit de créditos",
+  "Test credits only. Premium paid inference is not enabled. Reference units vary by model.": "Solo créditos de prueba. La inferencia prémium de pago no está habilitada. Las unidades de referencia varían según el modelo.",
+  "Test checkout — $69 / 625M reference units": "Pago de prueba — $69 / 625M unidades de referencia",
   "Personal Brain — live memory": "Cerebro personal — memoria real",
   "Memory to save": "Memoria para guardar",
   "Save this nonsensitive personal memory with my consent.":

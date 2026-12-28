@@ -84,7 +84,7 @@ export function projectFulfillment(
       review(order, "amount_or_currency_mismatch");
       continue;
     }
-    const tierProducts = products.filter((p) => p?.kind !== "enhancement");
+    const tierProducts = products.filter((p) => p?.kind === "tier" || p?.kind === "upgrade");
     if (tierProducts.length > 1) {
       review(order, "multiple_tier_items");
       continue;

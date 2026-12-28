@@ -7,6 +7,8 @@ import { LiveAutomation } from "./LiveAutomation";
 type Plan = { id: string; title: string; status: string; scope: string; specialist: string };
 type Item = { id: string; title: string; completed_at: string | null; due_at: string | null };
 type Snapshot = { plans: Plan[]; items: Item[]; due: Item[] };
+type CreditBalance = { available: string; held: string; spent: string; shortfall: string };
+const referenceUnits = (value: string) => (BigInt(value) / 1000n).toLocaleString();
 async function call(path: string, data?: object, method = "POST") {
   const response = await fetch("/v1/" + path, {
     credentials: "same-origin",
@@ -38,6 +40,8 @@ export function LiveWorkspace() {
   const [answer, setAnswer] = useState("");
   const [model, setModel] = useState<string | null>(null);
   const [models, setModels] = useState<string[]>([]);
+  const [credits, setCredits] = useState<CreditBalance | null>(null);
+  const [creditCheckout, setCreditCheckout] = useState(false);
   const [memories, setMemories] = useState<{ id: string; content: string }[]>([]);
   const [memoryIds, setMemoryIds] = useState<string[]>([]);
   const [memoryText, setMemoryText] = useState("");
@@ -58,6 +62,8 @@ export function LiveWorkspace() {
       ]);
       setSnapshot(operations);
       setModels(intelligence.models ?? []);
+      setCredits(intelligence.credits ?? null);
+      setCreditCheckout(intelligence.creditPackTestAvailable === true);
       setModel((current) =>
         intelligence.models?.includes(current) ? current : intelligence.model,
       );
@@ -372,6 +378,53 @@ export function LiveWorkspace() {
               </div>
             ))}
           </section>
+          {credits && (
+            <section className="grid gap-3 rounded-xl border p-4">
+              <h3 className="font-semibold">{t("Intelligence credits — sandbox")}</h3>
+              <div className="grid grid-cols-2 gap-2 text-sm">
+                <div>
+                  <p className="text-muted-foreground">{t("Available reference units")}</p>
+                  <p className="font-semibold">{referenceUnits(credits.available)}</p>
+                </div>
+                <div>
+                  <p className="text-muted-foreground">{t("Reserved reference units")}</p>
+                  <p className="font-semibold">{referenceUnits(credits.held)}</p>
+                </div>
+                <div>
+                  <p className="text-muted-foreground">{t("Consumed reference units")}</p>
+                  <p className="font-semibold">{referenceUnits(credits.spent)}</p>
+                </div>
+                <div>
+                  <p className="text-muted-foreground">{t("Credit shortfall")}</p>
+                  <p className="font-semibold">{referenceUnits(credits.shortfall)}</p>
+                </div>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {t("Test credits only. Premium paid inference is not enabled. Reference units vary by model.")}
+              </p>
+              {creditCheckout && (
+                <Button
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() =>
+                    void run(async () => {
+                      const checkout = await call("checkout", {
+                        targetTier: null,
+                        packs: [],
+                        creditPack: true,
+                      });
+                      const url = new URL(checkout.url);
+                      if (url.protocol !== "https:" || url.hostname !== "checkout.stripe.com")
+                        throw new Error("invalid_checkout_url");
+                      window.location.assign(url.href);
+                    })
+                  }
+                >
+                  {t("Test checkout — $69 / 625M reference units")}
+                </Button>
+              )}
+            </section>
+          )}
           <h3 className="font-semibold">{t("Live intelligence")}</h3>
           {model ? (
             <>

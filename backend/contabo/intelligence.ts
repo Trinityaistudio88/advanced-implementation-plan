@@ -3,6 +3,7 @@ import { routeIntelligence, type RouterPorts } from "../../src/server/intelligen
 import type { RoutableModel, TokenUsage } from "../../src/domain/intelligence-router";
 import type { OperationIdentity } from "./operations";
 import { selectedMemory, validMemorySelection } from "./memory";
+import { creditBalance, readCredits } from "./credits";
 const json = (code: string, status = 200, extra: object = {}) =>
   Response.json(
     { code, ...extra },
@@ -50,6 +51,7 @@ export function inferencePorts(
   who: OperationIdentity,
   daily: number,
   infer: RouterPorts["infer"],
+  allowManaged = false,
 ): RouterPorts {
   const transition = async (
     id: string,
@@ -69,7 +71,8 @@ export function inferencePorts(
       if (
         identity.customerId !== who.customer_id ||
         identity.workspaceId !== who.workspace_id ||
-        model.mode !== "self_hosted"
+        (model.mode !== "self_hosted" && !(allowManaged && model.mode === "managed")) ||
+        !Number.isSafeInteger(maximum) || maximum <= 0
       )
         return null;
       return scoped(db, who, async (tx) => {
@@ -82,8 +85,12 @@ export function inferencePorts(
         const [prior] =
           await tx`SELECT id FROM inference_runs WHERE request_id=${identity.requestId} AND status<>'released'`;
         if (prior) return null;
+        if (model.mode === "managed") {
+          const balance = await creditBalance(tx, who);
+          if (BigInt(maximum) > balance.available) return null;
+        }
         const [r] =
-          await tx`INSERT INTO inference_runs(customer_id,workspace_id,request_id,model,status,maximum) VALUES(${who.customer_id},${who.workspace_id},${identity.requestId},${model.id},'reserved',${maximum}) ON CONFLICT DO NOTHING RETURNING id`;
+          await tx`INSERT INTO inference_runs(customer_id,workspace_id,request_id,model,status,maximum,mode) VALUES(${who.customer_id},${who.workspace_id},${identity.requestId},${model.id},'reserved',${maximum},${model.mode}) ON CONFLICT DO NOTHING RETURNING id`;
         return r?.id ?? null;
       });
     },
@@ -117,6 +124,8 @@ export async function intelligence(
       models: config?.models ?? [],
       runs,
       managedCreditsEnabled: false,
+      credits: await readCredits(db, who),
+      creditPackTestAvailable: Bun.env.TRINITY_CREDIT_PACK_TEST_ENABLED === "true",
     });
   }
   if (path !== "/v1/intelligence/chat" || req.method !== "POST") return json("not_found", 404);

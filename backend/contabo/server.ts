@@ -96,7 +96,7 @@ async function reproject(tx: SQL, customerId: string, workspaceId: string) {
     }),
   );
   const projection = projectFulfillment(customerId, workspaceId, orders);
-  await tx`UPDATE workspaces SET tier=${projection.tier},packs=${tx.json(projection.packs)} WHERE id=${workspaceId} AND customer_id=${customerId}`;
+  await tx`UPDATE workspaces SET tier=${projection.tier},packs=${JSON.stringify(projection.packs)}::jsonb WHERE id=${workspaceId} AND customer_id=${customerId}`;
   return projection;
 }
 async function processorState(paymentId: string) {
@@ -317,13 +317,16 @@ async function handle(req: Request) {
     });
   if (path === "/v1/checkout" && req.method === "POST") {
     if (!stripeEnabled) return json("stripe_test_not_configured", 503);
-    const { targetTier, packs = [] } = await req.json();
+    const { targetTier, packs = [], creditPack = false } = await req.json();
     if (
       (targetTier !== null && !tiers.includes(targetTier)) ||
+      typeof creditPack !== "boolean" ||
       !Array.isArray(packs) ||
       packs.some((p) => p !== "quickstart")
     )
       return json("invalid_order", 400);
+    if (creditPack && env.TRINITY_CREDIT_PACK_TEST_ENABLED !== "true")
+      return json("credit_pack_not_commissioned", 503);
     const snapshot = await db.begin(async (tx) => {
       const [w] =
         await tx`SELECT * FROM workspaces WHERE id=${who.workspace_id} AND customer_id=${who.customer_id} FOR UPDATE`;
@@ -332,12 +335,13 @@ async function handle(req: Request) {
         targetTier,
         packs: packs as PackId[],
         ownedPacks: w.packs,
+        creditPack,
       });
-      if (!quote.ok || (!w.tier && !targetTier)) return null;
+      if (!quote.ok || (!w.tier && !targetTier) || w.paused) return null;
       const skus = quote.value.items.map((i) => i.sku);
       if (skus.some((s) => !/^price_/.test(priceIds[s] ?? ""))) return null;
       const [order] = await tx`INSERT INTO checkout_orders(customer_id,workspace_id,skus,price_ids)
-        VALUES(${who.customer_id},${who.workspace_id},${tx.json(skus)},${tx.json(priceIds)})
+        VALUES(${who.customer_id},${who.workspace_id},${JSON.stringify(skus)}::jsonb,${JSON.stringify(priceIds)}::jsonb)
         ON CONFLICT(workspace_id) WHERE state='pending' DO NOTHING RETURNING *`;
       return order ?? null;
     });
