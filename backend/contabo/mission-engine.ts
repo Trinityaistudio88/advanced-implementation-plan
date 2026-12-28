@@ -296,9 +296,11 @@ async function record(
     }
     // "unavailable" means nothing was reserved (quota or concurrency), so retry is free.
     const retry = result.code === "unavailable" && t.retries < MAX_RETRIES;
-    if (result.code === "unavailable" && !retry) {
+    // A budget stop also reserved nothing: hold the mission until the owner resumes it.
+    if (result.code === "budget_exceeded" || (result.code === "unavailable" && !retry)) {
       await tx`UPDATE mission_tasks SET status='queued',retries=0,lease_owner=NULL,lease_expires_at=NULL WHERE id=${task.id}`;
-      await transition(tx, who, task.mission_id, "paused", "capacity_unavailable");
+      const reason = result.code === "budget_exceeded" ? result.code : "capacity_unavailable";
+      await transition(tx, who, task.mission_id, "paused", reason);
       return;
     }
     const status = retry

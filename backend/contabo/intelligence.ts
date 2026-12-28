@@ -78,5 +78,6 @@ export async function intelligence(
       usage: result.usage,
       memoryCount: context.length,
     });
-  return json(result.code, result.code === "model_not_authorized" ? 403 : 503);
+  const status = { model_not_authorized: 403, budget_exceeded: 429 } as Record<string, number>;
+  return json(result.code, status[result.code] ?? 503);
 }

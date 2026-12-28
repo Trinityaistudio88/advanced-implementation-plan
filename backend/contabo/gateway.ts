@@ -5,6 +5,7 @@ import type { RoutableModel, TokenUsage } from "../../src/domain/intelligence-ro
 import type { Tier } from "../../src/domain/types";
 import type { OperationIdentity } from "./operations";
 import { creditBalance } from "./credits";
+import { withinBudget } from "./budget";
 import { loadConnection, providerInference, vaultConfig, type Provider } from "./connections";
 
 /** The single route to any model: chat and mission specialists both go through here, so
@@ -93,6 +94,7 @@ export function inferencePorts(
         const [prior] =
           await tx`SELECT id FROM inference_runs WHERE request_id=${identity.requestId} AND status<>'released'`;
         if (prior) return null;
+        if (!(await withinBudget(tx, maximum))) return null;
         if (model.mode === "authorized") {
           const [connection] =
             await tx`SELECT version FROM provider_connections WHERE provider=${authorized!.provider}`;
@@ -136,6 +138,7 @@ export type CompletionResult =
         | "inference_not_configured"
         | "unauthorized"
         | "unavailable"
+        | "budget_exceeded"
         | "reconciliation_required";
     };
 export type Complete = typeof complete;
@@ -252,5 +255,15 @@ export async function complete(
         text: result.result.text,
         usage: result.result.usage,
       }
-    : { ok: false, code: result.code };
+    : {
+        ok: false,
+        // The router only says "unavailable"; name the ceiling so nobody retries into it.
+        code:
+          result.code === "unavailable" &&
+          !(await scoped(db, who, (tx) =>
+            withinBudget(tx, (input.maxInputTokens + input.maxOutputTokens) * 1000),
+          ))
+            ? "budget_exceeded"
+            : result.code,
+      };
 }

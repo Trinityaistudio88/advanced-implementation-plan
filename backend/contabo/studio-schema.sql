@@ -39,6 +39,14 @@ CREATE TABLE IF NOT EXISTS workflow_runs (
 );
 -- Upgrade existing installations without removing published versions or execution history.
 ALTER TABLE workflows ADD COLUMN IF NOT EXISTS archived_at timestamptz;
+-- Circuit breaker: automatic triggers stop after repeated failures until the owner resumes them.
+ALTER TABLE workflows ADD COLUMN IF NOT EXISTS suspended_at timestamptz;
+ALTER TABLE workflows ADD COLUMN IF NOT EXISTS resumed_at timestamptz;
+-- Nested runs.
+ALTER TABLE workflow_runs ADD COLUMN IF NOT EXISTS parent_run_id uuid;
+ALTER TABLE workflow_runs ADD COLUMN IF NOT EXISTS depth smallint NOT NULL DEFAULT 0;
+ALTER TABLE workflow_runs ADD COLUMN IF NOT EXISTS paused_by_parent boolean NOT NULL DEFAULT false;
+CREATE INDEX IF NOT EXISTS workflow_runs_parent ON workflow_runs(parent_run_id) WHERE parent_run_id IS NOT NULL;
 DO $$ BEGIN
  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='workflow_runs_version_fk'
     AND conrelid='workflow_runs'::regclass) THEN
@@ -95,6 +103,31 @@ CREATE TABLE IF NOT EXISTS workflow_skill_versions (
  FOREIGN KEY(customer_id,workspace_id,skill_id) REFERENCES workflow_skills(customer_id,workspace_id,id)
  ON DELETE CASCADE
 );
+-- Long-running objectives above individual workflows. History is append-only.
+CREATE TABLE IF NOT EXISTS objectives (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ customer_id uuid NOT NULL, workspace_id uuid NOT NULL,
+ title text NOT NULL CHECK(length(title) BETWEEN 1 AND 300),
+ criteria jsonb NOT NULL, deadline date, next_action text NOT NULL DEFAULT '',
+ status text NOT NULL DEFAULT 'active' CHECK(status IN ('active','completed','abandoned')),
+ created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(),
+ UNIQUE(customer_id,workspace_id,id),
+ FOREIGN KEY(customer_id,workspace_id) REFERENCES workspaces(customer_id,id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS objective_workflows (
+ objective_id uuid NOT NULL, workflow_id uuid NOT NULL,
+ customer_id uuid NOT NULL, workspace_id uuid NOT NULL,
+ PRIMARY KEY(objective_id,workflow_id),
+ FOREIGN KEY(customer_id,workspace_id,objective_id) REFERENCES objectives(customer_id,workspace_id,id) ON DELETE CASCADE,
+ FOREIGN KEY(customer_id,workspace_id,workflow_id) REFERENCES workflows(customer_id,workspace_id,id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS objective_events (
+ id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+ objective_id uuid NOT NULL, customer_id uuid NOT NULL, workspace_id uuid NOT NULL,
+ kind text NOT NULL, detail jsonb NOT NULL DEFAULT '{}',
+ created_at timestamptz NOT NULL DEFAULT now(),
+ FOREIGN KEY(customer_id,workspace_id,objective_id) REFERENCES objectives(customer_id,workspace_id,id) ON DELETE CASCADE
+);
 CREATE INDEX IF NOT EXISTS workflow_runs_due ON workflow_runs(workspace_id,wake_at) WHERE status IN ('queued','running','waiting');
 CREATE INDEX IF NOT EXISTS workflows_due ON workflows(workspace_id,next_at) WHERE enabled;
 CREATE TABLE IF NOT EXISTS workflow_events (
@@ -105,7 +138,7 @@ CREATE TABLE IF NOT EXISTS workflow_events (
  FOREIGN KEY(customer_id,workspace_id,run_id) REFERENCES workflow_runs(customer_id,workspace_id,id) ON DELETE CASCADE
 );
 DO $$ DECLARE tbl text; BEGIN
- FOREACH tbl IN ARRAY ARRAY['workflows','workflow_versions','workflow_runs','workflow_events','workflow_invocations','workflow_approvals','workflow_skills','workflow_skill_versions'] LOOP
+ FOREACH tbl IN ARRAY ARRAY['workflows','workflow_versions','workflow_runs','workflow_events','workflow_invocations','workflow_approvals','workflow_skills','workflow_skill_versions','objectives','objective_workflows','objective_events'] LOOP
  EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY',tbl);
  EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY',tbl);
  EXECUTE format('DROP POLICY IF EXISTS tenant_scope ON %I',tbl);
@@ -115,6 +148,7 @@ END $$;
 REVOKE DELETE ON workflows,workflow_runs FROM trinity_one_app;
 GRANT SELECT,INSERT,UPDATE ON workflows,workflow_runs,workflow_invocations,workflow_approvals TO trinity_one_app;
 GRANT SELECT,INSERT ON workflow_versions,workflow_events,workflow_skill_versions TO trinity_one_app;
-GRANT SELECT,INSERT,UPDATE ON workflow_skills TO trinity_one_app;
+GRANT SELECT,INSERT,UPDATE ON workflow_skills,objectives TO trinity_one_app;
+GRANT SELECT,INSERT ON objective_workflows,objective_events TO trinity_one_app;
 GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO trinity_one_app;
 COMMIT;

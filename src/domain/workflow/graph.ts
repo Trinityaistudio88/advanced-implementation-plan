@@ -1,4 +1,5 @@
 import { parseInput, TOOLS, type ToolId } from "../actions/registry";
+import { matchesDay, parseCron, type Cron } from "./cron";
 
 /** Workflow definitions are data, never code. The runtime and the simulator share `advance`,
  * so what a dry run shows is what the engine does. */
@@ -10,6 +11,8 @@ export const NODE_TYPES = [
   "approval",
   "notify",
   "wait",
+  "recall",
+  "workflow",
 ] as const;
 export type NodeType = (typeof NODE_TYPES)[number];
 export type Branch = "success" | "failure" | "true" | "false";
@@ -37,6 +40,8 @@ export interface Schedule {
   at: string;
   timezone: string;
   days: number[];
+  /** Replaces `at` and `days` when present. */
+  cron?: string;
 }
 export interface Trigger {
   type: "manual" | "schedule" | "webhook";
@@ -92,6 +97,7 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
 const isText = (v: unknown, max = LIMITS.text): v is string =>
   typeof v === "string" && !!v.trim() && v.length <= max;
 const REFERENCE = /\{\{\s*([a-zA-Z0-9_.]+)\s*\}\}/g;
+const WORKFLOW_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const hasTemplate = (v: unknown) => JSON.stringify(v ?? "").includes("{{");
 
 /** Own-property lookup only, so a template can never reach prototypes. */
@@ -148,6 +154,16 @@ function nodeError(node: WorkflowNode): string | null {
         : "instructions_required";
     case "agent":
       return isText(c["objective"]) ? null : "objective_required";
+    case "recall":
+      return isText(c["query"], 200) ? null : "query_required";
+    case "workflow":
+      // Which workflow runs is fixed by a person; earlier data can only fill its input.
+      return typeof c["workflowId"] === "string" &&
+        WORKFLOW_ID.test(c["workflowId"]) &&
+        (c["input"] === undefined ||
+          (typeof c["input"] === "string" && c["input"].length <= LIMITS.text))
+        ? null
+        : "workflow_required";
     case "approval":
     case "notify":
       return isText(c["message"]) ? null : "message_required";
@@ -207,7 +223,7 @@ export function validate(raw: unknown): string[] {
         !Number.isFinite(node.position.y))
     )
       errors.push(`${node.id}:invalid_position`);
-    if (maxTokens !== undefined && node.type === "agent")
+    if (maxTokens !== undefined && (node.type === "agent" || node.type === "workflow"))
       errors.push(`${node.id}:delegated_budget_not_supported`);
     if (!NODE_TYPES.includes(node.type) || !isRecord(node.config) || !isText(node.label, 80))
       errors.push(`${node.id}:invalid_node`);
@@ -355,22 +371,34 @@ export function simulate(
 }
 
 export function validSchedule(s: unknown): s is Schedule {
-  if (!isRecord(s) || typeof s["at"] !== "string" || !/^([01]\d|2[0-3]):[0-5]\d$/.test(s["at"]))
-    return false;
-  const days = s["days"];
-  if (
-    !Array.isArray(days) ||
-    !days.length ||
-    !days.every((d) => Number.isInteger(d) && d >= 0 && d <= 6)
-  )
-    return false;
-  if (typeof s["timezone"] !== "string") return false;
+  if (!isRecord(s) || typeof s["timezone"] !== "string") return false;
   try {
     new Intl.DateTimeFormat("en", { timeZone: s["timezone"] });
-    return true;
   } catch {
     return false;
   }
+  if (s["cron"] !== undefined) return !!parseCron(s["cron"]);
+  if (typeof s["at"] !== "string" || !/^([01]\d|2[0-3]):[0-5]\d$/.test(s["at"])) return false;
+  const days = s["days"];
+  return (
+    Array.isArray(days) &&
+    !!days.length &&
+    days.every((d) => Number.isInteger(d) && d >= 0 && d <= 6)
+  );
+}
+
+/** The two forms of a schedule reduce to one search. */
+function calendar(schedule: Schedule): Cron {
+  if (schedule.cron !== undefined) return parseCron(schedule.cron)!;
+  const [hour, minute] = schedule.at.split(":").map(Number) as [number, number];
+  return {
+    minutes: [minute],
+    hours: [hour],
+    days: new Set(Array.from({ length: 31 }, (_, i) => i + 1)),
+    months: new Set(Array.from({ length: 12 }, (_, i) => i + 1)),
+    weekdays: new Set(schedule.days),
+    eitherDay: false,
+  };
 }
 
 /** Next instant after `after` whose local time matches. Missed runs coalesce into one. */
@@ -388,26 +416,27 @@ export function nextRun(schedule: Schedule, after: Date): Date {
     const p = Object.fromEntries(format.formatToParts(instant).map((x) => [x.type, x.value]));
     return Date.UTC(+p["year"]!, +p["month"]! - 1, +p["day"]!, +p["hour"]!, +p["minute"]!);
   };
-  const [hour, minute] = schedule.at.split(":").map(Number) as [number, number];
-  const today = new Date(local(after.getTime()));
-  for (let offset = 0; offset <= 8; offset++) {
-    const wall = Date.UTC(
-      today.getUTCFullYear(),
-      today.getUTCMonth(),
-      today.getUTCDate() + offset,
-      hour,
-      minute,
-    );
-    if (!schedule.days.includes(new Date(wall).getUTCDay())) continue;
-    // Compute possible offsets from either side of the date. Verify the exact local time.
-    // A nonexistent wall time is skipped; an ambiguous wall time fires once at the earlier instant.
-    const offsets = new Set([wall - 86400000, wall, wall + 86400000].map((t) => local(t) - t));
-    const instants = [...offsets]
-      .map((zoneOffset) => wall - zoneOffset)
-      .filter((instant) => local(instant) === wall)
-      .sort((a, b) => a - b);
-    const instant = instants[0];
-    if (instant !== undefined && instant > after.getTime()) return new Date(instant);
+  const cron = calendar(schedule);
+  const now = local(after.getTime());
+  const today = new Date(now);
+  // Eight years covers the longest gap between two leap days.
+  for (let offset = 0; offset <= 8 * 366; offset++) {
+    const day = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + offset);
+    if (!matchesDay(cron, new Date(day))) continue;
+    for (const hour of cron.hours)
+      for (const minute of cron.minutes) {
+        const wall = day + (hour * 60 + minute) * 60_000;
+        // Cheap skip of times clearly in the past; no zone shifts by more than a few hours.
+        if (wall < now - 4 * 3_600_000) continue;
+        // Compute possible offsets from either side of the date. Verify the exact local time.
+        // A nonexistent wall time is skipped; an ambiguous one fires once, at the earlier instant.
+        const offsets = new Set([wall - 86400000, wall, wall + 86400000].map((t) => local(t) - t));
+        const instant = [...offsets]
+          .map((zoneOffset) => wall - zoneOffset)
+          .filter((t) => local(t) === wall)
+          .sort((a, b) => a - b)[0];
+        if (instant !== undefined && instant > after.getTime()) return new Date(instant);
+      }
   }
   throw new Error("no_next_run");
 }

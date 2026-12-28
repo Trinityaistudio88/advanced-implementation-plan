@@ -1,0 +1,189 @@
+import { useCallback, useEffect, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { canComplete, type Criterion } from "@/domain/objectives";
+import { useI18n } from "@/i18n";
+import { callApi } from "./api";
+
+interface Objective {
+  id: string;
+  title: string;
+  status: string;
+  deadline: string | null;
+  next_action: string;
+  criteria: Criterion[];
+  progress: { met: number; total: number };
+  workflowIds: string[];
+  evidence: { id: string; name: string; updated_at: string }[];
+}
+
+const select = "rounded-md border bg-background p-2 text-sm";
+
+export function LiveObjectives() {
+  const { t } = useI18n();
+  const [items, setItems] = useState<Objective[]>([]);
+  const [workflows, setWorkflows] = useState<{ id: string; name: string }[]>([]);
+  const [title, setTitle] = useState("");
+  const [criteria, setCriteria] = useState("");
+  const [deadline, setDeadline] = useState("");
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  const [notice, setNotice] = useState("");
+
+  const refresh = useCallback(async () => {
+    const [list, studio] = await Promise.all([callApi("objectives"), callApi("studio")]);
+    setItems(list.objectives ?? []);
+    setWorkflows(studio.workflows ?? []);
+  }, []);
+  const run = useCallback(
+    async (path?: string, body?: object) => {
+      try {
+        setNotice("");
+        if (path) await callApi(path, body);
+        await refresh();
+        return true;
+      } catch (e) {
+        setNotice(e instanceof Error ? e.message : "request_failed");
+        return false;
+      }
+    },
+    [refresh],
+  );
+  useEffect(() => {
+    void run();
+  }, [run]);
+
+  return (
+    <section className="grid gap-3 rounded-xl border p-4 text-sm" aria-label={t("Objectives")}>
+      <h3 className="font-semibold">{t("Objectives")}</h3>
+      <p className="text-muted-foreground">
+        {t("An objective is completed only when every criterion has a completed run as evidence.")}
+      </p>
+      <Input aria-label={t("Objective")} value={title} onChange={(e) => setTitle(e.target.value)} />
+      <textarea
+        aria-label={t("Success criteria (one per line)")}
+        placeholder={t("Success criteria (one per line)")}
+        className="min-h-20 rounded-md border bg-background p-2"
+        value={criteria}
+        onChange={(e) => setCriteria(e.target.value)}
+      />
+      <Input
+        type="date"
+        aria-label={t("Deadline")}
+        value={deadline}
+        onChange={(e) => setDeadline(e.target.value)}
+      />
+      <Button
+        size="sm"
+        disabled={!title.trim() || !criteria.trim()}
+        onClick={() =>
+          void run("objectives", {
+            title,
+            criteria: criteria.split("\n").filter((line) => line.trim()),
+            deadline: deadline || null,
+          }).then((ok) => {
+            if (!ok) return;
+            setTitle("");
+            setCriteria("");
+            setDeadline("");
+          })
+        }
+      >
+        {t("Create objective")}
+      </Button>
+      {notice && (
+        <p role="status" className="text-destructive">
+          {notice}
+        </p>
+      )}
+      {items.map((o) => {
+        const open = o.status === "active";
+        const post = (verb: string, body: object = {}) => run(`objectives/${o.id}/${verb}`, body);
+        return (
+          <article key={o.id} className="grid gap-2 rounded-md border p-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <strong className="mr-auto">{o.title}</strong>
+              <span>{t(o.status)}</span>
+              {o.deadline && <span>{o.deadline}</span>}
+              <span>
+                {t("Criteria met")}: {o.progress.met}/{o.progress.total}
+              </span>
+            </div>
+            {o.criteria.map((c, index) => (
+              <div key={index} className="flex flex-wrap items-center gap-2">
+                <span className="mr-auto">
+                  {c.runId ? "✓" : "○"} {c.text}
+                </span>
+                {c.runId && (
+                  <code className="text-xs">
+                    {t("Evidence")}: {c.runId.slice(0, 8)}
+                  </code>
+                )}
+                {open && !c.runId && o.evidence.length > 0 && (
+                  <select
+                    className={select}
+                    aria-label={`${t("Choose a completed run as evidence")}: ${c.text}`}
+                    value=""
+                    onChange={(e) => void post("evidence", { index, runId: e.target.value })}
+                  >
+                    <option value="">{t("Choose a completed run as evidence")}</option>
+                    {o.evidence.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.name} · {new Date(r.updated_at).toLocaleString()}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+            ))}
+            {open && (
+              <>
+                <select
+                  className={select}
+                  aria-label={t("Link an automation")}
+                  value=""
+                  onChange={(e) => void post("link", { workflowId: e.target.value })}
+                >
+                  <option value="">{t("Link an automation")}</option>
+                  {workflows
+                    .filter((w) => !o.workflowIds.includes(w.id))
+                    .map((w) => (
+                      <option key={w.id} value={w.id}>
+                        {w.name}
+                      </option>
+                    ))}
+                </select>
+                <Input
+                  aria-label={t("Next action")}
+                  placeholder={t("Next action")}
+                  value={notes[o.id] ?? o.next_action}
+                  onChange={(e) => setNotes({ ...notes, [o.id]: e.target.value })}
+                />
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() =>
+                      void post("update", { nextAction: notes[o.id] ?? o.next_action })
+                    }
+                  >
+                    {t("Save next action")}
+                  </Button>
+                  <Button
+                    size="sm"
+                    disabled={!canComplete(o.criteria)}
+                    onClick={() => void post("complete")}
+                  >
+                    {t("Complete objective")}
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => void post("abandon")}>
+                    {t("Abandon")}
+                  </Button>
+                </div>
+              </>
+            )}
+          </article>
+        );
+      })}
+    </section>
+  );
+}

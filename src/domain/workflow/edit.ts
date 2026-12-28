@@ -15,6 +15,8 @@ export const NODE_LABELS: Record<NodeType, string> = {
   approval: "Ask for approval",
   notify: "Notify me",
   wait: "Wait",
+  recall: "Recall from memory",
+  workflow: "Run another automation",
 };
 
 const DEFAULTS: Record<NodeType, Record<string, unknown>> = {
@@ -25,6 +27,8 @@ const DEFAULTS: Record<NodeType, Record<string, unknown>> = {
   approval: { message: "" },
   notify: { message: "" },
   wait: { minutes: 60 },
+  recall: { query: "" },
+  workflow: { workflowId: "", input: "" },
 };
 
 export const emptyDefinition = (): Definition => ({

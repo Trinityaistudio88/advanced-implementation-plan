@@ -1830,4 +1830,49 @@ export const es: Record<string, string> = {
   "Insert pinned skill": "Insertar habilidad de versión fija",
   "Save new skill version": "Guardar nueva versión de habilidad",
   "Archive skill": "Archivar habilidad",
+  "Recall from memory": "Recordar de la memoria",
+  "Run another automation": "Ejecutar otra automatización",
+  query: "búsqueda",
+  input: "entrada",
+  "A temporary problem. Retrying the failed steps is safe.":
+    "Un problema temporal. Reintentar los pasos fallidos es seguro.",
+  "Permission is missing or was refused. Review access before running again.":
+    "Falta un permiso o fue denegado. Revisa el acceso antes de volver a ejecutar.",
+  "A limit was reached. Raise the limit or wait for it to reset.":
+    "Se alcanzó un límite. Súbelo o espera a que se reinicie.",
+  "Something is not set up correctly. Fix the step or the connection.":
+    "Algo no está bien configurado. Corrige el paso o la conexión.",
+  "The outcome is unknown. Check what really happened before doing it again.":
+    "El resultado es desconocido. Comprueba qué ocurrió antes de repetirlo.",
+  "This step failed. Open the run evidence and change the step.":
+    "Este paso falló. Abre la evidencia de ejecución y cambia el paso.",
+  "Automatic triggers paused after repeated failures":
+    "Activadores automáticos en pausa tras fallos repetidos",
+  "Resume triggers": "Reanudar activadores",
+  "Cron expression": "Expresión cron",
+  "Minute hour day month weekday": "Minuto hora día mes día-semana",
+  "Automation to run": "Automatización a ejecutar",
+  "AI usage limits": "Límites de uso de IA",
+  "Daily token limit": "Límite diario de tokens",
+  "Monthly token limit": "Límite mensual de tokens",
+  "Used today": "Usado hoy",
+  "Used this month": "Usado este mes",
+  "Leave empty for no limit. New AI calls stop at the limit.":
+    "Déjalo vacío para no tener límite. Al llegar al límite se detienen las nuevas llamadas de IA.",
+  "Save limits": "Guardar límites",
+  Objectives: "Objetivos",
+  "Success criteria (one per line)": "Criterios de éxito (uno por línea)",
+  Deadline: "Fecha límite",
+  "Create objective": "Crear objetivo",
+  "Criteria met": "Criterios cumplidos",
+  "Link an automation": "Vincular una automatización",
+  "Choose a completed run as evidence": "Elige una ejecución completada como evidencia",
+  "Next action": "Próxima acción",
+  "Save next action": "Guardar próxima acción",
+  "Complete objective": "Completar objetivo",
+  Abandon: "Abandonar",
+  "An objective is completed only when every criterion has a completed run as evidence.":
+    "Un objetivo se completa solo cuando cada criterio tiene una ejecución completada como evidencia.",
+  active: "activo",
+  abandoned: "abandonado",
 };

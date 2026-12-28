@@ -24,6 +24,7 @@ import {
   type Trigger,
   type WorkflowNode,
 } from "@/domain/workflow/graph";
+import { classifyFailure, FAILURE_ADVICE } from "@/domain/workflow/failure";
 import { callApi } from "./api";
 import { LiveComposerTools } from "./LiveComposerTools";
 
@@ -37,6 +38,7 @@ interface Workflow {
   active_version: number | null;
   enabled: boolean;
   next_at: string | null;
+  suspended_at?: string | null;
 }
 interface Run {
   id: string;
@@ -477,6 +479,7 @@ export function LiveStudio() {
               key={node.id}
               node={node}
               definition={definition}
+              workflows={data.workflows.filter((w) => w.id !== editing.id && w.enabled)}
               onChange={change}
               onRemove={() => {
                 change(removeNode(definition, node.id));
@@ -745,6 +748,20 @@ export function LiveStudio() {
               {w.enabled ? `${t("Active")} v${w.active_version}` : t("Off")}
               {w.next_at ? ` · ${new Date(w.next_at).toLocaleString()}` : ""}
             </span>
+            {w.suspended_at && (
+              <>
+                <span role="status" className="text-destructive">
+                  {t("Automatic triggers paused after repeated failures")}
+                </span>
+                <Button
+                  size="sm"
+                  disabled={busy || !data.canWrite}
+                  onClick={() => void post(`/workflows/${w.id}/resume-triggers`)}
+                >
+                  {t("Resume triggers")}
+                </Button>
+              </>
+            )}
             <Button size="sm" variant="outline" onClick={() => openEditor(w.id, w.name, w.draft)}>
               {t("Edit")}
             </Button>
@@ -899,6 +916,9 @@ export function LiveStudio() {
                   {id}: {s.status}
                   {s.error ? ` (${s.error})` : ""}
                 </span>
+                {s.status === "failed" && s.error && (
+                  <p className="text-xs">{t(FAILURE_ADVICE[classifyFailure(s.error)])}</p>
+                )}
                 {/* Approval steps show exactly the text the decision is bound to. */}
                 {s.status === "waiting" &&
                   typeof s.output === "string" &&
@@ -969,6 +989,35 @@ function TriggerFields({
         <option value="webhook">{t("On a signed event")}</option>
       </select>
       {trigger.type === "schedule" && (
+        <label className="flex items-center gap-1">
+          <input
+            type="checkbox"
+            checked={schedule.cron !== undefined}
+            onChange={(e) => {
+              const { cron: _cron, ...simple } = schedule;
+              onChange({
+                type: "schedule",
+                schedule: e.target.checked ? { ...simple, cron: "0 9 * * 1-5" } : simple,
+              });
+            }}
+          />
+          {t("Cron expression")}
+        </label>
+      )}
+      {trigger.type === "schedule" && schedule.cron !== undefined && (
+        <>
+          <input
+            className={`${select} font-mono`}
+            aria-label={t("Minute hour day month weekday")}
+            value={schedule.cron}
+            onChange={(e) =>
+              onChange({ type: "schedule", schedule: { ...schedule, cron: e.target.value } })
+            }
+          />
+          <span>{schedule.timezone}</span>
+        </>
+      )}
+      {trigger.type === "schedule" && schedule.cron === undefined && (
         <>
           <input
             type="time"
@@ -1017,16 +1066,20 @@ const FIELDS: Record<NodeType, string[]> = {
   approval: ["message"],
   notify: ["message"],
   wait: ["minutes"],
+  recall: ["query"],
+  workflow: ["input"],
 };
 
 function Inspector({
   node,
   definition,
+  workflows,
   onChange,
   onRemove,
 }: {
   node: WorkflowNode;
   definition: Definition;
+  workflows: { id: string; name: string }[];
   onChange: (d: Definition) => void;
   onRemove: () => void;
 }) {
@@ -1053,6 +1106,21 @@ function Inspector({
           />
         </label>
       ))}
+      {node.type === "workflow" && (
+        <select
+          className={select}
+          aria-label={t("Automation to run")}
+          value={String(node.config["workflowId"])}
+          onChange={(e) => set("workflowId", e.target.value)}
+        >
+          <option value="">{t("Automation to run")}</option>
+          {workflows.map((w) => (
+            <option key={w.id} value={w.id}>
+              {w.name}
+            </option>
+          ))}
+        </select>
+      )}
       {node.type === "condition" && (
         <select
           className={select}

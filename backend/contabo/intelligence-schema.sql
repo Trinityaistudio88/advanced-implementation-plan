@@ -17,4 +17,17 @@ CREATE POLICY tenant_inference ON inference_runs TO trinity_one_app
  USING (customer_id::text=current_setting('trinity.customer_id',true) AND workspace_id::text=current_setting('trinity.workspace_id',true))
  WITH CHECK (customer_id::text=current_setting('trinity.customer_id',true) AND workspace_id::text=current_setting('trinity.workspace_id',true));
 GRANT SELECT,INSERT,UPDATE ON inference_runs TO trinity_one_app;
+CREATE TABLE IF NOT EXISTS workspace_budgets (
+ workspace_id uuid PRIMARY KEY, customer_id uuid NOT NULL,
+ daily_tokens integer CHECK(daily_tokens>=0), monthly_tokens integer CHECK(monthly_tokens>=0),
+ updated_at timestamptz NOT NULL DEFAULT now(),
+ FOREIGN KEY(customer_id,workspace_id) REFERENCES workspaces(customer_id,id) ON DELETE CASCADE
+);
+ALTER TABLE workspace_budgets ENABLE ROW LEVEL SECURITY;
+ALTER TABLE workspace_budgets FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_scope ON workspace_budgets;
+CREATE POLICY tenant_scope ON workspace_budgets TO trinity_one_app
+ USING (customer_id::text=current_setting('trinity.customer_id',true) AND workspace_id::text=current_setting('trinity.workspace_id',true))
+ WITH CHECK (customer_id::text=current_setting('trinity.customer_id',true) AND workspace_id::text=current_setting('trinity.workspace_id',true));
+GRANT SELECT,INSERT,UPDATE ON workspace_budgets TO trinity_one_app;
 COMMIT;

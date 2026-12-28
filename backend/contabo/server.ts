@@ -7,6 +7,8 @@ import { actions } from "./actions";
 import { isHook, studio, webhook } from "./studio";
 import { callbackPage } from "./google-oauth";
 import { connections } from "./connections";
+import { budget } from "./budget";
+import { objectives } from "./objectives";
 import { decodePacks, decodeSkus, verifiedOrders } from "./orders";
 import { buildOrder, type PackId, type Sku } from "../../src/domain/pricing";
 import { projectFulfillment } from "../../src/domain/fulfillment";
@@ -297,7 +299,9 @@ async function handle(req: Request) {
     (await intelligence(db, req, who, path)) ??
     (await workforce(db, req, who, path)) ??
     (await actions(db, req, who, path)) ??
-    (await studio(db, req, who, path));
+    (await studio(db, req, who, path)) ??
+    (await budget(db, req, who, path)) ??
+    (await objectives(db, req, who, path));
   if (runtime) return runtime;
   if (path === "/v1/me" && req.method === "GET")
     return json("ok", 200, {
