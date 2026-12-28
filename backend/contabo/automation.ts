@@ -102,7 +102,7 @@ export async function processWorkspace(db: SQL, who: OperationIdentity, at = new
         : "No matching open tasks.";
       const scheduled = new Date(s.next_at).toISOString();
       const [r] =
-        await tx`INSERT INTO automation_runs(customer_id,workspace_id,schedule_id,scheduled_at,outcome) VALUES(${who.customer_id},${who.workspace_id},${s.id},${scheduled},${JSON.stringify({ itemCount: items.length, template: s.template })}::jsonb) ON CONFLICT(schedule_id,scheduled_at) DO NOTHING RETURNING id`;
+        await tx`INSERT INTO automation_runs(customer_id,workspace_id,schedule_id,scheduled_at,outcome) VALUES(${who.customer_id},${who.workspace_id},${s.id},${scheduled},${JSON.stringify({ itemCount: items.length, template: s.template })}::text::jsonb) ON CONFLICT(schedule_id,scheduled_at) DO NOTHING RETURNING id`;
       if (r) {
         await tx`INSERT INTO workspace_notifications(customer_id,workspace_id,scope,source_key,title,body) VALUES(${who.customer_id},${who.workspace_id},${s.scope},${"routine:" + r.id},${s.title},${summary}) ON CONFLICT(workspace_id,source_key) DO NOTHING`;
         runs++;

@@ -2,6 +2,7 @@ import { SQL } from "bun";
 import { operations } from "./operations";
 import { automation } from "./automation";
 import { intelligence } from "./intelligence";
+import { workforce } from "./workforce";
 import { connections } from "./connections";
 import { decodePacks, decodeSkus, verifiedOrders } from "./orders";
 import { buildOrder, type PackId, type Sku } from "../../src/domain/pricing";
@@ -16,20 +17,20 @@ import type { Tier } from "../../src/domain/types";
 
 const env = Bun.env;
 const db = new SQL({
-  hostname: env.DB_HOST ?? "database",
-  database: env.DB_NAME ?? "trinity_one",
-  username: env.DB_USER ?? "trinity_one_app",
-  password: env.DB_PASSWORD ?? "",
+  hostname: env["DB_HOST"] ?? "database",
+  database: env["DB_NAME"] ?? "trinity_one",
+  username: env["DB_USER"] ?? "trinity_one_app",
+  password: env["DB_PASSWORD"] ?? "",
   port: 5432,
   max: 8,
 });
-const appUrl = env.PUBLIC_APP_URL ?? "";
-const stripeKey = env.STRIPE_TEST_SECRET ?? "";
+const appUrl = env["PUBLIC_APP_URL"] ?? "";
+const stripeKey = env["STRIPE_TEST_SECRET"] ?? "";
 const stripeEnabled =
   /^(rk|sk)_test_/.test(stripeKey) &&
-  Boolean(env.STRIPE_TEST_WEBHOOK_SECRET) &&
+  Boolean(env["STRIPE_TEST_WEBHOOK_SECRET"]) &&
   appUrl.startsWith("https://");
-const priceIds: Record<string, string> = JSON.parse(env.STRIPE_TEST_PRICE_IDS_JSON || "{}");
+const priceIds: Record<string, string> = JSON.parse(env["STRIPE_TEST_PRICE_IDS_JSON"] || "{}");
 const randomToken = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) =>
     b.toString(16).padStart(2, "0"),
@@ -51,7 +52,7 @@ async function stripe(path: string, form?: URLSearchParams, idempotency?: string
   const res = await fetch("https://api.stripe.com/v1/" + path, {
     method: form ? "POST" : "GET",
     headers,
-    body: form ? form.toString() : undefined,
+    body: form ? form.toString() : null,
     signal: AbortSignal.timeout(15000),
   });
   if (!res.ok) throw new Error("processor_unavailable");
@@ -179,7 +180,7 @@ const intake = createStripeIntake(
       });
     },
   },
-  { enabled: stripeEnabled, secret: env.STRIPE_TEST_WEBHOOK_SECRET ?? "" },
+  { enabled: stripeEnabled, secret: env["STRIPE_TEST_WEBHOOK_SECRET"] ?? "" },
 );
 
 async function handle(req: Request) {
@@ -194,7 +195,7 @@ async function handle(req: Request) {
   if (req.method !== "GET" && (!appUrl || req.headers.get("origin") !== new URL(appUrl).origin))
     return json("origin_denied", 403);
   if (path === "/v1/auth/request" && req.method === "POST") {
-    if (!env.AUTH_DELIVERY_URL?.startsWith("https://") || !env.AUTH_DELIVERY_TOKEN)
+    if (!env["AUTH_DELIVERY_URL"]?.startsWith("https://") || !env["AUTH_DELIVERY_TOKEN"])
       return json("delivery_not_configured", 503);
     const { email: raw } = await req.json();
     const email = typeof raw === "string" ? raw.trim().toLowerCase() : "";
@@ -211,11 +212,11 @@ async function handle(req: Request) {
       return true;
     });
     if (allowed) {
-      const r = await fetch(env.AUTH_DELIVERY_URL, {
+      const r = await fetch(env["AUTH_DELIVERY_URL"], {
         method: "POST",
         headers: {
           "content-type": "application/json",
-          authorization: "Bearer " + env.AUTH_DELIVERY_TOKEN,
+          authorization: "Bearer " + env["AUTH_DELIVERY_TOKEN"],
         },
         body: JSON.stringify({ email, token, expiresInMinutes: 15, product: "TRINITY-ONE" }),
         signal: AbortSignal.timeout(15000),
@@ -287,11 +288,13 @@ async function handle(req: Request) {
     (await operations(db, req, who, path)) ??
     (await automation(db, req, who, path)) ??
     (await connections(db, req, who, path)) ??
-    (await intelligence(db, req, who, path));
+    (await intelligence(db, req, who, path)) ??
+    (await workforce(db, req, who, path));
   if (runtime) return runtime;
   if (path === "/v1/me" && req.method === "GET")
     return json("ok", 200, {
       workspaceId: who.workspace_id,
+      email: who.email,
       tier: who.tier,
       packs: who.packs,
       paused: who.paused,
@@ -306,7 +309,7 @@ async function handle(req: Request) {
       packs.some((p) => p !== "quickstart")
     )
       return json("invalid_order", 400);
-    if (creditPack && env.TRINITY_CREDIT_PACK_TEST_ENABLED !== "true")
+    if (creditPack && env["TRINITY_CREDIT_PACK_TEST_ENABLED"] !== "true")
       return json("credit_pack_not_commissioned", 503);
     const snapshot = await db.begin(async (tx) => {
       const [w] =
@@ -349,6 +352,8 @@ async function handle(req: Request) {
     return json("test_checkout_created", 201, { url: checkout.url });
   }
   if (path === "/v1/memory") {
+    // Read the body first: a slow client must never hold the workspace row lock or a pool slot.
+    const input = req.method === "POST" || req.method === "DELETE" ? await req.json() : {};
     return db.begin(async (tx) => {
       const [w] =
         await tx`SELECT tier,paused FROM workspaces WHERE id=${who.workspace_id} AND customer_id=${who.customer_id} FOR UPDATE`;
@@ -360,7 +365,7 @@ async function handle(req: Request) {
         return json("ok", 200, { records: rows });
       }
       if (req.method === "POST") {
-        const { content, consent, sensitive } = await req.json();
+        const { content, consent, sensitive } = input;
         if (
           typeof content !== "string" ||
           !content.trim() ||
@@ -374,7 +379,7 @@ async function handle(req: Request) {
         return json("stored", 201, { id: row.id });
       }
       if (req.method === "DELETE") {
-        const { id } = await req.json();
+        const { id } = input;
         if (
           typeof id !== "string" ||
           !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)
@@ -390,7 +395,7 @@ async function handle(req: Request) {
   return json("not_found", 404);
 }
 Bun.serve({
-  port: Number(env.PORT ?? 8080),
+  port: Number(env["PORT"] ?? 8080),
   hostname: "0.0.0.0",
   maxRequestBodySize: 256 * 1024,
   fetch: async (req) => {

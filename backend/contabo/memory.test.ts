@@ -2,10 +2,10 @@ import { SQL } from "bun";
 import { expect, test } from "bun:test";
 import { selectedMemory, validMemorySelection } from "./memory";
 const db = new SQL({
-  hostname: Bun.env.DB_HOST ?? "database",
+  hostname: Bun.env["DB_HOST"] ?? "database",
   database: "trinity_one",
   username: "trinity_one_app",
-  password: Bun.env.DB_PASSWORD ?? "",
+  password: Bun.env["DB_PASSWORD"] ?? "",
   max: 2,
 });
 async function fixture() {

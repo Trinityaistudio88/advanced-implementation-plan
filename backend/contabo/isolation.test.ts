@@ -1,10 +1,10 @@
 import { SQL } from "bun";
 import { expect, test } from "bun:test";
 const db = new SQL({
-  hostname: Bun.env.DB_HOST ?? "database",
+  hostname: Bun.env["DB_HOST"] ?? "database",
   database: "trinity_one",
   username: "trinity_one_app",
-  password: Bun.env.DB_PASSWORD ?? "",
+  password: Bun.env["DB_PASSWORD"] ?? "",
   max: 2,
 });
 test("dedicated runtime role cannot bypass RLS, read or mutate another customer's personal memory", async () => {

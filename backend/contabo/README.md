@@ -3,6 +3,7 @@
 This is a new GHL-sold digital-product service. It does not reuse any prior Trinity app, database, identity, repo, deployment or customer data. The owner specifically authorized Contabo in place of Lovable-managed storage. Lovable remains frontend-only; this is not a Lovable migration.
 
 ## Deployment gates
+
 - Confirm VPS access and capacity, choose a dedicated path and an unused loopback port. Never replace existing services, Docker projects, networks, volumes or reverse proxy settings.
 - Copy .env.example to .env locally on the server, supply two distinct random database passwords, authorized HTTPS delivery configuration, and test-only Stripe credentials/mapped price IDs. Do not commit secrets.
 - From this directory: docker compose config --quiet; docker compose up -d --build. The new database has its own named volume and private network. The API binds to 127.0.0.1:8185, not to a public interface. Configure HTTPS reverse proxy on a dedicated app origin only after checking the existing proxy. Do not expose PostgreSQL.

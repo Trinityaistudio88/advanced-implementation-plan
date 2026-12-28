@@ -1,10 +1,13 @@
 import type { Services } from "./contracts";
 import { demoServices } from "./demo";
+import { liveServices } from "@/integrations/live/adapter";
+import { isLive } from "@/store/store";
 
 /**
- * The one place where the adapter set is chosen.
- * Replace `demoServices` with production adapters when the backend exists.
+ * The one place where the adapter set is chosen: the live adapter once a backend session
+ * is confirmed, the demonstration adapter otherwise.
  */
-export const services: Services = demoServices;
-export const SERVICE_MODE = "demonstration" as const;
+export const services = new Proxy(demoServices, {
+  get: (_, key: keyof Services) => (isLive() ? liveServices : demoServices)[key],
+}) as Services;
 export type { Services, Result } from "./contracts";

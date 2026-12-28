@@ -1,7 +1,16 @@
 name: TRINITY ONE isolated PostgreSQL
 on:
+  push:
+    branches: [main]
   pull_request:
-    paths: ['backend/contabo/**', 'src/domain/**', 'src/server/**', '.github/workflows/contabo-backend.yml', '.dockerignore']
+    paths:
+      [
+        "backend/contabo/**",
+        "src/domain/**",
+        "src/server/**",
+        ".github/workflows/contabo-backend.yml",
+        ".dockerignore",
+      ]
 permissions:
   contents: read
 jobs:
@@ -18,7 +27,7 @@ jobs:
           printf 'TRINITY_ONE_DB_OWNER_PASSWORD=%s\nTRINITY_ONE_DB_APP_PASSWORD=%s\nSTRIPE_TEST_PRICE_IDS_JSON={}\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" > .env
       - run: docker compose config --quiet
       - run: docker compose up -d --build --wait
-      - run: docker compose exec -T api bun test backend/contabo/isolation.test.ts backend/contabo/runtime.test.ts backend/contabo/automation.test.ts backend/contabo/memory.test.ts backend/contabo/credits.test.ts backend/contabo/connections.test.ts
+      - run: docker compose exec -T api bun test backend/contabo/isolation.test.ts backend/contabo/runtime.test.ts backend/contabo/automation.test.ts backend/contabo/memory.test.ts backend/contabo/credits.test.ts backend/contabo/connections.test.ts backend/contabo/workforce.test.ts
       - name: Check health and fail-closed checkout
         run: |
           curl -fsS http://127.0.0.1:8185/health

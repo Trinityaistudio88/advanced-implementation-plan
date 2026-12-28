@@ -1,9 +1,11 @@
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { CommandPreview } from "@/commands/CommandPreview";
 import { UpgradeDialog } from "@/licensing/UpgradeDialog";
 import { CalibrationSheet } from "@/personalization/Calibration";
-import { hydrate, useApp, useHydrated } from "@/store/store";
+import { connectLive } from "@/integrations/live/adapter";
+import { useI18n } from "@/i18n";
+import { hydrate, useApp, useHydrated, useLive } from "@/store/store";
 import { AppShell, Wordmark } from "./AppShell";
 import { DemoPanel } from "./DemoPanel";
 
@@ -13,6 +15,10 @@ import { DemoPanel } from "./DemoPanel";
  */
 export function AppRoot({ children }: { children: ReactNode }) {
   const hydrated = useHydrated();
+  const live = useLive();
+  // Onboarding redirects wait for this, so a signed-in customer keeps the page they opened.
+  const [sessionChecked, setSessionChecked] = useState(false);
+  const { t } = useI18n();
   const onboarded = useApp((s) => s.onboarded);
   const language = useApp((s) => s.preferences.language);
   const appearance = useApp((s) => s.preferences.appearance);
@@ -23,6 +29,7 @@ export function AppRoot({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     hydrate();
+    void connectLive().finally(() => setSessionChecked(true));
   }, []);
 
   useEffect(() => {
@@ -47,10 +54,10 @@ export function AppRoot({ children }: { children: ReactNode }) {
   }, [hydrated, language, appearance, motion]);
 
   useEffect(() => {
-    if (!hydrated) return;
+    if (!hydrated || !sessionChecked) return;
     if (!onboarded && !inOnboarding) void navigate({ to: "/welcome", replace: true });
     if (onboarded && inOnboarding) void navigate({ to: "/", replace: true });
-  }, [hydrated, onboarded, inOnboarding, navigate]);
+  }, [hydrated, sessionChecked, onboarded, inOnboarding, navigate]);
 
   const waiting = !hydrated || (!onboarded && !inOnboarding) || (onboarded && inOnboarding);
 
@@ -65,12 +72,21 @@ export function AppRoot({ children }: { children: ReactNode }) {
       ) : inOnboarding ? (
         children
       ) : (
-        <AppShell>{children}</AppShell>
+        <AppShell>
+          {live ? (
+            <p role="status" className="surface mb-4 px-4 py-2 text-xs text-muted-foreground">
+              {t(
+                "Signed in to your server. Chat, memory, tasks, pause and specialists are live; other screens are not connected yet.",
+              )}
+            </p>
+          ) : null}
+          {children}
+        </AppShell>
       )}
       <UpgradeDialog />
       <CommandPreview />
       <CalibrationSheet />
-      <DemoPanel />
+      {live ? null : <DemoPanel />}
     </>
   );
 }

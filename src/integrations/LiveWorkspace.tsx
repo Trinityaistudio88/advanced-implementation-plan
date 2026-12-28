@@ -5,6 +5,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { LiveComposerTools } from "./LiveComposerTools";
 import { useI18n } from "@/i18n";
 import { LiveAutomation } from "./LiveAutomation";
+import { LiveWorkforce } from "./LiveWorkforce";
+import { callApi } from "./api";
+import { connectLive } from "./live/adapter";
 
 type Plan = { id: string; title: string; status: string; scope: string; specialist: string };
 type Item = { id: string; title: string; completed_at: string | null; due_at: string | null };
@@ -12,19 +15,6 @@ type Snapshot = { plans: Plan[]; items: Item[]; due: Item[] };
 type ProviderChoice = { provider: string; configured: boolean; models: string[] };
 type CreditBalance = { available: string; held: string; spent: string; shortfall: string };
 const referenceUnits = (value: string) => (BigInt(value) / 1000n).toLocaleString();
-async function call(path: string, data?: object, method = "POST") {
-  const response = await fetch("/v1/" + path, {
-    credentials: "same-origin",
-    cache: "no-store",
-    ...(data
-      ? { method, headers: { "content-type": "application/json" }, body: JSON.stringify(data) }
-      : {}),
-  });
-  const result = await response.json();
-  if (!response.ok)
-    throw new Error(typeof result.code === "string" ? result.code : "request_failed");
-  return result;
-}
 export function LiveWorkspace() {
   const { t } = useI18n();
   const [state, setState] = useState<
@@ -57,17 +47,18 @@ export function LiveWorkspace() {
   const [message, setMessage] = useState("");
   async function refresh() {
     try {
-      const me = await call("me");
+      const me = await callApi("me");
+      await connectLive();
       setPaused(Boolean(me.paused));
       if (!me.tier || me.paused) {
         setState("inactive");
         return;
       }
       const [operations, intelligence, memory, connections] = await Promise.all([
-        call("operations"),
-        call("intelligence"),
-        call("memory"),
-        call("connections"),
+        callApi("operations"),
+        callApi("intelligence"),
+        callApi("memory"),
+        callApi("connections"),
       ]);
       setSnapshot(operations);
       setProviders(connections.providers ?? []);
@@ -131,7 +122,7 @@ export function LiveWorkspace() {
             disabled={busy}
             onClick={() =>
               void run(async () => {
-                await call("guardian/pause", { paused: !paused });
+                await callApi("guardian/pause", { paused: !paused });
                 setAnswer("");
                 setMemoryIds([]);
                 setDocument(null);
@@ -150,7 +141,8 @@ export function LiveWorkspace() {
             disabled={busy}
             onClick={() =>
               void run(async () => {
-                await call("auth/logout", {});
+                await callApi("auth/logout", {});
+                window.location.assign("/");
                 setAnswer("");
                 setQuestion("");
                 setMemories([]);
@@ -182,7 +174,7 @@ export function LiveWorkspace() {
             disabled={busy || !email}
             onClick={() =>
               void run(async () => {
-                await call("auth/request", { email });
+                await callApi("auth/request", { email });
                 setMessage(t("Check your email for the access code."));
               })
             }
@@ -201,7 +193,7 @@ export function LiveWorkspace() {
             disabled={busy || !token}
             onClick={() =>
               void run(async () => {
-                await call("auth/consume", { token });
+                await callApi("auth/consume", { token });
                 setToken("");
                 await refresh();
               })
@@ -213,6 +205,7 @@ export function LiveWorkspace() {
       )}
       {state === "ready" && (
         <>
+          <LiveWorkforce />
           <div className="grid gap-2">
             <h3 className="font-semibold">{t("Plan an action")}</h3>
             <Input
@@ -243,7 +236,7 @@ export function LiveWorkspace() {
                 disabled={busy || !command.trim()}
                 onClick={() =>
                   void run(async () => {
-                    await call("operations/plan", {
+                    await callApi("operations/plan", {
                       requestId: crypto.randomUUID(),
                       command,
                       scope,
@@ -275,7 +268,7 @@ export function LiveWorkspace() {
                     size="sm"
                     onClick={() =>
                       void run(async () => {
-                        await call("operations/decision", { id: p.id, approve: true });
+                        await callApi("operations/decision", { id: p.id, approve: true });
                         await refresh();
                       })
                     }
@@ -288,7 +281,7 @@ export function LiveWorkspace() {
                     variant="outline"
                     onClick={() =>
                       void run(async () => {
-                        await call("operations/decision", { id: p.id, approve: false });
+                        await callApi("operations/decision", { id: p.id, approve: false });
                         await refresh();
                       })
                     }
@@ -319,7 +312,7 @@ export function LiveWorkspace() {
                   disabled={busy}
                   onClick={() =>
                     void run(async () => {
-                      await call("operations/complete", { id: item.id });
+                      await callApi("operations/complete", { id: item.id });
                       await refresh();
                     })
                   }
@@ -350,7 +343,7 @@ export function LiveWorkspace() {
               disabled={busy || !memoryText.trim() || !memoryConsent}
               onClick={() =>
                 void run(async () => {
-                  await call("memory", { content: memoryText, consent: true, sensitive: false });
+                  await callApi("memory", { content: memoryText, consent: true, sensitive: false });
                   setMemoryText("");
                   setMemoryConsent(false);
                   await refresh();
@@ -385,7 +378,7 @@ export function LiveWorkspace() {
                   disabled={busy}
                   onClick={() =>
                     void run(async () => {
-                      await call("memory", { id: m.id }, "DELETE");
+                      await callApi("memory", { id: m.id }, "DELETE");
                       await refresh();
                     })
                   }
@@ -427,7 +420,7 @@ export function LiveWorkspace() {
                   disabled={busy}
                   onClick={() =>
                     void run(async () => {
-                      const checkout = await call("checkout", {
+                      const checkout = await callApi("checkout", {
                         targetTier: null,
                         packs: [],
                         creditPack: true,
@@ -501,7 +494,7 @@ export function LiveWorkspace() {
                     const secret = apiKey;
                     setApiKey("");
                     setProviderConsent(false);
-                    await call("connections", { provider, secret, consent: true });
+                    await callApi("connections", { provider, secret, consent: true });
                     setMessage(
                       t("Key saved. Its validity is not verified until a successful request."),
                     );
@@ -516,7 +509,7 @@ export function LiveWorkspace() {
                 disabled={busy || !providers.find((p) => p.provider === provider)?.configured}
                 onClick={() =>
                   void run(async () => {
-                    await call("connections", { provider }, "DELETE");
+                    await callApi("connections", { provider }, "DELETE");
                     setApiKey("");
                     setProviderConsent(false);
                     setAnswer("");
@@ -573,7 +566,7 @@ export function LiveWorkspace() {
                 disabled={busy || !question.trim()}
                 onClick={() =>
                   void run(async () => {
-                    const r = await call("intelligence/chat", {
+                    const r = await callApi("intelligence/chat", {
                       requestId: crypto.randomUUID(),
                       prompt: question,
                       modelId: model,

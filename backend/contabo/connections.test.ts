@@ -11,10 +11,10 @@ import {
 import { inferencePorts } from "./intelligence";
 import type { RoutableModel } from "../../src/domain/intelligence-router";
 const db = new SQL({
-  hostname: Bun.env.DB_HOST ?? "database",
+  hostname: Bun.env["DB_HOST"] ?? "database",
   database: "trinity_one",
   username: "trinity_one_app",
-  password: Bun.env.DB_PASSWORD ?? "",
+  password: Bun.env["DB_PASSWORD"] ?? "",
   max: 4,
 });
 const cfg = vaultConfig({
@@ -159,13 +159,13 @@ test("all three provider adapters use fixed endpoints, own credential, no redire
     ],
   ] as const;
   for (const [provider, url, header, value, response] of fixtures) {
-    const send = (async (target, init) => {
+    const send = (async (target: string, init?: RequestInit) => {
       expect(target).toBe(url);
       expect(init!.redirect).toBe("error");
       expect(new Headers(init!.headers).get(header)).toBe(value);
       expect(String(init!.body)).not.toContain("synthetic-key");
       return Response.json(response);
-    }) as typeof fetch;
+    }) as unknown as typeof fetch;
     expect(
       await providerInference(
         provider,
@@ -186,7 +186,8 @@ test("all three provider adapters use fixed endpoints, own credential, no redire
       "system",
       "question",
       100,
-      (async () => Response.json({ choices: [{ message: { content: "hello" } }] })) as typeof fetch,
+      (async () =>
+        Response.json({ choices: [{ message: { content: "hello" } }] })) as unknown as typeof fetch,
     ),
   ).rejects.toThrow();
 });

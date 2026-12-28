@@ -5,10 +5,10 @@ import { inferencePorts, intelligence } from "./intelligence";
 import { routeIntelligence } from "../../src/server/intelligence-router.server";
 import type { RoutableModel } from "../../src/domain/intelligence-router";
 const db = new SQL({
-  hostname: Bun.env.DB_HOST ?? "database",
+  hostname: Bun.env["DB_HOST"] ?? "database",
   database: "trinity_one",
   username: "trinity_one_app",
-  password: Bun.env.DB_PASSWORD ?? "",
+  password: Bun.env["DB_PASSWORD"] ?? "",
   max: 4,
 });
 async function fixture(tier = "pro") {

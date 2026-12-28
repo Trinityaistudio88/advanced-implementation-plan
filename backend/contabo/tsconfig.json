@@ -1,0 +1,6 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": { "types": ["bun"] },
+  "include": ["./**/*.ts", "../../src/server/**/*.ts", "../../src/domain/**/*.ts"],
+  "exclude": ["../../src/domain/**/*.test.ts"]
+}

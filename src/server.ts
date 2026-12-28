@@ -2,6 +2,7 @@ import "./lib/error-capture";
 
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
+import { isBackendPath, proxyToBackend } from "./server/backend-proxy.server";
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
@@ -49,6 +50,11 @@ function isH3SwallowedErrorBody(body: string): boolean {
 // twice and renders garbled.
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
+    if (isBackendPath(request.url)) {
+      // Workers pass settings in `env`; Node-based dev and preview use process.env.
+      const fromEnv = (env as { TRINITY_API_URL?: string } | undefined)?.TRINITY_API_URL;
+      return proxyToBackend(request, fromEnv ?? globalThis.process?.env?.["TRINITY_API_URL"]);
+    }
     try {
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);

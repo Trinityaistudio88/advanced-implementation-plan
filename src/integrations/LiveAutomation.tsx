@@ -2,26 +2,12 @@ import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useI18n } from "@/i18n";
+import { callApi } from "./api";
 
 type Routine = { id: string; title: string; next_at: string; enabled: boolean };
 type Notice = { id: string; title: string; body: string; read_at: string | null };
 type Snapshot = { schedules: Routine[]; notifications: Notice[]; canSchedule: boolean };
-async function api(path = "", data?: object) {
-  const r = await fetch("/v1/automation" + path, {
-    credentials: "same-origin",
-    cache: "no-store",
-    ...(data
-      ? {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify(data),
-        }
-      : {}),
-  });
-  const result = await r.json();
-  if (!r.ok) throw new Error(result.code ?? "request_failed");
-  return result;
-}
+const api = (path = "", data?: object) => callApi("automation" + path, data);
 export function LiveAutomation() {
   const { t } = useI18n();
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
