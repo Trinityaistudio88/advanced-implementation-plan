@@ -65,6 +65,15 @@ lines in `.env` with a real contact address, then `docker compose up -d --build`
 screen says push is not set up. Only a notice's title is sent; quiet hours hold it; signing out
 removes the device's subscription (an expired session does not).
 
+Fifth round: the existing skill library gained save-from-successful-run (the published steps that
+ran, not the current draft), a description, a manifest derived from the definition (tools, fixed
+actions, base risk, inputs, outputs, model steps), search, and export and import of a
+`trinity.skill/1` file. Import refuses unknown fields and validates the graph; it runs, schedules
+and permits nothing. It adds `workflow_skills.description` and
+`workflow_skill_versions.source_run_id`, so run `studio-schema.sql` again. Not built: activating a
+skill by natural language, stored test cases and usage examples, typed input and output schemas,
+and agent-specific or shared skills. Token cost covers the saved run's own steps only.
+
 ## 7. Database migrations
 
 As the schema owner, back up, then run `intelligence-schema.sql`, `automation-schema.sql`,
@@ -122,8 +131,8 @@ million tokens. Without it, a money limit blocks all model calls.
 
 | Check                                         | Result                |
 | --------------------------------------------- | --------------------- |
-| `bun run test`                                | 217 passed            |
-| Backend integration tests (local Postgres)    | 103 passed            |
+| `bun run test`                                | 220 passed            |
+| Backend integration tests (local Postgres)    | 104 passed            |
 | `tsc` (web and backend)                       | Clean                 |
 | `bun run lint`                                | 0 errors, 15 warnings |
 | `bun run build`                               | Succeeded             |
@@ -174,7 +183,7 @@ Pull request #9 (`claude/persistent-runtime-09c`) and the follow-up from
 | D Worker failure        | IMPLEMENTED — NOT LIVE VERIFIED | Lease takeover tests                                                  |
 | E Provider failure      | IMPLEMENTED — NOT LIVE VERIFIED | Fallback test with simulated provider                                 |
 | F Cross-device approval | PARTIAL                         | Approve from any browser; push not tried on devices; no bridge        |
-| G Skill creation        | PARTIAL                         | Existing registry, unchanged                                          |
+| G Skill creation        | IMPLEMENTED — NOT LIVE VERIFIED | Save a successful run, review, export, import (tests); no voice       |
 | H Learning              | IMPLEMENTED — NOT LIVE VERIFIED | Owner note reaches the next model step (test)                         |
 | I Spending protection   | IMPLEMENTED — NOT LIVE VERIFIED | Token and money ceiling tests                                         |
 | J Malicious instruction | IMPLEMENTED — NOT LIVE VERIFIED | Planted text cannot pre-approve or redirect (tests); not a full audit |
