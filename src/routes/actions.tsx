@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { LiveWorkspace } from "@/integrations/LiveWorkspace";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { Pause, Play, RotateCcw, Wand2 } from "lucide-react";
 import { toast } from "sonner";
@@ -236,6 +237,7 @@ function Actions() {
   return (
     <>
       <PageHeader eyebrow={t("Actions")} title={t("Everything in motion")} demo description={t("Nothing here contacts a real service. Runs are samples or simulations, and every sensitive action waits for you.")} actions={<Button onClick={() => go("builder")}><Wand2 aria-hidden />{t("New automation")}</Button>} />
+      <LiveWorkspace />
       <TabStrip
         label={t("Action sections")}
         value={tab}

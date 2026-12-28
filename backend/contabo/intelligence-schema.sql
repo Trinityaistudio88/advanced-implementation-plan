@@ -1,0 +1,20 @@
+BEGIN;
+CREATE TABLE IF NOT EXISTS inference_runs (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ customer_id uuid NOT NULL, workspace_id uuid NOT NULL,
+ request_id uuid NOT NULL, model text NOT NULL,
+ status text NOT NULL CHECK(status IN ('reserved','settled','released','review')),
+ maximum bigint NOT NULL CHECK(maximum>=0), actual bigint CHECK(actual>=0 AND actual<=maximum),
+ usage jsonb, created_at timestamptz NOT NULL DEFAULT now(),
+ UNIQUE(workspace_id,request_id,model),
+ FOREIGN KEY(customer_id,workspace_id) REFERENCES workspaces(customer_id,id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS inference_workspace_time ON inference_runs(workspace_id,created_at);
+ALTER TABLE inference_runs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE inference_runs FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_inference ON inference_runs;
+CREATE POLICY tenant_inference ON inference_runs TO trinity_one_app
+ USING (customer_id::text=current_setting('trinity.customer_id',true) AND workspace_id::text=current_setting('trinity.workspace_id',true))
+ WITH CHECK (customer_id::text=current_setting('trinity.customer_id',true) AND workspace_id::text=current_setting('trinity.workspace_id',true));
+GRANT SELECT,INSERT,UPDATE ON inference_runs TO trinity_one_app;
+COMMIT;

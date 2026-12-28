@@ -1,4 +1,6 @@
 import { SQL } from "bun";
+import { operations } from "./operations";
+import { intelligence } from "./intelligence";
 import { buildOrder, type PackId, type Sku } from "../../src/domain/pricing";
 import { projectFulfillment, type VerifiedOrder } from "../../src/domain/fulfillment";
 import { createStripeIntake, type CheckoutSnapshot, type ProcessorCheckout } from "../../src/server/stripe-intake.server";
@@ -143,6 +145,8 @@ async function handle(req:Request){
       "set-cookie":"trinity_one_session="+session+"; Max-Age=604800; Path=/v1; Secure; HttpOnly; SameSite=Strict"}});
   }
   const who=await identity(req);if(!who)return json("authentication_required",401);
+  const runtime=await operations(db,req,who,path) ?? await intelligence(db,req,who,path);
+  if(runtime)return runtime;
   if(path==="/v1/me"&&req.method==="GET")return json("ok",200,{workspaceId:who.workspace_id,tier:who.tier,packs:who.packs,paused:who.paused});
   if(path==="/v1/checkout"&&req.method==="POST"){
     if(!stripeEnabled)return json("stripe_test_not_configured",503);
