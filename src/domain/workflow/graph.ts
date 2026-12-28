@@ -1,5 +1,6 @@
 import { parseInput, TOOLS, type ToolId } from "../actions/registry";
 import { matchesDay, parseCron, type Cron } from "./cron";
+import { validInputs, type InputField } from "./inputs";
 
 /** Workflow definitions are data, never code. The runtime and the simulator share `advance`,
  * so what a dry run shows is what the engine does. */
@@ -69,6 +70,8 @@ export interface Definition {
   edges: WorkflowEdge[];
   /** Hard stop for model use within one run. */
   maxTokens?: number;
+  /** Checked before a manual, event or deadline start. */
+  inputs?: InputField[];
   /** Automation that undoes or reports a failed run. It receives the completed step outputs. */
   onFailure?: string;
 }
@@ -260,6 +263,11 @@ export function validate(raw: unknown): string[] {
     !(Number.isSafeInteger(maxTokens) && maxTokens > 0 && maxTokens <= 1_000_000)
   )
     errors.push("invalid_budget");
+  const { inputs } = raw as unknown as Definition;
+  if (inputs !== undefined && !validInputs(inputs)) errors.push("invalid_inputs");
+  // Nothing can supply a value to a timer, a watch or a follow-up.
+  else if (inputs?.length && isRecord(trigger) && !["manual", "webhook"].includes(trigger.type))
+    errors.push("inputs_need_manual_or_event");
   const { onFailure } = raw as unknown as Definition;
   if (onFailure !== undefined && !(typeof onFailure === "string" && WORKFLOW_ID.test(onFailure)))
     errors.push("invalid_failure_automation");

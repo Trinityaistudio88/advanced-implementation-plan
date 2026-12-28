@@ -2094,4 +2094,7 @@ export const es: Record<string, string> = {
     "Trinity llegó a un estado que no debería. Envía a soporte la traza de la ejecución.",
   "A safety check stopped this. Review what changed before approving anything again.":
     "Un control de seguridad detuvo esto. Revisa qué cambió antes de volver a aprobar algo.",
+  "Values needed to start": "Datos necesarios para iniciar",
+  "Values needed, e.g. email, amount:number": "Datos necesarios, p. ej. correo, monto:number",
+  "Use names, optionally :number or :boolean": "Usa nombres, opcionalmente :number o :boolean",
 };

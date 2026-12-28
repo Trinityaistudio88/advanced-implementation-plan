@@ -5,7 +5,10 @@ import { scoped } from "./gateway";
 import { metrics, workerHealth } from "./health";
 import { saveInboxPreferences } from "./inbox-preferences";
 import { objectives } from "./objectives";
-import { db, fixture } from "./studio-testkit";
+import { studio } from "./studio";
+import { db, fixture, model, setupStudioEnvironment } from "./studio-testkit";
+
+setupStudioEnvironment();
 
 const prefs = {
   timezone: "UTC",
@@ -94,4 +97,31 @@ test("a service that went quiet is reported, one never started is not", async ()
   expect(text).toContain('trinity_worker_alive{worker="action"} 0');
   // The app role cannot delete heartbeats; leave a live one for later tests.
   await db`UPDATE worker_heartbeats SET seen_at=now() WHERE name='action'`;
+});
+
+test("a manual run without a declared value is refused", async () => {
+  const who = await fixture();
+  const definition = {
+    schema: 1,
+    trigger: { type: "manual" },
+    nodes: [{ id: "a", type: "notify", label: "A", config: { message: "hi" } }],
+    edges: [],
+    inputs: [{ name: "email", type: "text" }],
+  };
+  const call = async (path: string, body: object) =>
+    (await studio(
+      db,
+      new Request("https://t" + path, { method: "POST", body: JSON.stringify(body) }),
+      who,
+      path,
+      model,
+    ))!;
+  const made = await (await call("/v1/studio/workflows", { name: "Ask", definition })).json();
+  expect((await call(`/v1/studio/workflows/${made.id}/publish`, {})).status).toBeLessThan(300);
+  const run = (input: object) =>
+    call(`/v1/studio/workflows/${made.id}/run`, { requestId: crypto.randomUUID(), input });
+  const refused = await run({});
+  expect(refused.status).toBe(400);
+  expect((await refused.json()).missing).toEqual(["email"]);
+  expect((await run({ email: "a@b.co" })).status).toBe(201);
 });

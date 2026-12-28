@@ -1,3 +1,5 @@
+import type { Definition } from "../../src/domain/workflow/graph";
+import { inputProblems } from "../../src/domain/workflow/inputs";
 import type { SQL } from "bun";
 import type { States } from "../../src/domain/workflow/graph";
 import { move, note } from "./action-engine";
@@ -26,6 +28,17 @@ export const AUTOMATIC = /^(schedule|hook|watch|after|mission|deadline):/;
 
 /** `parent` links nested runs for pause and cancel; `depth` also counts follow-up runs, which
  * are not children, so no chain of automations can grow without bound. */
+export async function missingInputs(
+  tx: SQL,
+  w: { id: string; active_version: number },
+  input: unknown,
+): Promise<string[]> {
+  const [v] = await tx`SELECT definition FROM workflow_versions
+    WHERE workflow_id=${w.id} AND version=${w.active_version}`;
+  const definition = typeof v.definition === "string" ? JSON.parse(v.definition) : v.definition;
+  return inputProblems((definition as Definition).inputs, input);
+}
+
 export async function startRun(
   tx: SQL,
   who: OperationIdentity,
