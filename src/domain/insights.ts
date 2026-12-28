@@ -28,12 +28,19 @@ export function inWindow(start: string, end: string, minuteOfDay: number): boole
   return a < z ? minuteOfDay >= a && minuteOfDay < z : minuteOfDay >= a || minuteOfDay < z;
 }
 
-export function isQuietNow(quiet: CustomerPreferences["notifications"]["quietHours"], minuteOfDay: number): boolean {
+export function isQuietNow(
+  quiet: CustomerPreferences["notifications"]["quietHours"],
+  minuteOfDay: number,
+): boolean {
   return quiet.enabled && inWindow(quiet.start, quiet.end, minuteOfDay);
 }
 
 /** How many new suggestions each frequency setting shows at once. */
-export const FREQUENCY_LIMIT: Record<CustomerPreferences["notifications"]["frequency"], number> = { minimal: 1, balanced: 3, frequent: Number.POSITIVE_INFINITY };
+export const FREQUENCY_LIMIT: Record<CustomerPreferences["notifications"]["frequency"], number> = {
+  minimal: 1,
+  balanced: 3,
+  frequent: Number.POSITIVE_INFINITY,
+};
 
 export type Delivery = "show" | "held_quiet" | "held_limit" | "snoozed" | "off";
 
@@ -44,15 +51,23 @@ const URGENCY_RANK = { high: 0, normal: 1, low: 2 } as const;
  * suggestions turned off show nothing, quiet hours hold everything, and the
  * frequency setting caps how many appear, most urgent first.
  */
-export function deliverInsights(insights: readonly ProactiveInsight[], notifications: CustomerPreferences["notifications"], now: Date): { insight: ProactiveInsight; delivery: Delivery }[] {
-  const open = insights.filter((i) => i.status === "new" || i.status === "postponed").sort((a, b) => URGENCY_RANK[a.urgency] - URGENCY_RANK[b.urgency]);
+export function deliverInsights(
+  insights: readonly ProactiveInsight[],
+  notifications: CustomerPreferences["notifications"],
+  now: Date,
+): { insight: ProactiveInsight; delivery: Delivery }[] {
+  const open = insights
+    .filter((i) => i.status === "new" || i.status === "postponed")
+    .sort((a, b) => URGENCY_RANK[a.urgency] - URGENCY_RANK[b.urgency]);
   const quiet = isQuietNow(notifications.quietHours, now.getHours() * 60 + now.getMinutes());
   let shown = 0;
   return open.map((insight) => {
     if (!notifications.channels.insights) return { insight, delivery: "off" as const };
-    if (insight.snoozedUntil && new Date(insight.snoozedUntil).getTime() > now.getTime()) return { insight, delivery: "snoozed" as const };
+    if (insight.snoozedUntil && new Date(insight.snoozedUntil).getTime() > now.getTime())
+      return { insight, delivery: "snoozed" as const };
     if (quiet) return { insight, delivery: "held_quiet" as const };
-    if (shown >= FREQUENCY_LIMIT[notifications.frequency]) return { insight, delivery: "held_limit" as const };
+    if (shown >= FREQUENCY_LIMIT[notifications.frequency])
+      return { insight, delivery: "held_limit" as const };
     shown += 1;
     return { insight, delivery: "show" as const };
   });

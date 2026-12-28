@@ -14,7 +14,12 @@ export function useAssistant() {
     abortRef.current = controller;
     setBusy(true);
     try {
-      await services.assistant.send({ text, attachments, signal: controller.signal, onDelta: setStreaming });
+      await services.assistant.send({
+        text,
+        attachments,
+        signal: controller.signal,
+        onDelta: setStreaming,
+      });
     } finally {
       abortRef.current = null;
       setStreaming(null);

@@ -38,7 +38,10 @@ export type Feature = keyof typeof FEATURES;
 const LABELS: Record<Feature, { en: string; es: string }> = {
   "assistant.core": { en: "Core AI assistant", es: "Asistente de IA principal" },
   "assistant.voice": { en: "Text and supported voice interaction", es: "Texto y voz compatible" },
-  "provider.connect": { en: "Authorized AI provider connection", es: "Conexión autorizada con un proveedor de IA" },
+  "provider.connect": {
+    en: "Authorized AI provider connection",
+    es: "Conexión autorizada con un proveedor de IA",
+  },
   "memory.basic": { en: "Basic personal memory", es: "Memoria personal básica" },
   "workspace.personal": { en: "Personal organization", es: "Organización personal" },
   "integrations.basic": { en: "Basic integrations", es: "Integraciones básicas" },
@@ -47,15 +50,30 @@ const LABELS: Record<Feature, { en: string; es: string }> = {
   "insights.proactive": { en: "Proactive suggestions", es: "Sugerencias proactivas" },
   "memory.advanced": { en: "Advanced memory", es: "Memoria avanzada" },
   "automation.builder": { en: "Automation builder", es: "Creador de automatizaciones" },
-  "workspace.business": { en: "Personal and business workspaces", es: "Espacios personal y de negocio" },
+  "workspace.business": {
+    en: "Personal and business workspaces",
+    es: "Espacios personal y de negocio",
+  },
   "integrations.expanded": { en: "Expanded integrations", es: "Integraciones ampliadas" },
   "routines.advanced": { en: "Advanced routines", es: "Rutinas avanzadas" },
-  "specialists.advanced": { en: "Advanced specialist intelligence", es: "Inteligencia especializada avanzada" },
-  "workspace.multiBusiness": { en: "Multiple business workspaces", es: "Varios espacios de negocio" },
+  "specialists.advanced": {
+    en: "Advanced specialist intelligence",
+    es: "Inteligencia especializada avanzada",
+  },
+  "workspace.multiBusiness": {
+    en: "Multiple business workspaces",
+    es: "Varios espacios de negocio",
+  },
   "ai.routing": { en: "Advanced AI routing", es: "Enrutamiento avanzado de IA" },
-  "orchestration.advanced": { en: "Advanced workflow orchestration", es: "Orquestación avanzada de flujos" },
+  "orchestration.advanced": {
+    en: "Advanced workflow orchestration",
+    es: "Orquestación avanzada de flujos",
+  },
   "autonomy.expanded": { en: "Expanded autonomy controls", es: "Controles de autonomía ampliados" },
-  "business.intelligence": { en: "Advanced business intelligence", es: "Inteligencia de negocio avanzada" },
+  "business.intelligence": {
+    en: "Advanced business intelligence",
+    es: "Inteligencia de negocio avanzada",
+  },
 };
 
 export const ENTITLEMENTS: Entitlement[] = (Object.keys(FEATURES) as Feature[]).map((feature) => ({

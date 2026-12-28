@@ -22,7 +22,16 @@ export const EVENT_TYPES = [
 ] as const;
 export type EventType = (typeof EVENT_TYPES)[number];
 
-const ALLOWED_PROPS = ["tier", "target", "sku", "pack", "provider", "command", "step", "language"] as const;
+const ALLOWED_PROPS = [
+  "tier",
+  "target",
+  "sku",
+  "pack",
+  "provider",
+  "command",
+  "step",
+  "language",
+] as const;
 type AllowedProp = (typeof ALLOWED_PROPS)[number];
 export type EventProps = Partial<Record<AllowedProp, string>>;
 

@@ -9,7 +9,14 @@ import { cn } from "@/lib/utils";
 import { services } from "@/services";
 import { useApp } from "@/store/store";
 
-export const CONNECTION_STATES: ConnectionState[] = ["not_connected", "connecting", "connected", "expired", "failed", "limit"];
+export const CONNECTION_STATES: ConnectionState[] = [
+  "not_connected",
+  "connecting",
+  "connected",
+  "expired",
+  "failed",
+  "limit",
+];
 export const STATE_LABEL: Record<ConnectionState, string> = {
   not_connected: "Not connected",
   connecting: "Connecting",
@@ -41,7 +48,13 @@ const AUTH: Record<ProviderAuth, { label: string; icon: typeof KeyRound }> = {
   local: { label: "Runs locally", icon: Cpu },
 };
 
-function ProviderCard({ provider, showStateTester }: { provider: ProviderConnection; showStateTester: boolean }) {
+function ProviderCard({
+  provider,
+  showStateTester,
+}: {
+  provider: ProviderConnection;
+  showStateTester: boolean;
+}) {
   const { t, tx } = useI18n();
   const [busy, setBusy] = useState(false);
   const auth = AUTH[provider.auth];
@@ -52,7 +65,10 @@ function ProviderCard({ provider, showStateTester }: { provider: ProviderConnect
     setBusy(true);
     const result = await services.providers.connect(provider.id);
     setBusy(false);
-    if (result.ok) toast.success(t("{name} shown as connected", { name: provider.name }), { description: t("Demonstration only: no credential was requested or stored.") });
+    if (result.ok)
+      toast.success(t("{name} shown as connected", { name: provider.name }), {
+        description: t("Demonstration only: no credential was requested or stored."),
+      });
   };
 
   return (
@@ -62,8 +78,22 @@ function ProviderCard({ provider, showStateTester }: { provider: ProviderConnect
         {plannedOnly ? (
           <Pill>{t("Planned")}</Pill>
         ) : (
-          <Pill tone={provider.state === "connected" ? "success" : provider.state === "failed" ? "danger" : provider.state === "not_connected" ? "neutral" : "warning"}>
-            {provider.state === "connecting" ? <Loader2 className="size-3 animate-spin" aria-hidden /> : <StatusDot level={STATE_LEVEL[provider.state]} />}
+          <Pill
+            tone={
+              provider.state === "connected"
+                ? "success"
+                : provider.state === "failed"
+                  ? "danger"
+                  : provider.state === "not_connected"
+                    ? "neutral"
+                    : "warning"
+            }
+          >
+            {provider.state === "connecting" ? (
+              <Loader2 className="size-3 animate-spin" aria-hidden />
+            ) : (
+              <StatusDot level={STATE_LEVEL[provider.state]} />
+            )}
             {t(STATE_LABEL[provider.state])}
           </Pill>
         )}
@@ -72,19 +102,32 @@ function ProviderCard({ provider, showStateTester }: { provider: ProviderConnect
         <auth.icon className="size-3.5 text-primary-text" aria-hidden />
         {t(auth.label)}
       </p>
-      <p className="mt-2 flex-1 text-sm leading-relaxed text-muted-foreground">{tx(provider.explanation)}</p>
-      {!plannedOnly && STATE_HELP[provider.state] ? <p className="mt-3 text-xs text-muted-foreground">{t(STATE_HELP[provider.state])}</p> : null}
+      <p className="mt-2 flex-1 text-sm leading-relaxed text-muted-foreground">
+        {tx(provider.explanation)}
+      </p>
+      {!plannedOnly && STATE_HELP[provider.state] ? (
+        <p className="mt-3 text-xs text-muted-foreground">{t(STATE_HELP[provider.state])}</p>
+      ) : null}
       <div className="mt-4 flex flex-wrap gap-2">
         {plannedOnly ? (
           <Button variant="secondary" size="sm" disabled>
             {t("Not available yet")}
           </Button>
         ) : provider.state === "connected" || provider.state === "limit" ? (
-          <Button variant="outline" size="sm" onClick={() => services.providers.disconnect(provider.id)}>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => services.providers.disconnect(provider.id)}
+          >
             {t("Disconnect")}
           </Button>
         ) : (
-          <Button size="sm" variant={needsReconnect ? "default" : "secondary"} onClick={connect} disabled={busy || provider.state === "connecting"}>
+          <Button
+            size="sm"
+            variant={needsReconnect ? "default" : "secondary"}
+            onClick={connect}
+            disabled={busy || provider.state === "connecting"}
+          >
             {needsReconnect ? t("Reconnect") : t("Connect (demonstration)")}
           </Button>
         )}
@@ -99,7 +142,12 @@ function ProviderCard({ provider, showStateTester }: { provider: ProviderConnect
                 type="button"
                 aria-pressed={provider.state === st}
                 onClick={() => services.providers.setDemoState(provider.id, st)}
-                className={cn("min-h-8 cursor-pointer rounded-full px-2.5 text-xs transition-colors", provider.state === st ? "bg-secondary text-foreground" : "text-muted-foreground hover:text-foreground")}
+                className={cn(
+                  "min-h-8 cursor-pointer rounded-full px-2.5 text-xs transition-colors",
+                  provider.state === st
+                    ? "bg-secondary text-foreground"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
               >
                 {t(STATE_LABEL[st])}
               </button>
@@ -122,7 +170,9 @@ export function ProviderCards({ showStateTester = true }: { showStateTester?: bo
         ))}
       </div>
       <p className="mt-4 text-xs leading-relaxed text-muted-foreground">
-        {t("A consumer subscription such as ChatGPT Plus, Claude Pro or Gemini does not include API access for third-party apps. This demonstration never asks for, or stores, a real credential.")}
+        {t(
+          "A consumer subscription such as ChatGPT Plus, Claude Pro or Gemini does not include API access for third-party apps. This demonstration never asks for, or stores, a real credential.",
+        )}
       </p>
     </div>
   );

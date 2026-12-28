@@ -102,12 +102,7 @@ export interface Workspace {
 
 export type ProviderAuth = "api_credential" | "official_authorization" | "managed_usage" | "local";
 export type ConnectionState =
-  | "not_connected"
-  | "connecting"
-  | "connected"
-  | "expired"
-  | "failed"
-  | "limit";
+  "not_connected" | "connecting" | "connected" | "expired" | "failed" | "limit";
 
 export interface ProviderConnection {
   id: string;
@@ -143,7 +138,8 @@ export const MEMORY_CATEGORIES = [
 export type MemoryCategory = (typeof MEMORY_CATEGORIES)[number];
 
 /** Where a stored memory came from. "inferred" is never treated as a fact. */
-export type MemoryProvenance = "confirmed_fact" | "user_supplied" | "authorized_source" | "inferred";
+export type MemoryProvenance =
+  "confirmed_fact" | "user_supplied" | "authorized_source" | "inferred";
 
 export interface MemoryRecord {
   id: string;

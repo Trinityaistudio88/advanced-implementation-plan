@@ -102,8 +102,19 @@ export interface MemoryService {
 export interface WorkspaceService {
   /** `keepConversation` is used when the customer switches from inside a conversation. */
   setContext(context: ActiveContext, options?: { keepConversation?: boolean }): Result;
-  addItem(input: { scope: Scope; category: string; title: string; detail?: string; date?: string }): WorkspaceItem;
-  updateItem(id: string, patch: Partial<Pick<WorkspaceItem, "title" | "detail" | "date" | "status" | "progress" | "value">>): void;
+  addItem(input: {
+    scope: Scope;
+    category: string;
+    title: string;
+    detail?: string;
+    date?: string;
+  }): WorkspaceItem;
+  updateItem(
+    id: string,
+    patch: Partial<
+      Pick<WorkspaceItem, "title" | "detail" | "date" | "status" | "progress" | "value">
+    >,
+  ): void;
   removeItem(id: string): void;
   moveItem(id: string, direction: -1 | 1): void;
   setCategoryHidden(key: string, hidden: boolean): void;
@@ -142,13 +153,17 @@ export interface InsightService {
   toAutomation(id: string): Result<{ prompt: string }>;
 }
 
-export type CommandDestination = "approvals" | "brain" | "connections" | "builder" | "today" | "workspace";
+export type CommandDestination =
+  "approvals" | "brain" | "connections" | "builder" | "today" | "workspace";
 export interface CommandService {
   /**
    * Runs a smart command on the shared action lifecycle. `approved` is the customer's
    * explicit go-ahead from the preview; without it an action that needs approval waits.
    */
-  run(id: string, options: { approved: boolean }): Promise<Result<{ action: TrinityAction | null; open?: CommandDestination }>>;
+  run(
+    id: string,
+    options: { approved: boolean },
+  ): Promise<Result<{ action: TrinityAction | null; open?: CommandDestination }>>;
   toggleFavorite(id: string): void;
 }
 
@@ -215,7 +230,9 @@ export interface HealthService {
 
 export interface SafetyService {
   setPaused(paused: boolean): void;
-  setBoundaries(patch: Partial<{ dailyActions: number; monthlyBudget: number; hours: "any" | "working" }>): void;
+  setBoundaries(
+    patch: Partial<{ dailyActions: number; monthlyBudget: number; hours: "any" | "working" }>,
+  ): void;
 }
 
 export interface NotificationService {

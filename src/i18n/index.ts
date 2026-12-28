@@ -42,7 +42,10 @@ export function useI18n() {
 export function formatDate(iso: string, lang: Lang, opts?: Intl.DateTimeFormatOptions): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
-  return new Intl.DateTimeFormat(lang === "es" ? "es" : "en-US", opts ?? { month: "short", day: "numeric" }).format(d);
+  return new Intl.DateTimeFormat(
+    lang === "es" ? "es" : "en-US",
+    opts ?? { month: "short", day: "numeric" },
+  ).format(d);
 }
 
 export function formatRelative(iso: string, lang: Lang, now: number = Date.now()): string {

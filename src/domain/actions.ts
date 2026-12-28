@@ -82,23 +82,44 @@ export function isFinal(status: ActionState): boolean {
  * Moves an action to a new state. Returns null when the move is not allowed,
  * including any attempt to mark an action completed without evidence.
  */
-export function transition(action: TrinityAction, to: ActionState, now: string, patch: Partial<Pick<TrinityAction, "evidence" | "error" | "recovery">> = {}): TrinityAction | null {
+export function transition(
+  action: TrinityAction,
+  to: ActionState,
+  now: string,
+  patch: Partial<Pick<TrinityAction, "evidence" | "error" | "recovery">> = {},
+): TrinityAction | null {
   if (!canTransition(action.status, to)) return null;
-  const next = { ...action, ...patch, status: to, updatedAt: now, history: [...action.history, { status: to, at: now }] };
+  const next = {
+    ...action,
+    ...patch,
+    status: to,
+    updatedAt: now,
+    history: [...action.history, { status: to, at: now }],
+  };
   if (to === "completed_verified" && !next.evidence) return null;
   return next;
 }
 
 /** The states a healthy run passes through, in order. */
 export function happyPath(approvalRequired: boolean): ActionState[] {
-  return ["draft", "proposed", ...(approvalRequired ? (["awaiting_approval"] as const) : []), "approved", "queued", "running", "verification_pending", "completed_verified"];
+  return [
+    "draft",
+    "proposed",
+    ...(approvalRequired ? (["awaiting_approval"] as const) : []),
+    "approved",
+    "queued",
+    "running",
+    "verification_pending",
+    "completed_verified",
+  ];
 }
 
 export type ActionTone = "neutral" | "primary" | "success" | "warning" | "danger";
 export function actionTone(status: ActionState): ActionTone {
   if (status === "completed_verified") return "success";
   if (status === "failed") return "danger";
-  if (status === "awaiting_approval" || status === "paused" || status === "recovery_pending") return "warning";
+  if (status === "awaiting_approval" || status === "paused" || status === "recovery_pending")
+    return "warning";
   if (status === "cancelled" || status === "draft") return "neutral";
   return "primary";
 }

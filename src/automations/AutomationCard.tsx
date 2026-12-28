@@ -2,7 +2,14 @@ import { useState } from "react";
 import { ChevronDown, Copy, FlaskConical, Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -24,14 +31,19 @@ function EditAutomation({ automation, onClose }: { automation: Automation; onClo
       <DialogContent className="max-h-[90dvh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{t("Edit automation")}</DialogTitle>
-          <DialogDescription>{t("Changing the description rebuilds the steps, permissions and safeguards.")}</DialogDescription>
+          <DialogDescription>
+            {t("Changing the description rebuilds the steps, permissions and safeguards.")}
+          </DialogDescription>
         </DialogHeader>
         <form
           className="grid gap-4"
           onSubmit={(e) => {
             e.preventDefault();
             if (!name.trim() || !prompt.trim()) return;
-            const rebuilt = prompt.trim() === automation.prompt ? {} : services.automation.preview(prompt.trim(), lang);
+            const rebuilt =
+              prompt.trim() === automation.prompt
+                ? {}
+                : services.automation.preview(prompt.trim(), lang);
             services.automation.update(automation.id, { ...rebuilt, name: name.trim() });
             onClose();
           }}
@@ -42,7 +54,13 @@ function EditAutomation({ automation, onClose }: { automation: Automation; onClo
           </div>
           <div className="grid gap-2">
             <Label htmlFor="au-prompt">{t("Description")}</Label>
-            <Textarea id="au-prompt" value={prompt} onChange={(e) => setPrompt(e.target.value)} rows={4} required />
+            <Textarea
+              id="au-prompt"
+              value={prompt}
+              onChange={(e) => setPrompt(e.target.value)}
+              rows={4}
+              required
+            />
           </div>
           <DialogFooter className="gap-2">
             <Button type="button" variant="ghost" onClick={onClose}>
@@ -66,7 +84,10 @@ export function AutomationCard({ automation }: { automation: Automation }) {
   const toggle = (enabled: boolean) => {
     const result = services.automation.setEnabled(automation.id, enabled);
     if (result.ok) return;
-    if (result.error === "paused") toast.error(t("Emergency pause is on"), { description: t("Resume the assistant before enabling automations.") });
+    if (result.error === "paused")
+      toast.error(t("Emergency pause is on"), {
+        description: t("Resume the assistant before enabling automations."),
+      });
     else openUpgrade("routines.advanced");
   };
 
@@ -74,10 +95,15 @@ export function AutomationCard({ automation }: { automation: Automation }) {
     setOpen(true);
     setStep(0);
     const result = await services.automation.test(automation.id, setStep);
-    if (result.ok) toast.success(t("Test finished"), { description: t("Every step was simulated. No external service was contacted.") });
+    if (result.ok)
+      toast.success(t("Test finished"), {
+        description: t("Every step was simulated. No external service was contacted."),
+      });
     else {
       setStep(undefined);
-      toast.error(t("Emergency pause is on"), { description: t("Tests cannot run while the assistant is paused.") });
+      toast.error(t("Emergency pause is on"), {
+        description: t("Tests cannot run while the assistant is paused."),
+      });
     }
   };
 
@@ -89,13 +115,25 @@ export function AutomationCard({ automation }: { automation: Automation }) {
           <p className="mt-1 text-sm text-muted-foreground">{automation.trigger}</p>
         </div>
         <div className="flex items-center gap-2">
-          <span className="text-xs text-muted-foreground">{automation.enabled ? t("Enabled") : t("Disabled")}</span>
-          <Switch aria-label={t("Enable {name}", { name: automation.name })} checked={automation.enabled} onCheckedChange={toggle} />
+          <span className="text-xs text-muted-foreground">
+            {automation.enabled ? t("Enabled") : t("Disabled")}
+          </span>
+          <Switch
+            aria-label={t("Enable {name}", { name: automation.name })}
+            checked={automation.enabled}
+            onCheckedChange={toggle}
+          />
         </div>
       </div>
       <div className="mt-3 flex flex-wrap gap-2">
-        {automation.approvals.length > 0 ? <Pill tone="primary">{t("Includes steps that need approval")}</Pill> : null}
-        {automation.lastTest ? <Pill>{t("Last test {when}", { when: formatRelative(automation.lastTest, lang) })}</Pill> : <Pill>{t("Never tested")}</Pill>}
+        {automation.approvals.length > 0 ? (
+          <Pill tone="primary">{t("Includes steps that need approval")}</Pill>
+        ) : null}
+        {automation.lastTest ? (
+          <Pill>{t("Last test {when}", { when: formatRelative(automation.lastTest, lang) })}</Pill>
+        ) : (
+          <Pill>{t("Never tested")}</Pill>
+        )}
       </div>
       <div className="-ml-2 mt-3 flex flex-wrap gap-1">
         <Button size="sm" variant="ghost" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
@@ -128,10 +166,15 @@ export function AutomationCard({ automation }: { automation: Automation }) {
       {open ? (
         <div className="mt-4 border-t border-hairline pt-2">
           <p className="py-3 text-sm italic text-muted-foreground">“{automation.prompt}”</p>
-          <AutomationPreview draft={automation} {...(step !== undefined ? { activeStep: step } : {})} />
+          <AutomationPreview
+            draft={automation}
+            {...(step !== undefined ? { activeStep: step } : {})}
+          />
         </div>
       ) : null}
-      {editing ? <EditAutomation automation={automation} onClose={() => setEditing(false)} /> : null}
+      {editing ? (
+        <EditAutomation automation={automation} onClose={() => setEditing(false)} />
+      ) : null}
     </article>
   );
 }

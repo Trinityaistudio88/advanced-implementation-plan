@@ -18,7 +18,11 @@ export function inScope<T extends { scope: Scope }>(records: readonly T[], scope
   return records.filter((r) => r.scope === scope);
 }
 
-export function scopeName(scope: Scope, businesses: readonly Business[], personalLabel: string): string {
+export function scopeName(
+  scope: Scope,
+  businesses: readonly Business[],
+  personalLabel: string,
+): string {
   if (scope === PERSONAL_SCOPE) return personalLabel;
   return businesses.find((b) => b.id === scope)?.name ?? personalLabel;
 }
@@ -28,10 +32,16 @@ export function scopeName(scope: Scope, businesses: readonly Business[], persona
  * closed: the customer returns to the first included business, or to Personal.
  * Nothing is deleted; the business is available again after upgrading.
  */
-export function contextForTier(context: ActiveContext, tier: Tier, businesses: readonly Business[]): ActiveContext {
+export function contextForTier(
+  context: ActiveContext,
+  tier: Tier,
+  businesses: readonly Business[],
+): ActiveContext {
   if (context.mode !== "business") return context;
   const included = businesses.slice(0, maxBusinesses(tier));
   if (included.some((b) => b.id === context.businessId)) return context;
   const first = included[0];
-  return first ? { mode: "business", businessId: first.id } : { mode: "personal", businessId: null };
+  return first
+    ? { mode: "business", businessId: first.id }
+    : { mode: "personal", businessId: null };
 }

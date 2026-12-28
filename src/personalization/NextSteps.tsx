@@ -7,7 +7,8 @@ import { setCalibration } from "@/shell/ui-store";
 import { useApp } from "@/store/store";
 import { useJourneyInput } from "./useJourney";
 
-const ROW = "grid min-h-14 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-5 text-left text-sm font-medium transition-colors hover:text-primary-text";
+const ROW =
+  "grid min-h-14 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-5 text-left text-sm font-medium transition-colors hover:text-primary-text";
 
 export function StepLink({ step, className }: { step: JourneyStep; className?: string }) {
   const { t } = useI18n();
@@ -19,7 +20,11 @@ export function StepLink({ step, className }: { step: JourneyStep; className?: s
   );
   if (step.to === "calibration") {
     return (
-      <button type="button" onClick={() => setCalibration(true)} className={className ?? `${ROW} w-full cursor-pointer`}>
+      <button
+        type="button"
+        onClick={() => setCalibration(true)}
+        className={className ?? `${ROW} w-full cursor-pointer`}
+      >
         {body}
       </button>
     );
@@ -43,7 +48,12 @@ export function NextSteps({ limit = 3 }: { limit?: number }) {
       {steps.map((step) => (
         <li key={step.id} className="surface grid grid-cols-[minmax(0,1fr)_auto] items-center">
           <StepLink step={step} />
-          <button type="button" aria-label={t("Dismiss: {name}", { name: t(step.label) })} onClick={() => services.profile.dismissSuggestion(step.id)} className="flex size-11 cursor-pointer items-center justify-center text-muted-foreground transition-colors hover:text-foreground">
+          <button
+            type="button"
+            aria-label={t("Dismiss: {name}", { name: t(step.label) })}
+            onClick={() => services.profile.dismissSuggestion(step.id)}
+            className="flex size-11 cursor-pointer items-center justify-center text-muted-foreground transition-colors hover:text-foreground"
+          >
             <X className="size-4" aria-hidden />
           </button>
         </li>

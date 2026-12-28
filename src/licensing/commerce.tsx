@@ -45,15 +45,37 @@ export const TIER_TAGLINE: Record<Tier, string> = {
 };
 
 /** One plan card for the comparison, the checkout and onboarding. */
-export function PlanCard({ tier, current, recommended, quote, action, highlight }: { tier: Tier; current: boolean; recommended?: boolean; quote: TierQuote | null; action?: ReactNode; highlight?: string | null }) {
+export function PlanCard({
+  tier,
+  current,
+  recommended,
+  quote,
+  action,
+  highlight,
+}: {
+  tier: Tier;
+  current: boolean;
+  recommended?: boolean;
+  quote: TierQuote | null;
+  action?: ReactNode;
+  highlight?: string | null;
+}) {
   const { t, tx } = useI18n();
   const money = useMoney();
   const previous = tier === "pro" ? "essential" : tier === "omni" ? "pro" : null;
   return (
-    <article aria-label={`TRINITY ONE ${TIER_NAME[tier]}`} aria-current={current ? "true" : undefined} className={cn("surface flex flex-col p-6", current && "border-primary")}>
+    <article
+      aria-label={`TRINITY ONE ${TIER_NAME[tier]}`}
+      aria-current={current ? "true" : undefined}
+      className={cn("surface flex flex-col p-6", current && "border-primary")}
+    >
       <div className="flex min-h-7 items-center justify-between gap-3">
         <p className="eyebrow">TRINITY ONE</p>
-        {current ? <Pill tone="primary">{t("Current plan")}</Pill> : recommended ? <Pill tone="success">{t("Recommended for you")}</Pill> : null}
+        {current ? (
+          <Pill tone="primary">{t("Current plan")}</Pill>
+        ) : recommended ? (
+          <Pill tone="success">{t("Recommended for you")}</Pill>
+        ) : null}
       </div>
       <h2 className="font-display mt-2 text-3xl">{TIER_NAME[tier]}</h2>
       <p className="mt-2 text-sm text-muted-foreground">{t(TIER_TAGLINE[tier])}</p>
@@ -61,17 +83,35 @@ export function PlanCard({ tier, current, recommended, quote, action, highlight 
         {quote ? (
           <>
             <span className="font-display text-4xl">{money(quote.due)}</span>
-            {quote.credit.amount > 0 ? <span className="text-sm text-muted-foreground line-through">{money(quote.list)}</span> : null}
-            <span className="text-xs text-muted-foreground">{quote.credit.amount > 0 ? t("to upgrade, provisional") : t("one-time, provisional")}</span>
+            {quote.credit.amount > 0 ? (
+              <span className="text-sm text-muted-foreground line-through">
+                {money(quote.list)}
+              </span>
+            ) : null}
+            <span className="text-xs text-muted-foreground">
+              {quote.credit.amount > 0 ? t("to upgrade, provisional") : t("one-time, provisional")}
+            </span>
           </>
         ) : (
-          <span className="text-sm text-muted-foreground">{current ? t("Your plan") : t("Included in your plan")}</span>
+          <span className="text-sm text-muted-foreground">
+            {current ? t("Your plan") : t("Included in your plan")}
+          </span>
         )}
       </p>
       <ul className="mt-5 grid flex-1 content-start gap-2">
-        {previous ? <li className="text-sm font-medium">{t("Everything in {tier}, plus:", { tier: TIER_NAME[previous] })}</li> : null}
+        {previous ? (
+          <li className="text-sm font-medium">
+            {t("Everything in {tier}, plus:", { tier: TIER_NAME[previous] })}
+          </li>
+        ) : null}
         {featuresIntroducedBy(tier).map((e) => (
-          <li key={e.feature} className={cn("flex items-start gap-2 text-sm", e.feature === highlight ? "text-foreground" : "text-muted-foreground")}>
+          <li
+            key={e.feature}
+            className={cn(
+              "flex items-start gap-2 text-sm",
+              e.feature === highlight ? "text-foreground" : "text-muted-foreground",
+            )}
+          >
             <Check className="mt-0.5 size-3.5 shrink-0 text-primary-text" aria-hidden />
             {tx(e.label)}
           </li>

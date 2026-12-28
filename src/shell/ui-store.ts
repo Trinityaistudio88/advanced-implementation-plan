@@ -11,7 +11,13 @@ interface UiState {
   command: string | null;
 }
 
-let ui: UiState = { upgrade: { open: false, feature: null }, demoPanel: false, menu: false, calibration: false, command: null };
+let ui: UiState = {
+  upgrade: { open: false, feature: null },
+  demoPanel: false,
+  menu: false,
+  calibration: false,
+  command: null,
+};
 const listeners = new Set<() => void>();
 const set = (patch: Partial<UiState>) => {
   ui = { ...ui, ...patch };

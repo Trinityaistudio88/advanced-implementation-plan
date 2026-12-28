@@ -1,6 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { ArrowRight, Check, CheckCircle2, FileText, Pencil, Search, ThumbsDown, ThumbsUp } from "lucide-react";
+import {
+  ArrowRight,
+  Check,
+  CheckCircle2,
+  FileText,
+  Pencil,
+  Search,
+  ThumbsDown,
+  ThumbsUp,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { DemoTag } from "@/design-system/ui";
@@ -11,7 +20,17 @@ import { ConfirmationCard } from "@/privacy/ConfirmationCard";
 import { services } from "@/services";
 import { useApp } from "@/store/store";
 
-function Card({ card, message, index, onAsk }: { card: MessageCard; message: Message; index: number; onAsk: (text: string) => void }) {
+function Card({
+  card,
+  message,
+  index,
+  onAsk,
+}: {
+  card: MessageCard;
+  message: Message;
+  index: number;
+  onAsk: (text: string) => void;
+}) {
   const { t, tx } = useI18n();
   const approvals = useApp((s) => s.approvals);
 
@@ -23,7 +42,12 @@ function Card({ card, message, index, onAsk }: { card: MessageCard; message: Mes
     return (
       <div className="flex flex-wrap gap-2 pt-1">
         {card.options.map((o) => (
-          <button key={tx(o)} type="button" onClick={() => onAsk(tx(o))} className="min-h-10 cursor-pointer rounded-full border border-border px-3.5 text-sm text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground">
+          <button
+            key={tx(o)}
+            type="button"
+            onClick={() => onAsk(tx(o))}
+            className="min-h-10 cursor-pointer rounded-full border border-border px-3.5 text-sm text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground"
+          >
             {tx(o)}
           </button>
         ))}
@@ -34,10 +58,15 @@ function Card({ card, message, index, onAsk }: { card: MessageCard; message: Mes
     return (
       <article className="surface p-5">
         <h3 className="text-sm font-semibold">{tx(card.title)}</h3>
-        <p className="mt-1.5 whitespace-pre-line text-sm leading-relaxed text-muted-foreground">{tx(card.body)}</p>
+        <p className="mt-1.5 whitespace-pre-line text-sm leading-relaxed text-muted-foreground">
+          {tx(card.body)}
+        </p>
         <Button asChild variant="secondary" size="sm" className="mt-4">
           {card.to === "/actions" ? (
-            <Link to="/actions" search={{ tab: "builder", ...(card.prompt ? { prompt: card.prompt } : {}) }}>
+            <Link
+              to="/actions"
+              search={{ tab: "builder", ...(card.prompt ? { prompt: card.prompt } : {}) }}
+            >
               {tx(card.cta)}
               <ArrowRight aria-hidden />
             </Link>
@@ -92,7 +121,13 @@ function Card({ card, message, index, onAsk }: { card: MessageCard; message: Mes
           </li>
         ))}
       </ul>
-      <Button variant={card.saved ? "ghost" : "secondary"} size="sm" className="mt-4" disabled={card.saved} onClick={() => services.assistant.saveCardItems(message.id, index)}>
+      <Button
+        variant={card.saved ? "ghost" : "secondary"}
+        size="sm"
+        className="mt-4"
+        disabled={card.saved}
+        onClick={() => services.assistant.saveCardItems(message.id, index)}
+      >
         {card.saved ? <Check aria-hidden /> : null}
         {card.saved ? t("Saved to your workspace") : t("Save to my workspace")}
       </Button>
@@ -100,7 +135,15 @@ function Card({ card, message, index, onAsk }: { card: MessageCard; message: Mes
   );
 }
 
-function AssistantMessage({ message, onAsk, name }: { message: Message; onAsk: (text: string) => void; name: string }) {
+function AssistantMessage({
+  message,
+  onAsk,
+  name,
+}: {
+  message: Message;
+  onAsk: (text: string) => void;
+  name: string;
+}) {
   const { t } = useI18n();
   const [correcting, setCorrecting] = useState(false);
   const [text, setText] = useState("");
@@ -111,12 +154,28 @@ function AssistantMessage({ message, onAsk, name }: { message: Message; onAsk: (
         {message.simulated ? <DemoTag>{t("Simulated reply")}</DemoTag> : null}
       </div>
       <p className="max-w-prose text-[0.9375rem] leading-relaxed">{message.text}</p>
-      {message.cards?.map((card, i) => <Card key={i} card={card} message={message} index={i} onAsk={onAsk} />)}
+      {message.cards?.map((card, i) => (
+        <Card key={i} card={card} message={message} index={i} onAsk={onAsk} />
+      ))}
       <div className="flex flex-wrap items-center gap-1">
-        <Button variant="ghost" size="icon-sm" aria-label={t("Helpful")} aria-pressed={message.rating === "up"} onClick={() => services.assistant.rate(message.id, "up")} className={cn(message.rating === "up" && "text-primary-text")}>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label={t("Helpful")}
+          aria-pressed={message.rating === "up"}
+          onClick={() => services.assistant.rate(message.id, "up")}
+          className={cn(message.rating === "up" && "text-primary-text")}
+        >
           <ThumbsUp aria-hidden />
         </Button>
-        <Button variant="ghost" size="icon-sm" aria-label={t("Not helpful")} aria-pressed={message.rating === "down"} onClick={() => services.assistant.rate(message.id, "down")} className={cn(message.rating === "down" && "text-primary-text")}>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label={t("Not helpful")}
+          aria-pressed={message.rating === "down"}
+          onClick={() => services.assistant.rate(message.id, "down")}
+          className={cn(message.rating === "down" && "text-primary-text")}
+        >
           <ThumbsDown aria-hidden />
         </Button>
         <Button variant="ghost" size="sm" onClick={() => setCorrecting((v) => !v)}>
@@ -124,7 +183,11 @@ function AssistantMessage({ message, onAsk, name }: { message: Message; onAsk: (
           {t("Correct this")}
         </Button>
       </div>
-      {message.correction ? <p className="text-xs text-muted-foreground">{t("Your correction: “{text}”", { text: message.correction })}</p> : null}
+      {message.correction ? (
+        <p className="text-xs text-muted-foreground">
+          {t("Your correction: “{text}”", { text: message.correction })}
+        </p>
+      ) : null}
       {correcting ? (
         <form
           className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]"
@@ -136,7 +199,13 @@ function AssistantMessage({ message, onAsk, name }: { message: Message; onAsk: (
             setCorrecting(false);
           }}
         >
-          <Input autoFocus value={text} onChange={(e) => setText(e.target.value)} aria-label={t("What did the assistant misunderstand?")} placeholder={t("What did the assistant misunderstand?")} />
+          <Input
+            autoFocus
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            aria-label={t("What did the assistant misunderstand?")}
+            placeholder={t("What did the assistant misunderstand?")}
+          />
           <Button type="submit" variant="secondary" disabled={!text.trim()}>
             {t("Save correction")}
           </Button>
@@ -146,7 +215,15 @@ function AssistantMessage({ message, onAsk, name }: { message: Message; onAsk: (
   );
 }
 
-export function ConversationView({ conversation, streaming, onAsk }: { conversation: ConversationModel; streaming: string | null; onAsk: (text: string) => void }) {
+export function ConversationView({
+  conversation,
+  streaming,
+  onAsk,
+}: {
+  conversation: ConversationModel;
+  streaming: string | null;
+  onAsk: (text: string) => void;
+}) {
   const { t } = useI18n();
   const name = useApp((s) => s.assistant.name);
   const endRef = useRef<HTMLDivElement>(null);
@@ -161,11 +238,16 @@ export function ConversationView({ conversation, streaming, onAsk }: { conversat
       {conversation.messages.map((m) =>
         m.role === "user" ? (
           <div key={m.id} className="ml-auto max-w-[85%]">
-            <p className="rounded-3xl rounded-br-lg bg-secondary px-4 py-3 text-[0.9375rem] leading-relaxed">{m.text}</p>
+            <p className="rounded-3xl rounded-br-lg bg-secondary px-4 py-3 text-[0.9375rem] leading-relaxed">
+              {m.text}
+            </p>
             {m.attachments?.length ? (
               <ul className="mt-2 flex flex-wrap justify-end gap-1.5">
                 {m.attachments.map((a) => (
-                  <li key={a.name} className="inline-flex items-center gap-1.5 rounded-full border border-border px-2.5 py-1 text-xs text-muted-foreground">
+                  <li
+                    key={a.name}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-border px-2.5 py-1 text-xs text-muted-foreground"
+                  >
                     <FileText className="size-3" aria-hidden />
                     {a.name}
                   </li>
@@ -185,7 +267,10 @@ export function ConversationView({ conversation, streaming, onAsk }: { conversat
           </div>
           <p className="max-w-prose text-[0.9375rem] leading-relaxed">
             {streaming}
-            <span aria-hidden className="ml-0.5 inline-block h-4 w-0.5 translate-y-0.5 animate-pulse bg-primary" />
+            <span
+              aria-hidden
+              className="ml-0.5 inline-block h-4 w-0.5 translate-y-0.5 animate-pulse bg-primary"
+            />
           </p>
         </div>
       ) : null}
@@ -193,4 +278,3 @@ export function ConversationView({ conversation, streaming, onAsk }: { conversat
     </div>
   );
 }
-

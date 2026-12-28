@@ -17,7 +17,11 @@ export function isSensitive(kind: ActionKind): boolean {
 }
 
 /** `always` lists the routine kinds the customer asked to approve every time during calibration. */
-export function requiresApproval(kind: ActionKind, mode: AutonomyMode, always: readonly ActionKind[] = []): boolean {
+export function requiresApproval(
+  kind: ActionKind,
+  mode: AutonomyMode,
+  always: readonly ActionKind[] = [],
+): boolean {
   if (isSensitive(kind)) return true;
   if (always.includes(kind)) return true;
   // Copilot only suggests and drafts: the customer confirms everything.
@@ -47,7 +51,10 @@ const SENSITIVE_WORDS: [RegExp, ActionKind][] = [
   [/\b(buy|purchase|order|book and pay|compra|comprar|pedir)\b/i, "purchase"],
   [/\b(transfer|wire|pay|payment|transferir|pagar|pago)\b/i, "transfer"],
   [/\b(send|email|reply|message|post|publish|enviar|envía|responder|publicar)\b/i, "message"],
-  [/\b(share access|grant|revoke|password|permission|acceso|contraseña|permiso)\b/i, "access_change"],
+  [
+    /\b(share access|grant|revoke|password|permission|acceso|contraseña|permiso)\b/i,
+    "access_change",
+  ],
   [/\b(delete|remove permanently|cancel subscription|eliminar|borrar|cancelar)\b/i, "irreversible"],
 ];
 

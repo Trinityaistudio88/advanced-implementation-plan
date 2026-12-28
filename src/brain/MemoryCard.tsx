@@ -10,7 +10,13 @@ import { services } from "@/services";
 import { useApp } from "@/store/store";
 
 /** One memory, with everything the customer needs to judge and control it. */
-export function MemoryCard({ memory, onDetails }: { memory: MemoryRecord; onDetails?: (id: string) => void }) {
+export function MemoryCard({
+  memory,
+  onDetails,
+}: {
+  memory: MemoryRecord;
+  onDetails?: (id: string) => void;
+}) {
   const { t, tx, lang } = useI18n();
   const businesses = useApp((s) => s.businesses);
   const [editing, setEditing] = useState(false);
@@ -20,12 +26,17 @@ export function MemoryCard({ memory, onDetails }: { memory: MemoryRecord; onDeta
   useEffect(() => setNow(Date.now()), []);
   // Before the browser clock is known, a fact is shown as it was stored, never as outdated.
   const origin = now ? memoryOrigin(memory, now) : memory.provenance;
-  const scopeLabel = memory.scope === PERSONAL_SCOPE ? t("Personal") : (businesses.find((b) => b.id === memory.scope)?.name ?? t("Business"));
+  const scopeLabel =
+    memory.scope === PERSONAL_SCOPE
+      ? t("Personal")
+      : (businesses.find((b) => b.id === memory.scope)?.name ?? t("Business"));
 
   return (
     <article className="surface p-5" aria-label={tx(memory.content)}>
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        <Pill tone={origin === "inferred" || origin === "outdated" ? "warning" : "success"}>{t(ORIGIN_LABEL[origin])}</Pill>
+        <Pill tone={origin === "inferred" || origin === "outdated" ? "warning" : "success"}>
+          {t(ORIGIN_LABEL[origin])}
+        </Pill>
         <Pill>{scopeLabel}</Pill>
         {memory.sensitive ? <Pill tone="primary">{t("Sensitive")}</Pill> : null}
         {memory.archived ? <Pill>{t("Archived")}</Pill> : null}
@@ -40,7 +51,13 @@ export function MemoryCard({ memory, onDetails }: { memory: MemoryRecord; onDeta
             setEditing(false);
           }}
         >
-          <Textarea autoFocus aria-label={t("Edit memory")} value={draft} onChange={(e) => setDraft(e.target.value)} rows={2} />
+          <Textarea
+            autoFocus
+            aria-label={t("Edit memory")}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            rows={2}
+          />
           <div className="flex gap-2">
             <Button type="submit" size="sm" disabled={!draft.trim()}>
               {t("Save")}
@@ -60,7 +77,13 @@ export function MemoryCard({ memory, onDetails }: { memory: MemoryRecord; onDeta
         </div>
         <div className="flex gap-1.5">
           <dt>{t("Last updated")}:</dt>
-          <dd className="text-foreground/80">{formatDate(memory.updatedAt, lang, { year: "numeric", month: "short", day: "numeric" })}</dd>
+          <dd className="text-foreground/80">
+            {formatDate(memory.updatedAt, lang, {
+              year: "numeric",
+              month: "short",
+              day: "numeric",
+            })}
+          </dd>
         </div>
         <ConfidenceTag value={memory.confidence} />
       </dl>
@@ -95,7 +118,11 @@ export function MemoryCard({ memory, onDetails }: { memory: MemoryRecord; onDeta
             <Pencil aria-hidden />
             {t("Correct")}
           </Button>
-          <Button size="sm" variant="ghost" onClick={() => services.memory.archive(memory.id, !memory.archived)}>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => services.memory.archive(memory.id, !memory.archived)}
+          >
             {memory.archived ? <ArchiveRestore aria-hidden /> : <Archive aria-hidden />}
             {memory.archived ? t("Restore") : t("Archive")}
           </Button>

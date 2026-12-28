@@ -32,7 +32,15 @@ export function acceptSuggestion(s: MemorySuggestion, id: string, now: string): 
 
 /** Anything the assistant noticed on its own stays "inferred" until the customer confirms it. */
 export function confirmMemory(m: MemoryRecord, now: string): MemoryRecord {
-  return { ...m, status: "confirmed", provenance: "confirmed_fact", consent: "explicit", confidence: "high", updatedAt: now, reviewedAt: now };
+  return {
+    ...m,
+    status: "confirmed",
+    provenance: "confirmed_fact",
+    consent: "explicit",
+    confidence: "high",
+    updatedAt: now,
+    reviewedAt: now,
+  };
 }
 
 /** Editing a memory means the customer wrote it, which makes it a confirmed fact. */
@@ -59,7 +67,8 @@ export function splitByStatus(records: readonly MemoryRecord[]) {
 }
 
 /** The six kinds of origin a customer can tell apart. "suggestion" applies to pending suggestions, not stored memories. */
-export type MemoryOrigin = "confirmed_fact" | "user_supplied" | "authorized_source" | "inferred" | "suggestion" | "outdated";
+export type MemoryOrigin =
+  "confirmed_fact" | "user_supplied" | "authorized_source" | "inferred" | "suggestion" | "outdated";
 
 export const ORIGIN_LABEL: Record<MemoryOrigin, string> = {
   confirmed_fact: "Confirmed by you",
@@ -74,7 +83,8 @@ export const ORIGIN_WHY: Record<MemoryOrigin, string> = {
   confirmed_fact: "You confirmed this, so Trinity treats it as a fact until you change it.",
   user_supplied: "You wrote this yourself, so Trinity treats it as a fact until you change it.",
   authorized_source: "It came from a source you connected and authorized Trinity to read.",
-  inferred: "Trinity noticed a pattern and is guessing. It is not used as a fact until you confirm it.",
+  inferred:
+    "Trinity noticed a pattern and is guessing. It is not used as a fact until you confirm it.",
   suggestion: "Trinity is asking whether to remember this. Nothing is stored until you decide.",
   outdated: "It has not been confirmed or changed for a long time and may no longer be true.",
 };
@@ -83,7 +93,10 @@ export const ORIGIN_WHY: Record<MemoryOrigin, string> = {
 export const OUTDATED_AFTER_DAYS = 180;
 
 export function isOutdated(m: MemoryRecord, now: number): boolean {
-  const last = Math.max(new Date(m.updatedAt).getTime(), m.reviewedAt ? new Date(m.reviewedAt).getTime() : 0);
+  const last = Math.max(
+    new Date(m.updatedAt).getTime(),
+    m.reviewedAt ? new Date(m.reviewedAt).getTime() : 0,
+  );
   return now - last > OUTDATED_AFTER_DAYS * 24 * 3600000;
 }
 
@@ -97,9 +110,17 @@ export function reviewMemory(m: MemoryRecord, now: string): MemoryRecord {
   return { ...m, reviewedAt: now };
 }
 
-export function searchMemories(records: readonly MemoryRecord[], query: string, lang: Lang): MemoryRecord[] {
+export function searchMemories(
+  records: readonly MemoryRecord[],
+  query: string,
+  lang: Lang,
+): MemoryRecord[] {
   const q = query.trim().toLowerCase();
   if (!q) return [...records];
-  const text = (m: MemoryRecord) => [m.content, m.source].map((v) => (typeof v === "string" ? v : v[lang])).join(" ").toLowerCase();
+  const text = (m: MemoryRecord) =>
+    [m.content, m.source]
+      .map((v) => (typeof v === "string" ? v : v[lang]))
+      .join(" ")
+      .toLowerCase();
   return records.filter((m) => text(m).includes(q));
 }

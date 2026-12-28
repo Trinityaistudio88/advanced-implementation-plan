@@ -24,7 +24,17 @@ function isActive(pathname: string, to: string) {
   return to === "/" ? pathname === "/" : pathname === to || pathname.startsWith(`${to}/`);
 }
 
-function NavLink({ item, pathname, onNavigate, badge }: { item: NavItem; pathname: string; onNavigate?: () => void; badge?: number }) {
+function NavLink({
+  item,
+  pathname,
+  onNavigate,
+  badge,
+}: {
+  item: NavItem;
+  pathname: string;
+  onNavigate?: () => void;
+  badge?: number;
+}) {
   const { t } = useI18n();
   const active = isActive(pathname, item.to);
   return (
@@ -34,12 +44,18 @@ function NavLink({ item, pathname, onNavigate, badge }: { item: NavItem; pathnam
       aria-current={active ? "page" : undefined}
       className={cn(
         "grid min-h-11 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-xl px-3 text-sm transition-colors",
-        active ? "bg-secondary text-foreground" : "text-muted-foreground hover:bg-secondary/60 hover:text-foreground",
+        active
+          ? "bg-secondary text-foreground"
+          : "text-muted-foreground hover:bg-secondary/60 hover:text-foreground",
       )}
     >
       <item.icon className={cn("size-[1.125rem]", active && "text-primary-text")} aria-hidden />
       <span className="truncate">{t(item.label)}</span>
-      {badge ? <span className="rounded-full bg-primary px-1.5 text-[0.6875rem] font-semibold text-primary-foreground">{badge}</span> : null}
+      {badge ? (
+        <span className="rounded-full bg-primary px-1.5 text-[0.6875rem] font-semibold text-primary-foreground">
+          {badge}
+        </span>
+      ) : null}
     </Link>
   );
 }
@@ -54,7 +70,13 @@ function SecondaryNav({ pathname, onNavigate }: { pathname: string; onNavigate?:
           <p className="eyebrow mb-2 px-3">{t(group.group)}</p>
           <div className="grid gap-0.5">
             {group.items.map((item) => (
-              <NavLink key={item.to} item={item} pathname={pathname} {...(onNavigate ? { onNavigate } : {})} {...(item.to === "/notifications" && unread ? { badge: unread } : {})} />
+              <NavLink
+                key={item.to}
+                item={item}
+                pathname={pathname}
+                {...(onNavigate ? { onNavigate } : {})}
+                {...(item.to === "/notifications" && unread ? { badge: unread } : {})}
+              />
             ))}
           </div>
         </div>
@@ -69,7 +91,10 @@ function DemoButton({ className }: { className?: string }) {
     <button
       type="button"
       onClick={() => setDemoPanel(true)}
-      className={cn("inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full border border-primary/35 px-3 text-xs font-medium text-primary-text transition-colors hover:bg-primary/10", className)}
+      className={cn(
+        "inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full border border-primary/35 px-3 text-xs font-medium text-primary-text transition-colors hover:bg-primary/10",
+        className,
+      )}
     >
       <FlaskConical className="size-3.5" aria-hidden />
       {t("Demonstration")}
@@ -86,7 +111,10 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="min-h-dvh lg:grid lg:grid-cols-[17rem_minmax(0,1fr)]">
-      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-full focus:bg-primary focus:px-4 focus:py-2 focus:text-primary-foreground">
+      <a
+        href="#main"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-full focus:bg-primary focus:px-4 focus:py-2 focus:text-primary-foreground"
+      >
         {t("Skip to content")}
       </a>
 
@@ -117,15 +145,30 @@ export function AppShell({ children }: { children: ReactNode }) {
         {/* Mobile top bar */}
         <header className="pt-safe sticky top-0 z-30 border-b border-hairline bg-background/85 backdrop-blur-xl lg:hidden">
           <div className="grid h-14 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 px-3">
-            <Button variant="ghost" size="icon" aria-label={t("Open menu")} onClick={() => setMenu(true)}>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={t("Open menu")}
+              onClick={() => setMenu(true)}
+            >
               <Menu aria-hidden />
             </Button>
             <ContextSwitcher className="max-w-52 justify-self-start" />
             <div className="flex items-center">
               <Button asChild variant="ghost" size="icon" className="relative">
-                <Link to="/notifications" aria-label={unread ? t("Notifications, {n} unread", { n: unread }) : t("Notifications")}>
+                <Link
+                  to="/notifications"
+                  aria-label={
+                    unread ? t("Notifications, {n} unread", { n: unread }) : t("Notifications")
+                  }
+                >
                   <Bell aria-hidden />
-                  {unread ? <span aria-hidden className="absolute right-2.5 top-2.5 size-2 rounded-full bg-primary" /> : null}
+                  {unread ? (
+                    <span
+                      aria-hidden
+                      className="absolute right-2.5 top-2.5 size-2 rounded-full bg-primary"
+                    />
+                  ) : null}
                 </Link>
               </Button>
               <PauseControl />
@@ -136,28 +179,54 @@ export function AppShell({ children }: { children: ReactNode }) {
         {/* Desktop utility bar */}
         <div className="hidden items-center justify-end gap-2 px-8 pt-5 lg:flex">
           <Button asChild variant="ghost" size="icon" className="relative">
-            <Link to="/notifications" aria-label={unread ? t("Notifications, {n} unread", { n: unread }) : t("Notifications")}>
+            <Link
+              to="/notifications"
+              aria-label={
+                unread ? t("Notifications, {n} unread", { n: unread }) : t("Notifications")
+              }
+            >
               <Bell aria-hidden />
-              {unread ? <span aria-hidden className="absolute right-2.5 top-2.5 size-2 rounded-full bg-primary" /> : null}
+              {unread ? (
+                <span
+                  aria-hidden
+                  className="absolute right-2.5 top-2.5 size-2 rounded-full bg-primary"
+                />
+              ) : null}
             </Link>
           </Button>
         </div>
 
         <PauseBanner />
 
-        <main id="main" className="mx-auto w-full max-w-5xl flex-1 px-5 pb-32 pt-6 sm:px-8 lg:pb-16 lg:pt-4">
+        <main
+          id="main"
+          className="mx-auto w-full max-w-5xl flex-1 px-5 pb-32 pt-6 sm:px-8 lg:pb-16 lg:pt-4"
+        >
           {children}
         </main>
 
         {/* Mobile bottom navigation */}
-        <nav aria-label={t("Primary")} className="pb-safe fixed inset-x-0 bottom-0 z-30 border-t border-hairline bg-background/90 backdrop-blur-xl lg:hidden">
+        <nav
+          aria-label={t("Primary")}
+          className="pb-safe fixed inset-x-0 bottom-0 z-30 border-t border-hairline bg-background/90 backdrop-blur-xl lg:hidden"
+        >
           <ul className="mx-auto grid max-w-lg grid-cols-5">
             {PRIMARY_NAV.map((item) => {
               const active = isActive(pathname, item.to);
               return (
                 <li key={item.to}>
-                  <Link to={item.to} aria-current={active ? "page" : undefined} className={cn("flex h-16 flex-col items-center justify-center gap-1 text-[0.6875rem] font-medium transition-colors", active ? "text-foreground" : "text-muted-foreground")}>
-                    <item.icon className={cn("size-5", active && "text-primary-text")} aria-hidden />
+                  <Link
+                    to={item.to}
+                    aria-current={active ? "page" : undefined}
+                    className={cn(
+                      "flex h-16 flex-col items-center justify-center gap-1 text-[0.6875rem] font-medium transition-colors",
+                      active ? "text-foreground" : "text-muted-foreground",
+                    )}
+                  >
+                    <item.icon
+                      className={cn("size-5", active && "text-primary-text")}
+                      aria-hidden
+                    />
                     {t(item.label)}
                   </Link>
                 </li>
@@ -169,7 +238,13 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       {/* Mobile secondary navigation */}
       <Sheet open={menuOpen} onOpenChange={setMenu}>
-        <SheetContent side="left" className="w-[19rem] overflow-y-auto px-4" onCloseAutoFocus={(e) => { if (restoreFocus("menu")) e.preventDefault(); }}>
+        <SheetContent
+          side="left"
+          className="w-[19rem] overflow-y-auto px-4"
+          onCloseAutoFocus={(e) => {
+            if (restoreFocus("menu")) e.preventDefault();
+          }}
+        >
           <SheetHeader className="px-3 text-left">
             <SheetTitle className="flex items-center gap-3">
               <Wordmark />
@@ -179,9 +254,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <nav aria-label={t("More")} className="pb-6">
             <SecondaryNav pathname={pathname} onNavigate={() => setMenu(false)} />
             <div className="mt-6 grid gap-2 border-t border-hairline pt-4">
-              <DemoButton
-                className="justify-center"
-              />
+              <DemoButton className="justify-center" />
             </div>
           </nav>
         </SheetContent>

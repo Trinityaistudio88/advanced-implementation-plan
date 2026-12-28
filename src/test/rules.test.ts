@@ -9,7 +9,13 @@ import {
   maxBusinesses,
   TIER_PRICE,
 } from "@/domain/entitlements";
-import { acceptSuggestion, canLearn, confirmMemory, editMemory, splitByStatus } from "@/domain/memory";
+import {
+  acceptSuggestion,
+  canLearn,
+  confirmMemory,
+  editMemory,
+  splitByStatus,
+} from "@/domain/memory";
 import { PERSONAL_SCOPE, type AutonomyMode, type MemoryRecord } from "@/domain/types";
 import { demoServices } from "@/services/demo";
 import { createSeed } from "@/store/seed";
@@ -82,7 +88,13 @@ describe("tiers", () => {
 
 describe("sensitive actions", () => {
   it("covers purchases, transfers, messages, access changes and irreversible operations", () => {
-    expect([...SENSITIVE_KINDS].sort()).toEqual(["access_change", "irreversible", "message", "purchase", "transfer"]);
+    expect([...SENSITIVE_KINDS].sort()).toEqual([
+      "access_change",
+      "irreversible",
+      "message",
+      "purchase",
+      "transfer",
+    ]);
   });
 
   it("need approval at every autonomy level", () => {
@@ -90,7 +102,10 @@ describe("sensitive actions", () => {
       for (const kind of SENSITIVE_KINDS) {
         expect(isSensitive(kind)).toBe(true);
         expect(requiresApproval(kind, mode)).toBe(true);
-        expect(canExecute({ paused: false, kind, mode, approved: false })).toEqual({ allowed: false, reason: "approval_required" });
+        expect(canExecute({ paused: false, kind, mode, approved: false })).toEqual({
+          allowed: false,
+          reason: "approval_required",
+        });
         expect(canExecute({ paused: false, kind, mode, approved: true }).allowed).toBe(true);
       }
     }
@@ -106,8 +121,13 @@ describe("sensitive actions", () => {
 describe("emergency pause", () => {
   it("blocks every action, approved or not, in every mode", () => {
     for (const mode of MODES) {
-      expect(canExecute({ paused: true, kind: "organize", mode, approved: true })).toEqual({ allowed: false, reason: "paused" });
-      expect(canExecute({ paused: true, kind: "purchase", mode, approved: true }).allowed).toBe(false);
+      expect(canExecute({ paused: true, kind: "organize", mode, approved: true })).toEqual({
+        allowed: false,
+        reason: "paused",
+      });
+      expect(canExecute({ paused: true, kind: "purchase", mode, approved: true }).allowed).toBe(
+        false,
+      );
     }
   });
 
@@ -166,7 +186,14 @@ describe("memory: confirmed versus inferred", () => {
 
   it("stores an approved suggestion as confirmed", () => {
     const record = acceptSuggestion(
-      { id: "s1", category: "goal", content: inferred.content, reason: inferred.source, scope: PERSONAL_SCOPE, createdAt: NOW },
+      {
+        id: "s1",
+        category: "goal",
+        content: inferred.content,
+        reason: inferred.source,
+        scope: PERSONAL_SCOPE,
+        createdAt: NOW,
+      },
       "m2",
       NOW,
     );
@@ -213,7 +240,11 @@ describe("personal and business separation", () => {
 
   it("creates new items inside the chosen scope only", () => {
     const businessId = getState().businesses[0]?.id ?? "";
-    const item = demoServices.workspace.addItem({ scope: businessId, category: "tasks", title: "Sample task" });
+    const item = demoServices.workspace.addItem({
+      scope: businessId,
+      category: "tasks",
+      title: "Sample task",
+    });
     expect(inScope(getState().items, PERSONAL_SCOPE).some((i) => i.id === item.id)).toBe(false);
     expect(inScope(getState().items, businessId).some((i) => i.id === item.id)).toBe(true);
   });
@@ -224,9 +255,15 @@ describe("tier limits are enforced behind the screens", () => {
     await demoServices.license.changeTier("omni");
     const first = getState().businesses[0];
     const second = { ...first!, id: "biz_second", name: "Second Co" };
-    __setStateForTests({ ...getState(), businesses: [first!, second], context: { mode: "business", businessId: second.id } });
+    __setStateForTests({
+      ...getState(),
+      businesses: [first!, second],
+      context: { mode: "business", businessId: second.id },
+    });
 
-    expect(contextForTier(getState().context, "omni", getState().businesses).businessId).toBe(second.id);
+    expect(contextForTier(getState().context, "omni", getState().businesses).businessId).toBe(
+      second.id,
+    );
     await demoServices.license.changeTier("pro");
     expect(getState().context).toEqual({ mode: "business", businessId: first!.id });
     expect(getState().businesses).toHaveLength(2);
@@ -238,7 +275,9 @@ describe("tier limits are enforced behind the screens", () => {
 
   it("refuses to connect an integration the tier does not include", async () => {
     await demoServices.license.changeTier("essential");
-    const locked = getState().integrations.find((i) => i.minTier !== "essential" && i.state !== "planned");
+    const locked = getState().integrations.find(
+      (i) => i.minTier !== "essential" && i.state !== "planned",
+    );
     expect(locked).toBeDefined();
     const result = await demoServices.integrations.connect(locked!.id);
     expect(result).toEqual({ ok: false, error: "locked" });

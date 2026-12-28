@@ -14,9 +14,16 @@ export const Route = createFileRoute("/plans")({
   head: () => ({
     meta: [
       { title: "Plans — TRINITY ONE" },
-      { name: "description", content: "Compare TRINITY ONE Essential, Pro and Omni. Upgrade for the difference in price and keep your account, memory and settings." },
+      {
+        name: "description",
+        content:
+          "Compare TRINITY ONE Essential, Pro and Omni. Upgrade for the difference in price and keep your account, memory and settings.",
+      },
       { property: "og:title", content: "Plans — TRINITY ONE" },
-      { property: "og:description", content: "Essential, Pro and Omni: one app, one account, upgrade for the difference." },
+      {
+        property: "og:description",
+        content: "Essential, Pro and Omni: one app, one account, upgrade for the difference.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -38,16 +45,28 @@ function Plans() {
   const packOwned = useApp((s) => ownsPack(s.ownedPacks, "quickstart"));
   const fit = personalize(objectives, tier);
   // A plan is recommended only when it is above the current one and the customer chose objectives that need it.
-  const recommended = objectives.length > 0 && tierRank(fit.recommendedTier) > tierRank(tier) ? fit.recommendedTier : null;
+  const recommended =
+    objectives.length > 0 && tierRank(fit.recommendedTier) > tierRank(tier)
+      ? fit.recommendedTier
+      : null;
   const pack = productBySku("TRI-PACK-QUICKSTART");
 
   return (
     <>
-      <PageHeader eyebrow={t("Plans")} title={t("One app. Three levels.")} demo description={t("Every tier uses the same app, account and personal intelligence. Changing tier never reinstalls anything or removes a memory.")} />
+      <PageHeader
+        eyebrow={t("Plans")}
+        title={t("One app. Three levels.")}
+        demo
+        description={t(
+          "Every tier uses the same app, account and personal intelligence. Changing tier never reinstalls anything or removes a memory.",
+        )}
+      />
 
       {recommended ? (
         <Surface className="mb-6 border-success/40">
-          <p className="text-sm font-semibold">{t("{tier} fits what you told us", { tier: TIER_NAME[recommended] })}</p>
+          <p className="text-sm font-semibold">
+            {t("{tier} fits what you told us", { tier: TIER_NAME[recommended] })}
+          </p>
           <p className="mt-1 text-sm text-muted-foreground">
             {t("Because you chose: {list}.", { list: fit.reasons.map((r) => t(r)).join(", ") })}
           </p>
@@ -66,7 +85,10 @@ function Plans() {
               quote={quote}
               action={
                 quote ? (
-                  <Button asChild variant={x === recommended || !recommended ? "default" : "outline"}>
+                  <Button
+                    asChild
+                    variant={x === recommended || !recommended ? "default" : "outline"}
+                  >
                     <Link to="/checkout" search={{ tier: x }}>
                       {t("Upgrade for {price}", { price: formatMoney(quote.due, lang) })}
                     </Link>
@@ -78,36 +100,63 @@ function Plans() {
         })}
       </div>
       <p className="mb-10 mt-4 max-w-3xl text-xs leading-relaxed text-muted-foreground">
-        {t("Prices are provisional one-time license hypotheses and payments are not connected. Cloud infrastructure, managed AI usage, hosted workflows and premium services may need separate recurring or usage-based plans. A license does not include unlimited AI usage or cloud execution.")}{" "}
+        {t(
+          "Prices are provisional one-time license hypotheses and payments are not connected. Cloud infrastructure, managed AI usage, hosted workflows and premium services may need separate recurring or usage-based plans. A license does not include unlimited AI usage or cloud execution.",
+        )}{" "}
         {t("To try another level without the checkout, use the Demonstration controls.")}
       </p>
 
       <div className="grid gap-x-8 lg:grid-cols-2">
         <Section title={t("Optional add-on")}>
-          <Link to="/enhancements/quickstart" className="surface grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 p-5 transition-colors hover:border-primary/50">
+          <Link
+            to="/enhancements/quickstart"
+            className="surface grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 p-5 transition-colors hover:border-primary/50"
+          >
             <div className="min-w-0">
               <p className="text-sm font-semibold">{t("QuickStart Automation Pack")}</p>
-              <p className="mt-1 text-sm text-muted-foreground">{t("Twelve ready-to-customize routines with setup guidance.")}</p>
-              <p className="mt-2">{packOwned ? <Pill tone="success">{t("You own this")}</Pill> : pack ? <Pill>{t("{price}, one-time, provisional", { price: formatMoney(pack.price, lang) })}</Pill> : null}</p>
+              <p className="mt-1 text-sm text-muted-foreground">
+                {t("Twelve ready-to-customize routines with setup guidance.")}
+              </p>
+              <p className="mt-2">
+                {packOwned ? (
+                  <Pill tone="success">{t("You own this")}</Pill>
+                ) : pack ? (
+                  <Pill>
+                    {t("{price}, one-time, provisional", { price: formatMoney(pack.price, lang) })}
+                  </Pill>
+                ) : null}
+              </p>
             </div>
             <ArrowRight className="size-4 text-primary-text" aria-hidden />
           </Link>
         </Section>
 
         <Section title={t("Your license")}>
-          <Link to="/license" className="surface grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 p-5 transition-colors hover:border-primary/50">
+          <Link
+            to="/license"
+            className="surface grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 p-5 transition-colors hover:border-primary/50"
+          >
             <div className="min-w-0">
               <p className="text-sm font-semibold">{t("License center")}</p>
-              <p className="mt-1 text-sm text-muted-foreground">{t("What your plan includes, purchases, devices and account recovery.")}</p>
+              <p className="mt-1 text-sm text-muted-foreground">
+                {t("What your plan includes, purchases, devices and account recovery.")}
+              </p>
             </div>
             <ArrowRight className="size-4 text-primary-text" aria-hidden />
           </Link>
         </Section>
 
-        <Section title={t("Optional cloud services")} description={t("Planned services, separate from the one-time license.")} className="lg:col-span-2">
+        <Section
+          title={t("Optional cloud services")}
+          description={t("Planned services, separate from the one-time license.")}
+          className="lg:col-span-2"
+        >
           <ul className="grid gap-2 sm:grid-cols-2">
             {CLOUD.map(([name, description]) => (
-              <li key={name} className="surface grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 p-4">
+              <li
+                key={name}
+                className="surface grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 p-4"
+              >
                 <div className="min-w-0">
                   <p className="text-sm font-medium">{t(name)}</p>
                   <p className="text-xs text-muted-foreground">{t(description)}</p>

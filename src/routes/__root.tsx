@@ -85,14 +85,22 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
       { title: "TRINITY ONE — One intelligence. Your entire life." },
-      { name: "description", content: "TRINITY ONE is a personal AI operating system: one assistant that learns your preferences, organizes your life and work, and acts only with your authorization." },
+      {
+        name: "description",
+        content:
+          "TRINITY ONE is a personal AI operating system: one assistant that learns your preferences, organizes your life and work, and acts only with your authorization.",
+      },
       { name: "author", content: "TRINITY ONE" },
       { name: "theme-color", content: "#000000" },
       { name: "apple-mobile-web-app-capable", content: "yes" },
       { name: "apple-mobile-web-app-title", content: "TRINITY ONE" },
       { name: "apple-mobile-web-app-status-bar-style", content: "black-translucent" },
       { property: "og:title", content: "TRINITY ONE — One intelligence. Your entire life." },
-      { property: "og:description", content: "A personal AI operating system: one assistant for your personal and professional life, always under your control." },
+      {
+        property: "og:description",
+        content:
+          "A personal AI operating system: one assistant for your personal and professional life, always under your control.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],

@@ -9,9 +9,16 @@ export const Route = createFileRoute("/welcome")({
   head: () => ({
     meta: [
       { title: "Welcome — TRINITY ONE" },
-      { name: "description", content: "Create your personal intelligence in a few minutes: name it, choose its personality and decide how much it may do for you." },
+      {
+        name: "description",
+        content:
+          "Create your personal intelligence in a few minutes: name it, choose its personality and decide how much it may do for you.",
+      },
       { property: "og:title", content: "Welcome — TRINITY ONE" },
-      { property: "og:description", content: "Create your personal intelligence in a few minutes." },
+      {
+        property: "og:description",
+        content: "Create your personal intelligence in a few minutes.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -22,5 +29,10 @@ export const Route = createFileRoute("/welcome")({
 function WelcomePage() {
   const { step } = Route.useSearch();
   const navigate = Route.useNavigate();
-  return <Onboarding step={step ?? 1} onStep={(next) => void navigate({ to: ".", search: next > 1 ? { step: next } : {} })} />;
+  return (
+    <Onboarding
+      step={step ?? 1}
+      onStep={(next) => void navigate({ to: ".", search: next > 1 ? { step: next } : {} })}
+    />
+  );
 }

@@ -1,4 +1,11 @@
-import { TIER_ORDER, TIER_PRICE, requiredTier, tierIncludes, tierRank, type Feature } from "./entitlements";
+import {
+  TIER_ORDER,
+  TIER_PRICE,
+  requiredTier,
+  tierIncludes,
+  tierRank,
+  type Feature,
+} from "./entitlements";
 import type { L, Lang, Tier } from "./types";
 
 /**
@@ -14,7 +21,14 @@ export interface Price {
 }
 
 export type PackId = "quickstart";
-export type Sku = "TRI-ESSENTIAL" | "TRI-PRO" | "TRI-OMNI" | "TRI-UP-ESS-PRO" | "TRI-UP-ESS-OMNI" | "TRI-UP-PRO-OMNI" | "TRI-PACK-QUICKSTART";
+export type Sku =
+  | "TRI-ESSENTIAL"
+  | "TRI-PRO"
+  | "TRI-OMNI"
+  | "TRI-UP-ESS-PRO"
+  | "TRI-UP-ESS-OMNI"
+  | "TRI-UP-PRO-OMNI"
+  | "TRI-PACK-QUICKSTART";
 
 export interface Product {
   sku: Sku;
@@ -30,21 +44,51 @@ export interface Product {
 
 const usd = (dollars: number): Price => ({ amount: Math.round(dollars * 100), currency: "USD" });
 const TIER_LABEL: Record<Tier, string> = { essential: "Essential", pro: "Pro", omni: "Omni" };
-const TIER_SKU: Record<Tier, Sku> = { essential: "TRI-ESSENTIAL", pro: "TRI-PRO", omni: "TRI-OMNI" };
-const UPGRADE_SKU: Record<string, Sku> = { "essential>pro": "TRI-UP-ESS-PRO", "essential>omni": "TRI-UP-ESS-OMNI", "pro>omni": "TRI-UP-PRO-OMNI" };
+const TIER_SKU: Record<Tier, Sku> = {
+  essential: "TRI-ESSENTIAL",
+  pro: "TRI-PRO",
+  omni: "TRI-OMNI",
+};
+const UPGRADE_SKU: Record<string, Sku> = {
+  "essential>pro": "TRI-UP-ESS-PRO",
+  "essential>omni": "TRI-UP-ESS-OMNI",
+  "pro>omni": "TRI-UP-PRO-OMNI",
+};
 
 export const QUICKSTART_PRICE = 9;
 
 /** Upgrade prices are always the difference between two tier prices, never typed in twice. */
 export const CATALOG: readonly Product[] = [
-  ...TIER_ORDER.map((tier): Product => ({ sku: TIER_SKU[tier], kind: "tier", tier, price: usd(TIER_PRICE[tier]), name: { en: `Trinity One ${TIER_LABEL[tier]}`, es: `Trinity One ${TIER_LABEL[tier]}` } })),
+  ...TIER_ORDER.map((tier): Product => ({
+    sku: TIER_SKU[tier],
+    kind: "tier",
+    tier,
+    price: usd(TIER_PRICE[tier]),
+    name: { en: `Trinity One ${TIER_LABEL[tier]}`, es: `Trinity One ${TIER_LABEL[tier]}` },
+  })),
   ...TIER_ORDER.flatMap((from) =>
     TIER_ORDER.filter((to) => tierRank(to) > tierRank(from)).map((to): Product => {
       const sku = UPGRADE_SKU[`${from}>${to}`] ?? "TRI-OMNI";
-      return { sku, kind: "upgrade", tier: to, from, price: usd(TIER_PRICE[to] - TIER_PRICE[from]), name: { en: `${TIER_LABEL[from]} to ${TIER_LABEL[to]} upgrade`, es: `Mejora de ${TIER_LABEL[from]} a ${TIER_LABEL[to]}` } };
+      return {
+        sku,
+        kind: "upgrade",
+        tier: to,
+        from,
+        price: usd(TIER_PRICE[to] - TIER_PRICE[from]),
+        name: {
+          en: `${TIER_LABEL[from]} to ${TIER_LABEL[to]} upgrade`,
+          es: `Mejora de ${TIER_LABEL[from]} a ${TIER_LABEL[to]}`,
+        },
+      };
     }),
   ),
-  { sku: "TRI-PACK-QUICKSTART", kind: "enhancement", pack: "quickstart", price: usd(QUICKSTART_PRICE), name: { en: "QuickStart Automation Pack", es: "Pack de automatización QuickStart" } },
+  {
+    sku: "TRI-PACK-QUICKSTART",
+    kind: "enhancement",
+    pack: "quickstart",
+    price: usd(QUICKSTART_PRICE),
+    name: { en: "QuickStart Automation Pack", es: "Pack de automatización QuickStart" },
+  },
 ];
 
 export function productBySku(sku: string): Product | undefined {
@@ -53,7 +97,12 @@ export function productBySku(sku: string): Product | undefined {
 
 export function formatMoney(price: Price, lang: Lang): string {
   const whole = price.amount % 100 === 0;
-  return new Intl.NumberFormat(lang === "es" ? "es" : "en-US", { style: "currency", currency: price.currency, minimumFractionDigits: whole ? 0 : 2, maximumFractionDigits: 2 }).format(price.amount / 100);
+  return new Intl.NumberFormat(lang === "es" ? "es" : "en-US", {
+    style: "currency",
+    currency: price.currency,
+    minimumFractionDigits: whole ? 0 : 2,
+    maximumFractionDigits: 2,
+  }).format(price.amount / 100);
 }
 
 export interface TierQuote {
@@ -74,10 +123,20 @@ export interface TierQuote {
  */
 export function tierQuote(current: Tier | null, target: Tier): TierQuote | null {
   if (current && tierIncludes(current, target)) return null;
-  const product = CATALOG.find((p) => (current ? p.kind === "upgrade" && p.from === current && p.tier === target : p.kind === "tier" && p.tier === target));
+  const product = CATALOG.find((p) =>
+    current
+      ? p.kind === "upgrade" && p.from === current && p.tier === target
+      : p.kind === "tier" && p.tier === target,
+  );
   if (!product) return null;
   const list = usd(TIER_PRICE[target]);
-  return { product, target, list, credit: { amount: list.amount - product.price.amount, currency: "USD" }, due: product.price };
+  return {
+    product,
+    target,
+    list,
+    credit: { amount: list.amount - product.price.amount, currency: "USD" },
+    due: product.price,
+  };
 }
 
 /** Every tier above the current one, cheapest first. Empty for Omni. */
@@ -131,7 +190,12 @@ export interface OrderDraft {
 }
 
 /** Builds the order summary. Refuses anything the customer already owns. */
-export function buildOrder(input: { currentTier: Tier | null; targetTier: Tier | null; packs: readonly PackId[]; ownedPacks: readonly PackId[] }): { ok: true; value: OrderDraft } | { ok: false; error: OrderError } {
+export function buildOrder(input: {
+  currentTier: Tier | null;
+  targetTier: Tier | null;
+  packs: readonly PackId[];
+  ownedPacks: readonly PackId[];
+}): { ok: true; value: OrderDraft } | { ok: false; error: OrderError } {
   const items: OrderItem[] = [];
   let credit = 0;
   if (input.targetTier) {
@@ -146,7 +210,14 @@ export function buildOrder(input: { currentTier: Tier | null; targetTier: Tier |
     if (product) items.push({ sku: product.sku, name: product.name, price: product.price });
   }
   if (items.length === 0) return { ok: false, error: "nothing_to_buy" };
-  return { ok: true, value: { items, credit: { amount: credit, currency: "USD" }, total: { amount: items.reduce((sum, i) => sum + i.price.amount, 0), currency: "USD" } } };
+  return {
+    ok: true,
+    value: {
+      items,
+      credit: { amount: credit, currency: "USD" },
+      total: { amount: items.reduce((sum, i) => sum + i.price.amount, 0), currency: "USD" },
+    },
+  };
 }
 
 /**

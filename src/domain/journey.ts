@@ -1,5 +1,16 @@
 import { hasFeature } from "./entitlements";
-import type { AppPath, AssistantProfile, Automation, Business, CustomerPreferences, IntegrationConnection, MemoryRecord, ProviderConnection, Tier, WorkspaceItem } from "./types";
+import type {
+  AppPath,
+  AssistantProfile,
+  Automation,
+  Business,
+  CustomerPreferences,
+  IntegrationConnection,
+  MemoryRecord,
+  ProviderConnection,
+  Tier,
+  WorkspaceItem,
+} from "./types";
 
 /**
  * The learning journey and the activation checklist.
@@ -43,7 +54,8 @@ export function milestones(s: JourneyInput): Milestone[] {
   const calibrated = s.assistant.calibration.status === "done";
   const personalItems = s.items.filter((i) => i.scope === "personal");
   const businessItems = s.items.filter((i) => i.scope !== "personal");
-  const open = (category: string) => s.items.some((i) => i.category === category && i.status === "open");
+  const open = (category: string) =>
+    s.items.some((i) => i.category === category && i.status === "open");
   const business = hasFeature(s.tier, "workspace.business");
   const proactive = hasFeature(s.tier, "insights.proactive");
 
@@ -53,9 +65,27 @@ export function milestones(s: JourneyInput): Milestone[] {
       title: "Getting to know you",
       description: "Your identity and basic preferences are set.",
       steps: [
-        { id: "name", label: "Tell Trinity your name", done: s.customerName.trim().length > 0, to: "/settings", required: true },
-        { id: "objectives", label: "Choose what you want help with", done: s.preferences.objectives.length > 0, to: "/journey", required: true },
-        { id: "calibrate", label: "Answer the quick-start questions", done: calibrated, to: "calibration", required: false },
+        {
+          id: "name",
+          label: "Tell Trinity your name",
+          done: s.customerName.trim().length > 0,
+          to: "/settings",
+          required: true,
+        },
+        {
+          id: "objectives",
+          label: "Choose what you want help with",
+          done: s.preferences.objectives.length > 0,
+          to: "/journey",
+          required: true,
+        },
+        {
+          id: "calibrate",
+          label: "Answer the quick-start questions",
+          done: calibrated,
+          to: "calibration",
+          required: false,
+        },
       ],
     },
     {
@@ -63,9 +93,27 @@ export function milestones(s: JourneyInput): Milestone[] {
       title: "Understanding your routines",
       description: "Trinity knows when you work and which routines you approved.",
       steps: [
-        { id: "hours", label: "Set your working hours and briefing time", done: calibrated, to: "calibration", required: false },
-        { id: "routine", label: "Turn on your first routine", done: s.automations.some((a) => a.enabled), to: "/actions", required: false },
-        { id: "quiet", label: "Configure quiet hours", done: s.preferences.notifications.quietHours.enabled, to: "/notifications", required: false },
+        {
+          id: "hours",
+          label: "Set your working hours and briefing time",
+          done: calibrated,
+          to: "calibration",
+          required: false,
+        },
+        {
+          id: "routine",
+          label: "Turn on your first routine",
+          done: s.automations.some((a) => a.enabled),
+          to: "/actions",
+          required: false,
+        },
+        {
+          id: "quiet",
+          label: "Configure quiet hours",
+          done: s.preferences.notifications.quietHours.enabled,
+          to: "/notifications",
+          required: false,
+        },
       ],
     },
     {
@@ -73,9 +121,27 @@ export function milestones(s: JourneyInput): Milestone[] {
       title: "Understanding your priorities",
       description: "Your goals, projects and responsibilities are organized.",
       steps: [
-        { id: "goal", label: "Set your first goal", done: open("goals"), to: "/workspace/personal", required: true },
-        { id: "task", label: "Add a task", done: open("tasks"), to: "/workspace/personal", required: false },
-        { id: "project", label: "Add a project", done: open("projects"), to: "/workspace/personal", required: false },
+        {
+          id: "goal",
+          label: "Set your first goal",
+          done: open("goals"),
+          to: "/workspace/personal",
+          required: true,
+        },
+        {
+          id: "task",
+          label: "Add a task",
+          done: open("tasks"),
+          to: "/workspace/personal",
+          required: false,
+        },
+        {
+          id: "project",
+          label: "Add a project",
+          done: open("projects"),
+          to: "/workspace/personal",
+          required: false,
+        },
       ],
     },
     {
@@ -83,8 +149,22 @@ export function milestones(s: JourneyInput): Milestone[] {
       title: "Working with your tools",
       description: "The connections you authorized are available.",
       steps: [
-        { id: "provider", label: "Connect intelligence", done: s.providers.some((p) => p.state === "connected"), to: "/connections", required: true },
-        { id: "calendar", label: "Connect your calendar", done: s.integrations.some((i) => (i.id === "gcal" || i.id === "mscal") && i.state === "connected"), to: "/connections", required: false },
+        {
+          id: "provider",
+          label: "Connect intelligence",
+          done: s.providers.some((p) => p.state === "connected"),
+          to: "/connections",
+          required: true,
+        },
+        {
+          id: "calendar",
+          label: "Connect your calendar",
+          done: s.integrations.some(
+            (i) => (i.id === "gcal" || i.id === "mscal") && i.state === "connected",
+          ),
+          to: "/connections",
+          required: false,
+        },
       ],
     },
     {
@@ -92,9 +172,27 @@ export function milestones(s: JourneyInput): Milestone[] {
       title: "Supporting proactively",
       description: "Routines and proactive help are switched on.",
       steps: [
-        { id: "suggestions", label: "Turn on proactive suggestions", done: proactive && s.preferences.notifications.channels.insights, to: proactive ? "/notifications" : "/plans", required: false },
-        { id: "learning", label: "Keep learning switched on", done: !s.learningPaused, to: "/brain", required: false },
-        { id: "memory", label: "Confirm something Trinity learned", done: s.memories.some((m) => m.provenance === "confirmed_fact"), to: "/brain", required: false },
+        {
+          id: "suggestions",
+          label: "Turn on proactive suggestions",
+          done: proactive && s.preferences.notifications.channels.insights,
+          to: proactive ? "/notifications" : "/plans",
+          required: false,
+        },
+        {
+          id: "learning",
+          label: "Keep learning switched on",
+          done: !s.learningPaused,
+          to: "/brain",
+          required: false,
+        },
+        {
+          id: "memory",
+          label: "Confirm something Trinity learned",
+          done: s.memories.some((m) => m.provenance === "confirmed_fact"),
+          to: "/brain",
+          required: false,
+        },
       ],
     },
     {
@@ -102,21 +200,50 @@ export function milestones(s: JourneyInput): Milestone[] {
       title: "Coordinating your life",
       description: "Personal and professional work run inside the permissions you approved.",
       steps: [
-        { id: "privacy", label: "Review an approval", done: s.decidedApprovals > 0, to: "/actions", required: true },
-        { id: "first_action", label: "Complete your first task with Trinity", done: s.completedActions > 0, to: "/commands", required: true },
-        { id: "business", label: "Add your current business", done: business && s.businesses.length > 0 && businessItems.length > 0 && personalItems.length > 0, to: business ? "/workspace/business" : "/plans", required: false },
+        {
+          id: "privacy",
+          label: "Review an approval",
+          done: s.decidedApprovals > 0,
+          to: "/actions",
+          required: true,
+        },
+        {
+          id: "first_action",
+          label: "Complete your first task with Trinity",
+          done: s.completedActions > 0,
+          to: "/commands",
+          required: true,
+        },
+        {
+          id: "business",
+          label: "Add your current business",
+          done:
+            business &&
+            s.businesses.length > 0 &&
+            businessItems.length > 0 &&
+            personalItems.length > 0,
+          to: business ? "/workspace/business" : "/plans",
+          required: false,
+        },
       ],
     },
   ];
 
   return groups.map((g) => {
     const done = g.steps.filter((x) => x.done).length;
-    return { ...g, status: done === g.steps.length ? "done" : done > 0 ? "in_progress" : "not_started" };
+    return {
+      ...g,
+      status: done === g.steps.length ? "done" : done > 0 ? "in_progress" : "not_started",
+    };
   });
 }
 
 /** The next useful setup steps, never a purchase. Dismissed ones stay hidden. */
-export function nextSuggestions(input: JourneyInput, dismissed: readonly string[], limit = 3): JourneyStep[] {
+export function nextSuggestions(
+  input: JourneyInput,
+  dismissed: readonly string[],
+  limit = 3,
+): JourneyStep[] {
   const steps = milestones(input).flatMap((m) => m.steps);
   const seen = new Set<string>();
   return [...steps.filter((x) => x.required), ...steps.filter((x) => !x.required)]
@@ -125,7 +252,10 @@ export function nextSuggestions(input: JourneyInput, dismissed: readonly string[
     .slice(0, limit);
 }
 
-export function activationChecklist(input: JourneyInput): { required: JourneyStep[]; optional: JourneyStep[] } {
+export function activationChecklist(input: JourneyInput): {
+  required: JourneyStep[];
+  optional: JourneyStep[];
+} {
   const steps = milestones(input).flatMap((m) => m.steps);
   return { required: steps.filter((x) => x.required), optional: steps.filter((x) => !x.required) };
 }

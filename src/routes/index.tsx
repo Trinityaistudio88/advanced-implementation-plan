@@ -5,7 +5,13 @@ import { Composer } from "@/assistant/Composer";
 import { ConversationView } from "@/assistant/Conversation";
 import { useAssistant } from "@/assistant/useAssistant";
 import { Button } from "@/components/ui/button";
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
 import { DemoTag, Pill, StateView, StatusDot } from "@/design-system/ui";
 import { activeScope, inScope } from "@/domain/context";
 import { commandById, type SmartCommand } from "@/domain/commands";
@@ -31,9 +37,17 @@ export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
       { title: "TRINITY ONE — One intelligence. Your entire life." },
-      { name: "description", content: "Your intelligence command center: talk to your assistant, see what needs attention and act with one tap." },
+      {
+        name: "description",
+        content:
+          "Your intelligence command center: talk to your assistant, see what needs attention and act with one tap.",
+      },
       { property: "og:title", content: "TRINITY ONE — One intelligence. Your entire life." },
-      { property: "og:description", content: "A personal AI operating system that learns, anticipates and acts with your authorization." },
+      {
+        property: "og:description",
+        content:
+          "A personal AI operating system that learns, anticipates and acts with your authorization.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -76,7 +90,8 @@ function Home() {
   const active = conversations.find((c) => c.id === activeId);
   const inChat = Boolean(active && (active.messages.length > 0 || busy));
   const primary = providers.find((p) => p.id === primaryId);
-  const business = context.mode === "business" ? businesses.find((b) => b.id === context.businessId) : null;
+  const business =
+    context.mode === "business" ? businesses.find((b) => b.id === context.businessId) : null;
   const pending = inScope(approvals, scope).filter((a) => a.status === "pending").length;
   const notifications = useApp((s) => s.preferences.notifications);
   const [clock, setClock] = useState<number | null>(null);
@@ -84,13 +99,20 @@ function Home() {
   // Home follows the same quiet hours, limits and switches as Today.
   const topInsights =
     hasFeature(tier, "insights.proactive") && clock !== null
-      ? deliverInsights(inScope(insights, scope), notifications, new Date(clock)).filter((d) => d.delivery === "show" && d.insight.status === "new").map((d) => d.insight).slice(0, 2)
+      ? deliverInsights(inScope(insights, scope), notifications, new Date(clock))
+          .filter((d) => d.delivery === "show" && d.insight.status === "new")
+          .map((d) => d.insight)
+          .slice(0, 2)
       : [];
   const history = inScope(conversations, scope).filter((c) => c.messages.length > 0);
 
   // What appears first follows the objectives the customer chose, through the one personalization model.
   const suggestions = useMemo(
-    () => personalize(objectives, tier, (id) => commandById(id)?.feature).commands.map((id) => commandById(id)).filter((c): c is SmartCommand => c !== undefined).slice(0, 5),
+    () =>
+      personalize(objectives, tier, (id) => commandById(id)?.feature)
+        .commands.map((id) => commandById(id))
+        .filter((c): c is SmartCommand => c !== undefined)
+        .slice(0, 5),
     [objectives, tier],
   );
 
@@ -114,7 +136,9 @@ function Home() {
       <Link to="/connections" className="rounded-full">
         <Pill tone={primary?.state === "connected" ? "success" : "neutral"}>
           <StatusDot level={primary?.state === "connected" ? "ok" : "off"} />
-          {primary ? `${primary.name} · ${t(STATE_LABEL[primary.state])}` : t("No AI provider connected")}
+          {primary
+            ? `${primary.name} · ${t(STATE_LABEL[primary.state])}`
+            : t("No AI provider connected")}
         </Pill>
       </Link>
       <Pill>{business ? business.name : t("Personal")}</Pill>
@@ -125,7 +149,12 @@ function Home() {
     return (
       <div className="flex min-h-[calc(100dvh-13rem)] flex-col lg:min-h-[calc(100dvh-8rem)]">
         <div className="mb-6 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3">
-          <Button variant="ghost" size="icon" aria-label={t("Back to overview")} onClick={() => services.assistant.openConversation(null)}>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={t("Back to overview")}
+            onClick={() => services.assistant.openConversation(null)}
+          >
             <ArrowLeft aria-hidden />
           </Button>
           <div className="flex min-w-0 items-center gap-3">
@@ -133,21 +162,37 @@ function Home() {
             <div className="min-w-0">
               <h1 className="truncate text-sm font-semibold">{assistant.name}</h1>
               <p className="truncate text-xs text-muted-foreground">
-                {paused ? t("Paused") : t(PULSE_LABELS[pulse])} · {business ? business.name : t("Personal")}
+                {paused ? t("Paused") : t(PULSE_LABELS[pulse])} ·{" "}
+                {business ? business.name : t("Personal")}
               </p>
             </div>
           </div>
           <div className="flex">
-            <Button variant="ghost" size="icon" aria-label={t("Conversation history")} onClick={() => setHistoryOpen(true)}>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={t("Conversation history")}
+              onClick={() => setHistoryOpen(true)}
+            >
               <History aria-hidden />
             </Button>
-            <Button variant="ghost" size="icon" aria-label={t("New conversation")} onClick={() => services.assistant.startConversation()} disabled={busy}>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={t("New conversation")}
+              onClick={() => services.assistant.startConversation()}
+              disabled={busy}
+            >
               <MessageSquarePlus aria-hidden />
             </Button>
           </div>
         </div>
         <div className="flex-1">
-          <ConversationView conversation={active} streaming={streaming} onAsk={(text) => void send(text)} />
+          <ConversationView
+            conversation={active}
+            streaming={streaming}
+            onAsk={(text) => void send(text)}
+          />
         </div>
         <div className="sticky bottom-20 z-20 mt-8 lg:bottom-4">
           <Composer busy={busy} onSend={(text, files) => void send(text, files)} onStop={stop} />
@@ -161,14 +206,20 @@ function Home() {
     <div className="mx-auto max-w-2xl">
       <section className="flex flex-col items-center text-center">
         <div className="mb-1">
-          <button type="button" onClick={() => setDemoPanel(true)} className="cursor-pointer rounded-full">
+          <button
+            type="button"
+            onClick={() => setDemoPanel(true)}
+            className="cursor-pointer rounded-full"
+          >
             <DemoTag>{t("Demonstration environment")}</DemoTag>
           </button>
         </div>
         <TrinityPulse className="w-60 max-w-[68vw] sm:w-72" />
         <h1 className="font-display -mt-3 text-3xl sm:text-[2.75rem]">{greeting}</h1>
         <p className="font-editorial mt-3 text-xl text-foreground/85 sm:text-2xl">
-          {pending > 0 ? t("{n} decisions are waiting for you.", { n: pending }) : t("Everything is in order.")}
+          {pending > 0
+            ? t("{n} decisions are waiting for you.", { n: pending })
+            : t("Everything is in order.")}
         </p>
         <div className="mt-5">{statusLine}</div>
       </section>
@@ -177,13 +228,25 @@ function Home() {
         <Composer busy={busy} onSend={(text, files) => void send(text, files)} onStop={stop} />
       </div>
 
-      <section aria-label={t("Suggested actions")} className="mt-5 flex flex-wrap justify-center gap-2">
+      <section
+        aria-label={t("Suggested actions")}
+        className="mt-5 flex flex-wrap justify-center gap-2"
+      >
         {suggestions.map((c) => (
-          <button key={c.id} type="button" onClick={() => openCommand(c.id)} disabled={busy} className="min-h-10 cursor-pointer rounded-full border border-border px-4 text-sm text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground disabled:opacity-50">
+          <button
+            key={c.id}
+            type="button"
+            onClick={() => openCommand(c.id)}
+            disabled={busy}
+            className="min-h-10 cursor-pointer rounded-full border border-border px-4 text-sm text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground disabled:opacity-50"
+          >
             {t(c.label)}
           </button>
         ))}
-        <Link to="/commands" className="inline-flex min-h-10 items-center rounded-full px-4 text-sm text-primary-text">
+        <Link
+          to="/commands"
+          className="inline-flex min-h-10 items-center rounded-full px-4 text-sm text-primary-text"
+        >
           {t("All commands")}
         </Link>
       </section>
@@ -194,16 +257,28 @@ function Home() {
           <DemoTag>{t("Sample data")}</DemoTag>
         </div>
         {pending > 0 ? (
-          <Link to="/actions" search={{ tab: "approvals" }} className="surface grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 p-5 transition-colors hover:border-primary/50">
+          <Link
+            to="/actions"
+            search={{ tab: "approvals" }}
+            className="surface grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 p-5 transition-colors hover:border-primary/50"
+          >
             <div className="min-w-0">
-              <p className="text-sm font-semibold">{t("{n} actions are waiting for your approval", { n: pending })}</p>
-              <p className="mt-1 text-sm text-muted-foreground">{t("Nothing runs until you decide.")}</p>
+              <p className="text-sm font-semibold">
+                {t("{n} actions are waiting for your approval", { n: pending })}
+              </p>
+              <p className="mt-1 text-sm text-muted-foreground">
+                {t("Nothing runs until you decide.")}
+              </p>
             </div>
             <ArrowRight className="size-4 text-primary-text" aria-hidden />
           </Link>
         ) : null}
         {topInsights.map((i) => (
-          <Link key={i.id} to="/today" className="surface grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 p-5 transition-colors hover:border-primary/50">
+          <Link
+            key={i.id}
+            to="/today"
+            className="surface grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 p-5 transition-colors hover:border-primary/50"
+          >
             <div className="min-w-0">
               <p className="text-sm font-semibold">{tx(i.noticed)}</p>
               <p className="mt-1 text-sm text-muted-foreground">{tx(i.action)}</p>
@@ -211,13 +286,22 @@ function Home() {
             <ArrowRight className="size-4 text-primary-text" aria-hidden />
           </Link>
         ))}
-        {pending === 0 && topInsights.length === 0 ? <StateView kind="empty" title={t("Nothing needs your attention")} description={t("New suggestions and approvals for this context will appear here.")} /> : null}
+        {pending === 0 && topInsights.length === 0 ? (
+          <StateView
+            kind="empty"
+            title={t("Nothing needs your attention")}
+            description={t("New suggestions and approvals for this context will appear here.")}
+          />
+        ) : null}
       </section>
 
       <section className="mt-12 grid gap-3">
         <div className="flex items-center justify-between">
           <h2 className="eyebrow">{t("Make Trinity more useful")}</h2>
-          <Link to="/journey" className="inline-flex min-h-6 items-center text-sm text-primary-text">
+          <Link
+            to="/journey"
+            className="inline-flex min-h-6 items-center text-sm text-primary-text"
+          >
             {t("Your journey")}
           </Link>
         </div>
@@ -234,14 +318,24 @@ function Home() {
           ) : null}
         </div>
         {history.length === 0 ? (
-          <StateView kind="empty" title={t("No conversations yet")} description={t("Ask {name} something above to begin.", { name: assistant.name })} />
+          <StateView
+            kind="empty"
+            title={t("No conversations yet")}
+            description={t("Ask {name} something above to begin.", { name: assistant.name })}
+          />
         ) : (
           <ul className="grid gap-1">
             {history.slice(0, 3).map((c) => (
               <li key={c.id}>
-                <button type="button" onClick={() => services.assistant.openConversation(c.id)} className="grid min-h-14 w-full cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-2xl px-4 text-left transition-colors hover:bg-secondary">
+                <button
+                  type="button"
+                  onClick={() => services.assistant.openConversation(c.id)}
+                  className="grid min-h-14 w-full cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-2xl px-4 text-left transition-colors hover:bg-secondary"
+                >
                   <span className="truncate text-sm">{c.title || t("Conversation")}</span>
-                  <span className="text-xs text-muted-foreground">{formatRelative(c.updatedAt, lang)}</span>
+                  <span className="text-xs text-muted-foreground">
+                    {formatRelative(c.updatedAt, lang)}
+                  </span>
                 </button>
               </li>
             ))}
@@ -253,7 +347,13 @@ function Home() {
   );
 }
 
-function HistorySheet({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+function HistorySheet({
+  open,
+  onOpenChange,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
   const { t, lang } = useI18n();
   const conversations = useApp((s) => s.conversations);
   const scope = useApp((s) => activeScope(s.context));
@@ -263,7 +363,9 @@ function HistorySheet({ open, onOpenChange }: { open: boolean; onOpenChange: (op
       <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-md">
         <SheetHeader className="text-left">
           <SheetTitle className="font-display text-2xl">{t("Conversation history")}</SheetTitle>
-          <SheetDescription>{t("Conversations from the current context, stored only in this browser.")}</SheetDescription>
+          <SheetDescription>
+            {t("Conversations from the current context, stored only in this browser.")}
+          </SheetDescription>
         </SheetHeader>
         <div className="mt-6">
           {history.length === 0 ? (
@@ -281,9 +383,16 @@ function HistorySheet({ open, onOpenChange }: { open: boolean; onOpenChange: (op
                     className="min-h-14 cursor-pointer rounded-2xl px-3 py-2 text-left transition-colors hover:bg-secondary"
                   >
                     <span className="block truncate text-sm">{c.title || t("Conversation")}</span>
-                    <span className="block text-xs text-muted-foreground">{formatRelative(c.updatedAt, lang)}</span>
+                    <span className="block text-xs text-muted-foreground">
+                      {formatRelative(c.updatedAt, lang)}
+                    </span>
                   </button>
-                  <Button variant="ghost" size="icon" aria-label={t("Delete conversation")} onClick={() => services.assistant.deleteConversation(c.id)}>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label={t("Delete conversation")}
+                    onClick={() => services.assistant.deleteConversation(c.id)}
+                  >
                     <Trash2 aria-hidden />
                   </Button>
                 </li>

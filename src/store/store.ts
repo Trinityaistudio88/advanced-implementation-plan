@@ -149,8 +149,17 @@ function migrateV1(fresh: AppState, old: Partial<AppState>): AppState {
     signedIn: old.signedIn ?? fresh.signedIn,
     customer: { ...fresh.customer, ...old.customer },
     assistant: { ...fresh.assistant, ...old.assistant, calibration: fresh.assistant.calibration },
-    preferences: { ...fresh.preferences, ...old.preferences, objectives: [], settingsLevel: "simple" },
-    license: { ...fresh.license, tier: old.license?.tier ?? fresh.license.tier, key: old.license?.key ?? fresh.license.key },
+    preferences: {
+      ...fresh.preferences,
+      ...old.preferences,
+      objectives: [],
+      settingsLevel: "simple",
+    },
+    license: {
+      ...fresh.license,
+      tier: old.license?.tier ?? fresh.license.tier,
+      key: old.license?.key ?? fresh.license.key,
+    },
     businesses: old.businesses ?? fresh.businesses,
   };
 }

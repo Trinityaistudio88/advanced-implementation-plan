@@ -34,9 +34,13 @@ export function AppRoot({ children }: { children: ReactNode }) {
       // Switch colors at once instead of fading through the previous theme.
       root.classList.add("theme-switching");
       root.classList.toggle("dark", dark);
-      requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove("theme-switching")));
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => root.classList.remove("theme-switching")),
+      );
     }
-    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#000000" : "#f4f3ef");
+    document
+      .querySelector('meta[name="theme-color"]')
+      ?.setAttribute("content", dark ? "#000000" : "#f4f3ef");
     // "system" leaves the decision to the device; an explicit choice overrides it either way.
     if (motion === "system") delete root.dataset["motion"];
     else root.dataset["motion"] = motion;

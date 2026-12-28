@@ -1,14 +1,35 @@
 import type { MemoryCategory } from "@/domain/types";
 
 export const CATEGORY_META: Record<MemoryCategory, { label: string; description: string }> = {
-  identity: { label: "Identity", description: "Who you are and the personal context you chose to share." },
-  preference: { label: "Preferences", description: "Communication style, working habits, tools and recurring choices." },
-  relationship: { label: "Relationships", description: "People and professional contacts you authorized Trinity to remember." },
-  episodic: { label: "Episodes", description: "Past conversations, experiences and relevant events." },
-  procedural: { label: "Procedures", description: "Your routines and the way you like things done." },
+  identity: {
+    label: "Identity",
+    description: "Who you are and the personal context you chose to share.",
+  },
+  preference: {
+    label: "Preferences",
+    description: "Communication style, working habits, tools and recurring choices.",
+  },
+  relationship: {
+    label: "Relationships",
+    description: "People and professional contacts you authorized Trinity to remember.",
+  },
+  episodic: {
+    label: "Episodes",
+    description: "Past conversations, experiences and relevant events.",
+  },
+  procedural: {
+    label: "Procedures",
+    description: "Your routines and the way you like things done.",
+  },
   goal: { label: "Goals", description: "Short-term objectives, long-term ambitions and progress." },
-  business: { label: "Business", description: "Company knowledge, projects and commercial context you authorized." },
-  feedback: { label: "Feedback", description: "Suggestions you accepted or rejected, and your corrections." },
+  business: {
+    label: "Business",
+    description: "Company knowledge, projects and commercial context you authorized.",
+  },
+  feedback: {
+    label: "Feedback",
+    description: "Suggestions you accepted or rejected, and your corrections.",
+  },
 };
 
 export const CYCLE: { name: string; description: string }[] = [

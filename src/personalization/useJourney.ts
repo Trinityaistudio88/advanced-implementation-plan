@@ -16,6 +16,8 @@ export function useJourneyInput(): JourneyInput {
     businesses: useApp((s) => s.businesses),
     learningPaused: useApp((s) => s.learning.paused),
     decidedApprovals: useApp((s) => s.approvals.filter((a) => a.status !== "pending").length),
-    completedActions: useApp((s) => s.actions.filter((a) => a.status === "completed_verified").length),
+    completedActions: useApp(
+      (s) => s.actions.filter((a) => a.status === "completed_verified").length,
+    ),
   };
 }

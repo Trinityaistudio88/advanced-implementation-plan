@@ -9,8 +9,10 @@ import { PULSE_LABELS, PULSE_SPECS, type PulseSpec } from "./states";
 const TAU = Math.PI * 2;
 const KEYS = Object.keys(PULSE_SPECS.idle) as (keyof PulseSpec)[];
 
-const mix = (a: RGB, c: RGB, t: number) => [a[0] + (c[0] - a[0]) * t, a[1] + (c[1] - a[1]) * t, a[2] + (c[2] - a[2]) * t] as const;
-const rgba = (c: readonly [number, number, number], a: number) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${Math.max(0, Math.min(1, a))})`;
+const mix = (a: RGB, c: RGB, t: number) =>
+  [a[0] + (c[0] - a[0]) * t, a[1] + (c[1] - a[1]) * t, a[2] + (c[2] - a[2]) * t] as const;
+const rgba = (c: readonly [number, number, number], a: number) =>
+  `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${Math.max(0, Math.min(1, a))})`;
 
 /** Deterministic particle field, so no random numbers are needed at render time. */
 const PARTICLES = Array.from({ length: 46 }, (_, i) => {
@@ -18,18 +20,35 @@ const PARTICLES = Array.from({ length: 46 }, (_, i) => {
     const x = Math.sin(i * 127.1 + n * 311.7) * 43758.5453;
     return x - Math.floor(x);
   };
-  return { angle: f(1) * TAU, tilt: f(2) * 0.9 + 0.1, phase: f(3) * TAU, size: f(4) * 1.4 + 0.5, lane: f(5) };
+  return {
+    angle: f(1) * TAU,
+    tilt: f(2) * 0.9 + 0.1,
+    phase: f(3) * TAU,
+    size: f(4) * 1.4 + 0.5,
+    lane: f(5),
+  };
 });
 
-function draw(ctx: CanvasRenderingContext2D, size: number, t: number, s: PulseSpec, phase: { drift: number; orbit: number; arc: number; ring: number }, maxParticles: number) {
+function draw(
+  ctx: CanvasRenderingContext2D,
+  size: number,
+  t: number,
+  s: PulseSpec,
+  phase: { drift: number; orbit: number; arc: number; ring: number },
+  maxParticles: number,
+) {
   const cx = size / 2;
   const cy = size / 2;
   const core = mix(ORB.core, ORB.ash, s.ash);
   const hot = mix(ORB.hot, ORB.ashHot, s.ash);
   const ember = mix(ORB.ember, ORB.ashEmber, s.ash);
-  const flick = s.flicker > 0 ? 1 - s.flicker * 0.35 * Math.max(0, Math.sin(t * 9.3) * Math.sin(t * 3.1 + 1)) : 1;
+  const flick =
+    s.flicker > 0
+      ? 1 - s.flicker * 0.35 * Math.max(0, Math.sin(t * 9.3) * Math.sin(t * 3.1 + 1))
+      : 1;
   const bright = s.brightness * flick;
-  const voice = s.voice * (0.5 + 0.5 * Math.sin(t * 9) * Math.sin(t * 5.3 + 0.7) + 0.25 * Math.sin(t * 17));
+  const voice =
+    s.voice * (0.5 + 0.5 * Math.sin(t * 9) * Math.sin(t * 5.3 + 0.7) + 0.25 * Math.sin(t * 17));
   const breathe = 1 + s.breatheDepth * Math.sin(t * TAU * s.breatheRate) + voice * 0.035;
   const R = size * 0.26 * breathe;
 
@@ -117,7 +136,14 @@ function draw(ctx: CanvasRenderingContext2D, size: number, t: number, s: PulseSp
   }
   ctx.globalCompositeOperation = "source-over";
   // Glass highlight.
-  const hl = ctx.createRadialGradient(cx - R * 0.35, cy - R * 0.5, 0, cx - R * 0.35, cy - R * 0.5, R * 0.6);
+  const hl = ctx.createRadialGradient(
+    cx - R * 0.35,
+    cy - R * 0.5,
+    0,
+    cx - R * 0.35,
+    cy - R * 0.5,
+    R * 0.6,
+  );
   hl.addColorStop(0, "rgba(255,255,255,0.22)");
   hl.addColorStop(1, "rgba(255,255,255,0)");
   ctx.fillStyle = hl;
@@ -214,7 +240,14 @@ export function TrinityPulse({ state, className, showLabel = false }: TrinityPul
 
     const still = () => {
       Object.assign(spec, targetRef.current);
-      draw(ctx, size, 2.4, { ...spec, voice: 0, flicker: 0 }, { drift: 1.2, orbit: 0.8, arc: -1, ring: 0.35 }, maxParticles);
+      draw(
+        ctx,
+        size,
+        2.4,
+        { ...spec, voice: 0, flicker: 0 },
+        { drift: 1.2, orbit: 0.8, arc: -1, ring: 0.35 },
+        maxParticles,
+      );
     };
 
     const tick = (now: number) => {
@@ -274,7 +307,13 @@ export function TrinityPulse({ state, className, showLabel = false }: TrinityPul
   const label = t(PULSE_LABELS[current]);
   return (
     <div className={cn("flex flex-col items-center", className)}>
-      <div ref={wrapRef} role="img" aria-label={`TRINITY PULSE — ${label}`} data-pulse-state={current} className="aspect-square w-full">
+      <div
+        ref={wrapRef}
+        role="img"
+        aria-label={`TRINITY PULSE — ${label}`}
+        data-pulse-state={current}
+        className="aspect-square w-full"
+      >
         <canvas ref={canvasRef} aria-hidden className="size-full" />
       </div>
       {showLabel ? (

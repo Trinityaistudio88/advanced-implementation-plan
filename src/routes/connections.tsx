@@ -15,19 +15,34 @@ import { openUpgrade } from "@/shell/ui-store";
 import { useApp } from "@/store/store";
 
 const TABS: IntegrationCategory[] = ["ai", "productivity", "communication", "business", "device"];
-const TAB_LABEL: Record<IntegrationCategory, string> = { ai: "AI intelligence", productivity: "Productivity", communication: "Communication", business: "Business", device: "Device and home" };
+const TAB_LABEL: Record<IntegrationCategory, string> = {
+  ai: "AI intelligence",
+  productivity: "Productivity",
+  communication: "Communication",
+  business: "Business",
+  device: "Device and home",
+};
 
 export const Route = createFileRoute("/connections")({
   validateSearch: (search: Record<string, unknown>): { tab?: IntegrationCategory } => {
     const tab = search["tab"];
-    return TABS.includes(tab as IntegrationCategory) && tab !== "ai" ? { tab: tab as IntegrationCategory } : {};
+    return TABS.includes(tab as IntegrationCategory) && tab !== "ai"
+      ? { tab: tab as IntegrationCategory }
+      : {};
   },
   head: () => ({
     meta: [
       { title: "Connections — TRINITY ONE" },
-      { name: "description", content: "Connect AI providers and the apps you use. Every connection explains its permissions and can be disconnected at any time." },
+      {
+        name: "description",
+        content:
+          "Connect AI providers and the apps you use. Every connection explains its permissions and can be disconnected at any time.",
+      },
       { property: "og:title", content: "Connections — TRINITY ONE" },
-      { property: "og:description", content: "AI providers and app integrations, each with clear permissions." },
+      {
+        property: "og:description",
+        content: "AI providers and app integrations, each with clear permissions.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -46,7 +61,10 @@ function IntegrationCard({ integration }: { integration: IntegrationConnection }
     setBusy(true);
     const result = await services.integrations.connect(integration.id);
     setBusy(false);
-    if (result.ok) toast.success(t("{name} shown as connected", { name: integration.name }), { description: t("Demonstration only: no account was authorized and nothing was read.") });
+    if (result.ok)
+      toast.success(t("{name} shown as connected", { name: integration.name }), {
+        description: t("Demonstration only: no account was authorized and nothing was read."),
+      });
   };
 
   return (
@@ -56,9 +74,19 @@ function IntegrationCard({ integration }: { integration: IntegrationConnection }
         {state === "planned" ? (
           <Pill>{t("Planned")}</Pill>
         ) : (
-          <Pill tone={state === "connected" ? "success" : state === "expired" ? "warning" : "neutral"}>
-            <StatusDot level={state === "connected" ? "ok" : state === "expired" ? "attention" : "off"} />
-            {t({ connected: "Connected", disconnected: "Not connected", expired: "Connection expired" }[state])}
+          <Pill
+            tone={state === "connected" ? "success" : state === "expired" ? "warning" : "neutral"}
+          >
+            <StatusDot
+              level={state === "connected" ? "ok" : state === "expired" ? "attention" : "off"}
+            />
+            {t(
+              {
+                connected: "Connected",
+                disconnected: "Not connected",
+                expired: "Connection expired",
+              }[state],
+            )}
           </Pill>
         )}
       </div>
@@ -86,12 +114,24 @@ function IntegrationCard({ integration }: { integration: IntegrationConnection }
         </div>
         <div>
           <dt className="text-xs text-muted-foreground">{t("Last successful synchronization")}</dt>
-          <dd className="mt-0.5">{integration.lastSync ? formatDate(integration.lastSync, lang, { dateStyle: "medium", timeStyle: "short" }) : t("None yet — nothing has been synchronized")}</dd>
+          <dd className="mt-0.5">
+            {integration.lastSync
+              ? formatDate(integration.lastSync, lang, { dateStyle: "medium", timeStyle: "short" })
+              : t("None yet — nothing has been synchronized")}
+          </dd>
         </div>
       </dl>
       <div className="mt-5 flex flex-wrap gap-2">
         {!unlocked ? (
-          <Button size="sm" variant="outline" onClick={() => openUpgrade(integration.minTier === "omni" ? "orchestration.advanced" : "integrations.expanded")}>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() =>
+              openUpgrade(
+                integration.minTier === "omni" ? "orchestration.advanced" : "integrations.expanded",
+              )
+            }
+          >
             {t("Included in {tier}", { tier: TIER_NAME[integration.minTier] })}
           </Button>
         ) : state === "planned" ? (
@@ -100,10 +140,18 @@ function IntegrationCard({ integration }: { integration: IntegrationConnection }
           </Button>
         ) : state === "connected" ? (
           <>
-            <Button size="sm" variant="outline" onClick={() => services.integrations.disconnect(integration.id)}>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => services.integrations.disconnect(integration.id)}
+            >
               {t("Disconnect")}
             </Button>
-            <Button size="sm" variant="ghost" onClick={() => services.integrations.simulateExpiry(integration.id)}>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => services.integrations.simulateExpiry(integration.id)}
+            >
               {t("Preview expired state")}
             </Button>
           </>
@@ -112,7 +160,11 @@ function IntegrationCard({ integration }: { integration: IntegrationConnection }
             <Button size="sm" onClick={connect} disabled={busy}>
               {busy ? t("Connecting…") : t("Reconnect")}
             </Button>
-            <Button size="sm" variant="outline" onClick={() => services.integrations.disconnect(integration.id)}>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => services.integrations.disconnect(integration.id)}
+            >
               {t("Disconnect")}
             </Button>
           </>
@@ -135,11 +187,26 @@ function Connections() {
 
   return (
     <>
-      <PageHeader eyebrow={t("Connections")} title={t("What your assistant can reach")} demo description={t("Connections are simulated in this release: no account is authorized, no credential is requested and nothing is read from any service.")} />
-      <TabStrip label={t("Connection categories")} value={tab} onChange={(id) => void navigate({ to: ".", search: id === "ai" ? {} : { tab: id } })} tabs={TABS.map((id) => ({ id, label: t(TAB_LABEL[id]) }))} />
+      <PageHeader
+        eyebrow={t("Connections")}
+        title={t("What your assistant can reach")}
+        demo
+        description={t(
+          "Connections are simulated in this release: no account is authorized, no credential is requested and nothing is read from any service.",
+        )}
+      />
+      <TabStrip
+        label={t("Connection categories")}
+        value={tab}
+        onChange={(id) => void navigate({ to: ".", search: id === "ai" ? {} : { tab: id } })}
+        tabs={TABS.map((id) => ({ id, label: t(TAB_LABEL[id]) }))}
+      />
       {tab === "ai" ? (
         <>
-          <Section title={t("AI providers")} description={t("Each card says what connecting it requires.")}>
+          <Section
+            title={t("AI providers")}
+            description={t("Each card says what connecting it requires.")}
+          >
             <ProviderCards />
           </Section>
           <Section title={t("Provider configuration")}>

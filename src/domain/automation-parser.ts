@@ -21,12 +21,20 @@ const WORDS = {
     priorities: "Priority list",
     briefing: "Briefing",
     reminder: "Reminder",
-    usage: (n: number) => `${n} assistant step${n === 1 ? "" : "s"} per run. Usage is not measured in the demonstration.`,
+    usage: (n: number) =>
+      `${n} assistant step${n === 1 ? "" : "s"} per run. Usage is not measured in the demonstration.`,
     error: "Retries up to 3 times with increasing delays, then pauses safely and notifies you.",
     quiet: "Skips notifications during quiet hours",
     paused: "Does not run while the emergency pause is on",
     step: "Carry out the request",
-    integ: { calendar: "Calendar", email: "Email", drive: "Documents", telegram: "Telegram", crm: "CRM", tasks: "Tasks" },
+    integ: {
+      calendar: "Calendar",
+      email: "Email",
+      drive: "Documents",
+      telegram: "Telegram",
+      crm: "CRM",
+      tasks: "Tasks",
+    },
     days: ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"],
   },
   es: {
@@ -46,12 +54,21 @@ const WORDS = {
     priorities: "Lista de prioridades",
     briefing: "Informe",
     reminder: "Recordatorio",
-    usage: (n: number) => `${n} paso${n === 1 ? "" : "s"} del asistente por ejecución. El uso no se mide en la demostración.`,
-    error: "Reintenta hasta 3 veces con esperas crecientes; después se pausa de forma segura y te avisa.",
+    usage: (n: number) =>
+      `${n} paso${n === 1 ? "" : "s"} del asistente por ejecución. El uso no se mide en la demostración.`,
+    error:
+      "Reintenta hasta 3 veces con esperas crecientes; después se pausa de forma segura y te avisa.",
     quiet: "Omite notificaciones durante las horas de silencio",
     paused: "No se ejecuta mientras la pausa de emergencia está activa",
     step: "Realizar la solicitud",
-    integ: { calendar: "Calendario", email: "Correo", drive: "Documentos", telegram: "Telegram", crm: "CRM", tasks: "Tareas" },
+    integ: {
+      calendar: "Calendario",
+      email: "Correo",
+      drive: "Documentos",
+      telegram: "Telegram",
+      crm: "CRM",
+      tasks: "Tareas",
+    },
     days: ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"],
   },
 } as const;
@@ -101,8 +118,14 @@ export function parseAutomation(prompt: string, lang: Lang = "en"): AutomationDr
   const text = prompt.trim().replace(/\s+/g, " ");
 
   let cadence: string | null = null;
-  if (/\b(every weekday|weekdays|each weekday|d[ií]as? laborables?|entre semana)\b/i.test(text)) cadence = w.weekday;
-  else if (/\b(every day|daily|each day|every morning|every evening|cada d[ií]a|diariamente|todas las ma[nñ]anas|todos los d[ií]as)\b/i.test(text)) cadence = w.daily;
+  if (/\b(every weekday|weekdays|each weekday|d[ií]as? laborables?|entre semana)\b/i.test(text))
+    cadence = w.weekday;
+  else if (
+    /\b(every day|daily|each day|every morning|every evening|cada d[ií]a|diariamente|todas las ma[nñ]anas|todos los d[ií]as)\b/i.test(
+      text,
+    )
+  )
+    cadence = w.daily;
   else if (/\b(every month|monthly|cada mes|mensual)/i.test(text)) cadence = w.monthly;
   else {
     const dayIndex = DAY_PATTERNS.findIndex((p) => p.test(text));
@@ -127,7 +150,9 @@ export function parseAutomation(prompt: string, lang: Lang = "en"): AutomationDr
     .map(capitalize);
   if (steps.length === 0) steps.push(w.step);
 
-  const integrations = INTEGRATION_PATTERNS.filter(([, p]) => p.test(text)).map(([k]) => w.integ[k]);
+  const integrations = INTEGRATION_PATTERNS.filter(([, p]) => p.test(text)).map(
+    ([k]) => w.integ[k],
+  );
   const sensitiveSteps = steps.filter((s) => isSensitive(classifyRequest(s)));
 
   const outputs: string[] = [];

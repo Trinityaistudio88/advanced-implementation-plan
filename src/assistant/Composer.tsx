@@ -19,7 +19,17 @@ export interface Attachment {
 /** Set when a message is sent, so the message box keeps focus when the screen switches to the conversation. */
 let keepFocus = false;
 
-export function Composer({ busy, onSend, onStop, className }: { busy: boolean; onSend: (text: string, attachments: Attachment[]) => void; onStop: () => void; className?: string }) {
+export function Composer({
+  busy,
+  onSend,
+  onStop,
+  className,
+}: {
+  busy: boolean;
+  onSend: (text: string, attachments: Attachment[]) => void;
+  onStop: () => void;
+  className?: string;
+}) {
   const { t } = useI18n();
   const name = useApp((s) => s.assistant.name);
   const voiceEnabled = useApp((s) => s.assistant.voice.enabled);
@@ -48,7 +58,9 @@ export function Composer({ busy, onSend, onStop, className }: { busy: boolean; o
 
   const addFiles = (list: FileList | null) => {
     if (!list) return;
-    setFiles((cur) => [...cur, ...Array.from(list).map((f) => ({ name: f.name, size: f.size }))].slice(0, 5));
+    setFiles((cur) =>
+      [...cur, ...Array.from(list).map((f) => ({ name: f.name, size: f.size }))].slice(0, 5),
+    );
   };
 
   const voice = () => {
@@ -59,7 +71,11 @@ export function Composer({ busy, onSend, onStop, className }: { busy: boolean; o
     if (listening) return;
     setListening(true);
     services.assistant.setPulse("listening");
-    toast(t("Voice demonstration"), { description: t("The microphone is not used in this release. A sample request is entered for you.") });
+    toast(t("Voice demonstration"), {
+      description: t(
+        "The microphone is not used in this release. A sample request is entered for you.",
+      ),
+    });
     window.setTimeout(() => {
       setListening(false);
       services.assistant.setPulse(paused ? "offline" : "idle");
@@ -70,7 +86,10 @@ export function Composer({ busy, onSend, onStop, className }: { busy: boolean; o
 
   return (
     <form
-      className={cn("surface rounded-[1.75rem] p-2 shadow-float has-[textarea:focus-visible]:outline-2 has-[textarea:focus-visible]:outline-offset-2 has-[textarea:focus-visible]:outline-ring", className)}
+      className={cn(
+        "surface rounded-[1.75rem] p-2 shadow-float has-[textarea:focus-visible]:outline-2 has-[textarea:focus-visible]:outline-offset-2 has-[textarea:focus-visible]:outline-ring",
+        className,
+      )}
       onSubmit={(e) => {
         e.preventDefault();
         submit();
@@ -79,9 +98,17 @@ export function Composer({ busy, onSend, onStop, className }: { busy: boolean; o
       {files.length ? (
         <ul className="flex flex-wrap gap-1.5 px-2 pb-1 pt-2">
           {files.map((f, i) => (
-            <li key={`${f.name}-${i}`} className="inline-flex items-center gap-1.5 rounded-full bg-secondary py-1 pl-3 pr-1 text-xs">
+            <li
+              key={`${f.name}-${i}`}
+              className="inline-flex items-center gap-1.5 rounded-full bg-secondary py-1 pl-3 pr-1 text-xs"
+            >
               <span className="max-w-40 truncate">{f.name}</span>
-              <button type="button" aria-label={t("Remove {name}", { name: f.name })} onClick={() => setFiles((cur) => cur.filter((_, j) => j !== i))} className="flex size-6 cursor-pointer items-center justify-center rounded-full hover:bg-accent">
+              <button
+                type="button"
+                aria-label={t("Remove {name}", { name: f.name })}
+                onClick={() => setFiles((cur) => cur.filter((_, j) => j !== i))}
+                className="flex size-6 cursor-pointer items-center justify-center rounded-full hover:bg-accent"
+              >
                 <X className="size-3" aria-hidden />
               </button>
             </li>
@@ -108,20 +135,65 @@ export function Composer({ busy, onSend, onStop, className }: { busy: boolean; o
       />
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center">
-          <input ref={fileRef} type="file" multiple hidden onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
-          <input ref={cameraRef} type="file" accept="image/*" capture="environment" hidden onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
-          <Button type="button" variant="ghost" size="icon" aria-label={t("Attach a file")} onClick={() => fileRef.current?.click()}>
+          <input
+            ref={fileRef}
+            type="file"
+            multiple
+            hidden
+            onChange={(e) => {
+              addFiles(e.target.files);
+              e.target.value = "";
+            }}
+          />
+          <input
+            ref={cameraRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            hidden
+            onChange={(e) => {
+              addFiles(e.target.files);
+              e.target.value = "";
+            }}
+          />
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label={t("Attach a file")}
+            onClick={() => fileRef.current?.click()}
+          >
             <Paperclip aria-hidden />
           </Button>
-          <Button type="button" variant="ghost" size="icon" aria-label={t("Take or choose a photo")} onClick={() => cameraRef.current?.click()}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label={t("Take or choose a photo")}
+            onClick={() => cameraRef.current?.click()}
+          >
             <Camera aria-hidden />
           </Button>
-          <Button type="button" variant="ghost" size="icon" aria-label={t("Voice (demonstration)")} aria-pressed={listening} onClick={voice} className={cn(listening && "text-primary-text")}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label={t("Voice (demonstration)")}
+            aria-pressed={listening}
+            onClick={voice}
+            className={cn(listening && "text-primary-text")}
+          >
             <Mic aria-hidden />
           </Button>
         </div>
         {busy ? (
-          <Button type="button" size="icon" variant="secondary" aria-label={t("Stop")} onClick={onStop}>
+          <Button
+            type="button"
+            size="icon"
+            variant="secondary"
+            aria-label={t("Stop")}
+            onClick={onStop}
+          >
             <Square aria-hidden />
           </Button>
         ) : (
