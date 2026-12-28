@@ -311,3 +311,16 @@ test("suggestions come only from the customer's own repeated requests", async ()
   ]);
   expect((await api(other, "/suggestions")).body.suggestions).toEqual([]);
 });
+
+test("a run due within the same millisecond is claimed", async () => {
+  const who = await fixture();
+  const { id } = await publish(who, template("morning_briefing"));
+  await runIt(who, id);
+  // Postgres keeps microseconds and the worker's clock does not.
+  await scoped(
+    db,
+    who,
+    async (tx) => tx`UPDATE workflow_runs SET wake_at='2030-01-01T00:00:00.123456Z'`,
+  );
+  expect(await tick(who, new Date("2030-01-01T00:00:00.123Z"))).toBe(1);
+});
