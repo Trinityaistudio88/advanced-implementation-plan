@@ -6,7 +6,14 @@ import type { PackageState } from "../../src/domain/workflow/plugin-dependencies
 export async function packageStates(tx: SQL): Promise<PackageState[]> {
   const rows = await tx`SELECT p.id,p.key,p.version,p.enabled,v.digest,v.manifest
     FROM plugins p JOIN plugin_versions v ON p.id=v.plugin_id AND p.version=v.version`;
-  return rows.map((r) => {
+  return rows.map((r: {
+    id: string;
+    key: string;
+    version: string;
+    digest: string;
+    enabled: boolean;
+    manifest: unknown;
+  }) => {
     const parsed = parsePlugin(
       typeof r.manifest === "string" ? JSON.parse(r.manifest) : r.manifest,
     );
