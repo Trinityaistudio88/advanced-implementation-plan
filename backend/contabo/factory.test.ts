@@ -67,6 +67,42 @@ test("an automation writes versioned documents that only its tenant can read", a
   ).toBe(400);
 });
 
+test("interactive documents validate their declared structure and keep historical MIME stable", async () => {
+  const who = await fixture();
+  const other = await fixture();
+  const draft = {
+    format: "trinity.artifact/1",
+    title: "Report",
+    kind: "table",
+    columns: ["Amount"],
+    rows: [[10]],
+  };
+  const path = "/v1/artifacts";
+  const form = { name: "Interactive", mime: "application/json", content: JSON.stringify(draft) };
+  const first = await call(artifacts, who, path, form);
+  expect(first.status).toBe(201);
+  expect(
+    (
+      await call(artifacts, who, path, {
+        ...form,
+        content: JSON.stringify({ ...draft, script: "alert(1)" }),
+      })
+    ).body.code,
+  ).toBe("invalid_interactive_artifact");
+  expect((await call(artifacts, who, path, { ...form, mime: "text/html" })).body.code).toBe(
+    "artifact_type_changed",
+  );
+  expect((await call(artifacts, other, path + "/" + first.body.id)).status).toBe(404);
+  const second = await call(artifacts, who, path, {
+    ...form,
+    content: JSON.stringify({ ...draft, rows: [[20]] }),
+  });
+  expect(second.body.version).toBe(2);
+  const opened = await call(artifacts, who, path + "/" + first.body.id);
+  expect(opened.body.versions).toHaveLength(2);
+  expect(opened.body.artifact.mime).toBe("application/json");
+});
+
 const skill = (name: string, message: string) => ({
   format: "trinity.skill/1",
   name,
