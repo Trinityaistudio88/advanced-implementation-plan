@@ -30,6 +30,7 @@ export function LivePlugins({
   const [list, setList] = useState<Installed[] | null>(null);
   const [pending, setPending] = useState<PluginManifest | null>(null);
   const [error, setError] = useState("");
+  const [review, setReview] = useState<{ reviewDigest: string; skills: unknown[] } | null>(null);
   const load = async () => setList((await callApi("plugins")).plugins);
   const act = (work: () => Promise<unknown>) =>
     void run(async () => {
@@ -52,6 +53,8 @@ export function LivePlugins({
             accept="application/json,.json"
             disabled={busy || !canWrite}
             onChange={(e) => {
+              setReview(null);
+              setPending(null);
               const file = e.target.files?.[0];
               e.target.value = "";
               if (!file || file.size > 64_000) return setError(file ? "invalid_plugin" : "");
@@ -62,6 +65,7 @@ export function LivePlugins({
                   setError(parsed.ok ? "" : parsed.error);
                 } catch {
                   setPending(null);
+                  setReview(null);
                   setError("invalid_plugin");
                 }
               });
@@ -80,14 +84,34 @@ export function LivePlugins({
                 tools: pending.permissions.join(", ") || t("none"),
               })}
             </p>
+            {!review && (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy || !canWrite}
+                onClick={() =>
+                  void run(async () =>
+                    setReview(await callApi("plugins/inspect", { manifest: pending })),
+                  )
+                }
+              >
+                {t("Inspect package execution and permissions")}
+              </Button>
+            )}
+            {review && (
+              <pre className="overflow-auto whitespace-pre-wrap break-all text-xs">
+                {JSON.stringify(review.skills, null, 2)}
+              </pre>
+            )}
             <Button
               size="sm"
-              disabled={busy}
+              disabled={busy || !canWrite || !review}
               onClick={() =>
                 act(async () => {
                   await callApi("plugins", {
                     manifest: pending,
                     permissions: pending.permissions,
+                    reviewDigest: review?.reviewDigest,
                   });
                   setPending(null);
                 })

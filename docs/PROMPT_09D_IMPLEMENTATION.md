@@ -47,7 +47,7 @@ rebuilt per request (O(capabilities + 90 days of actions)).
 | 9 Integration catalog                    | PARTIAL                         | 18 entries with real status and an expandable detail (category, purpose, how to connect, matching actions). No account or usage history per entry.                                                                                                  |
 | 10 Plugin engine                         | PARTIAL                         | Install, permission confirmation (running code must be declared), digest, update, rollback, switch off. Code runs only inside the sandbox. No publisher signatures.                                                                                 |
 | 11 GitHub importer                       | PARTIAL                         | Public metadata, licence and risk report. It does not audit source or vulnerabilities, and imports nothing.                                                                                                                                         |
-| 12 Hermes                                | IMPLEMENTED — NOT LIVE VERIFIED | Connect a Hermes API server: start (needs confirmation), check and stop a task. Built from its published API; no Hermes instance was available.                                                                                                     |
+| 12 Hermes                                | IMPLEMENTED — NOT LIVE VERIFIED | Guarded remote run adapter (see PROMPT_09D_CONTINUATION.md): all operations off until enabled, exact approval for changes, starts only when the operator commissions one workspace and endpoint. No Hermes instance was available.                  |
 | 13 Interoperability                      | PARTIAL                         | n8n import with report, signed webhooks, MCP, OpenAPI 3 import in JSON or YAML (bearer or header key; up to 50 operations; skipped ones are listed).                                                                                                |
 | 14 Template library                      | VERIFIED                        | 12 publishable templates in 5 categories. They use built-in steps only.                                                                                                                                                                             |
 | 15 Composition                           | VERIFIED                        | Existing sub-automation steps with depth limits and validation.                                                                                                                                                                                     |
@@ -95,5 +95,5 @@ previous build; the new tables and columns can stay.
 
 ## Checks
 
-251 frontend tests, 138 backend tests on 19 files (action and browser tests included), type check, lint (0 errors), production
+256 frontend tests, 145 backend tests on 19 files (action and browser tests included), type check, lint (0 errors), production
 build, upgrade rehearsal from the previous main, simulated phone walk-through.

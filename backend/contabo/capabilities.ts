@@ -1,5 +1,6 @@
 /** Read-only composition of the capability registry, plus two analyses that change nothing. */
 import type { SQL } from "bun";
+import { canStartHermes } from "./hermes";
 import { CONNECTORS, isProvider, type Connector } from "../../src/domain/actions/connectors";
 import { mcpRisk, TOOLS } from "../../src/domain/actions/registry";
 import { CATALOG } from "../../src/domain/capabilities/catalog";
@@ -7,13 +8,16 @@ import {
   analyzeGap,
   discover,
   statusOf,
+  usable,
   type Capability,
 } from "../../src/domain/capabilities/registry";
 import { assessRepository, repositorySlug } from "../../src/domain/capabilities/repository";
 import type { Definition } from "../../src/domain/workflow/graph";
 import { describeSkill } from "../../src/domain/workflow/skill";
 import type { StoredTool } from "./action-engine";
-import { scoped } from "./gateway";
+import { inferenceConfiguration, scoped } from "./gateway";
+import { isBlocked, modelPreferences } from "./model-preferences";
+import { pluginSkillRevoked } from "./studio-policy";
 import { workerHealth } from "./health";
 import type { OperationIdentity } from "./operations";
 import { listSkills } from "./studio-skills";
@@ -43,7 +47,7 @@ const base = {
   fallbacks: [] as string[],
 };
 
-export async function registry(tx: SQL): Promise<Capability[]> {
+export async function registry(tx: SQL, workspaceId?: string): Promise<Capability[]> {
   const alive = Object.fromEntries(
     (await workerHealth(tx)).map((w: { name: string; alive: boolean }) => [w.name, w.alive]),
   );
@@ -67,6 +71,13 @@ export async function registry(tx: SQL): Promise<Capability[]> {
       count(*) FILTER (WHERE status IN ('released','review'))::int AS failed
     FROM inference_runs WHERE created_at>now()-interval '30 days'`;
 
+  // Studio and its specialist agents call complete() without a model id by default.
+  // A BYOK credential alone does not provide that default route.
+  const preferences = await modelPreferences(tx);
+  const modelReady = (inferenceConfiguration()?.models ?? []).some(
+    (model) => !isBlocked(model, preferences.blocked),
+  );
+
   const list: Capability[] = [
     {
       ...base,
@@ -77,6 +88,7 @@ export async function registry(tx: SQL): Promise<Capability[]> {
       provider: "Trinity",
       permissions: "Uses your configured AI provider",
       cost: "model_tokens",
+      connected: modelReady,
       runs: { succeeded: ai.succeeded, failed: ai.failed },
       lastSuccess: ai.last ? new Date(ai.last).toISOString() : null,
     },
@@ -104,7 +116,7 @@ export async function registry(tx: SQL): Promise<Capability[]> {
   ];
 
   const connections =
-    await tx`SELECT id,kind,name,status,tools FROM mcp_connections ORDER BY created_at`;
+    await tx`SELECT id,kind,name,url,status,tools FROM mcp_connections ORDER BY created_at`;
   for (const c of connections) {
     for (const t of fromJson<StoredTool[]>(c.tools)) {
       list.push({
@@ -116,14 +128,18 @@ export async function registry(tx: SQL): Promise<Capability[]> {
         category: c.kind === "mcp" ? "mcp" : "app",
         provider: isProvider(c.kind)
           ? (CONNECTORS as unknown as Record<string, Connector>)[c.kind]!.label
-          : c.name,
+          : c.kind === "hermes"
+            ? "Hermes Agent"
+            : c.name,
         auth: c.kind === "google" ? "oauth" : "token",
         permissions: t.mode === "read" ? "Read only" : "Can change data; approval rules apply",
         cost: "provider_billed",
         risk: mcpRisk(t),
         connected: c.status === "ready",
         authorized: t.enabled,
-        operational: !!alive["action"],
+        operational:
+          !!alive["action"] &&
+          (c.kind !== "hermes" || t.name !== "start" || canStartHermes(workspaceId, c.url)),
       });
     }
   }
@@ -148,6 +164,17 @@ export async function registry(tx: SQL): Promise<Capability[]> {
       });
   }
 
+  // Dependencies are evaluated from the actual connection/tool references, not just
+  // from the generic app.call or mcp.call names.
+  const requirements = (m: ReturnType<typeof describeSkill>) => [
+    ...(m.modelSteps ? ["native:ai"] : []),
+    ...m.actions.map((a) =>
+      a.tool === "app.call" || a.tool === "mcp.call"
+        ? `${a.tool === "mcp.call" ? "mcp" : "app"}:${a.input["connectionId"]}:${a.input["tool"]}`
+        : "native:" + a.tool,
+    ),
+    ...m.workflows.map((w) => "workflow:" + w),
+  ];
   for (const s of await listSkills(tx)) {
     const m = s.manifest;
     list.push({
@@ -160,7 +187,8 @@ export async function registry(tx: SQL): Promise<Capability[]> {
       provider: "You",
       inputs: m.inputs,
       permissions: m.tools.join(", ") || "No external tools",
-      dependencies: m.workflows.map((w: string) => "workflow:" + w),
+      dependencies: requirements(m),
+      operational: !!alive["scheduler"],
       cost: m.modelSteps ? "model_tokens" : "none",
       risk: m.risk,
     });
@@ -186,9 +214,10 @@ export async function registry(tx: SQL): Promise<Capability[]> {
       permissions: m.tools.join(", ") || "No external tools",
       cost: m.modelSteps ? "model_tokens" : "none",
       risk: m.risk,
+      dependencies: requirements(m),
       runs: { succeeded: w.succeeded, failed: w.failed },
       lastSuccess: w.last ? new Date(w.last).toISOString() : null,
-      authorized: w.enabled && !w.suspended_at,
+      authorized: w.enabled && !w.suspended_at && !(await pluginSkillRevoked(tx, w.definition)),
       operational: !!alive["scheduler"],
     });
   }
@@ -207,8 +236,23 @@ export async function registry(tx: SQL): Promise<Capability[]> {
       provider: "Agent workforce",
       permissions: "Model use only",
       cost: "model_tokens",
+      dependencies: ["native:ai"],
       operational: !!alive["mission"],
     });
+  // Resolve transitive dependencies using a bounded monotonic pass. An unavailable
+  // dependency can only lower readiness; it can never grant permission.
+  const byId = new Map(list.map((c) => [c.id, c]));
+  for (let round = 0; round < list.length; round++) {
+    let changed = false;
+    for (const c of list) {
+      if (!c.connected) continue;
+      if (c.dependencies.some((id) => !byId.has(id) || !usable(byId.get(id)!))) {
+        c.connected = false;
+        changed = true;
+      }
+    }
+    if (!changed) break;
+  }
   return list;
 }
 
@@ -269,7 +313,7 @@ export async function capabilities(
   if (path === "/v1/capabilities" && req.method === "GET") {
     const q = (new URL(req.url).searchParams.get("q") ?? "").slice(0, 200);
     return scoped(db, who, async (tx) => {
-      const all = await registry(tx);
+      const all = await registry(tx, who.workspace_id);
       return json("ok", 200, {
         total: all.length,
         capabilities: discover(all, q, 100).map(view),
@@ -277,8 +321,11 @@ export async function capabilities(
           const mine = all.filter((c) =>
             i.how === "app"
               ? c.category === "app" &&
-                isProvider(i.id) &&
-                c.provider === (CONNECTORS as unknown as Record<string, Connector>)[i.id]!.label
+                (i.id === "hermes"
+                  ? c.provider === "Hermes Agent"
+                  : isProvider(i.id) &&
+                    c.provider ===
+                      (CONNECTORS as unknown as Record<string, Connector>)[i.id]!.label)
               : c.category === "mcp" && c.provider.toLowerCase().includes(i.id),
           );
           const states = mine.map(statusOf);
@@ -305,7 +352,7 @@ export async function capabilities(
     if (typeof objective !== "string" || !objective.trim() || objective.length > 2000)
       return json("invalid_request", 400);
     return scoped(db, who, async (tx) => {
-      const all = await registry(tx);
+      const all = await registry(tx, who.workspace_id);
       const needs = analyzeGap(objective, all);
       const named = new Set(needs.flatMap((n) => n.by));
       return json("ok", 200, {

@@ -536,9 +536,7 @@ export function LiveActions() {
                   ? !server.name.trim() || !spec.trim()
                   : provider === "local"
                     ? !server.name.trim() || !local
-                    : provider === "hermes"
-                      ? !server.name.trim() || !server.url.trim() || !server.token.trim()
-                      : !server.token.trim())
+                    : !server.token.trim() || (provider === "hermes" && !server.url.trim()))
             }
             onClick={() =>
               void run(async () => {

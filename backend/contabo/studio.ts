@@ -1,3 +1,4 @@
+import { benchmark } from "./skill-benchmarks";
 import { generate, improve } from "./skill-factory";
 import type { SQL } from "bun";
 import {
@@ -12,7 +13,13 @@ import { TEMPLATES } from "../../src/domain/workflow/templates";
 import { hasFeature } from "../../src/domain/entitlements";
 import type { Tier } from "../../src/domain/types";
 import { sha256 } from "./action-engine";
-import { canExecuteStudio, lockWorkspace, overQuota, studioLimits } from "./studio-policy";
+import {
+  canExecuteStudio,
+  lockWorkspace,
+  overQuota,
+  pluginSkillRevoked,
+  studioLimits,
+} from "./studio-policy";
 import { seal, unseal, vaultConfig } from "./connections";
 import { complete, scoped, type Complete } from "./gateway";
 import { randomSecret } from "./google-oauth";
@@ -20,6 +27,7 @@ import type { OperationIdentity } from "./operations";
 import { cascade, event, missingInputs, startRun, withdraw } from "./studio-lifecycle";
 import { listSkills, studioSkills } from "./studio-skills";
 import { remember } from "./memory";
+import { skillMemoryKey, saveSkillMemory } from "./skill-memory";
 import { trace } from "./studio-trace";
 import { lessonRoutes, repair } from "./studio-learning";
 import { permitWorkflow } from "./studio-permissions";
@@ -164,6 +172,7 @@ async function workflowCommand(
     const draft = fromJson<Definition>(w.draft);
     const errors = validate(draft);
     if (errors.length) return json("invalid_workflow", 400, { errors });
+    if (await pluginSkillRevoked(tx, draft)) return json("plugin_skill_revoked", 409);
     // Nested targets must exist in this workspace; a workflow can never call itself.
     const references = [
       ...draft.nodes
@@ -199,6 +208,7 @@ async function workflowCommand(
       await tx`SELECT definition FROM workflow_versions WHERE workflow_id=${id} AND version=${Number(body["version"]) || 0}`;
     if (!v) return json("not_found", 404);
     const definition = fromJson<Definition>(v.definition);
+    if (await pluginSkillRevoked(tx, definition)) return json("plugin_skill_revoked", 409);
     await tx`UPDATE workflows SET draft=${JSON.stringify(definition)}::text::jsonb WHERE id=${id}`;
     return json(
       "rolled_back",
@@ -269,6 +279,10 @@ async function workflowCommand(
       !small(body["input"])
     )
       return json("invalid_request", 400);
+    const [published] = await tx`SELECT definition FROM workflow_versions
+      WHERE workflow_id=${id} AND version=${w.active_version}`;
+    if (published && (await pluginSkillRevoked(tx, published.definition)))
+      return json("plugin_skill_revoked", 409);
     const missing = await missingInputs(tx, w as never, body["input"]);
     if (missing.length) return json("invalid_input", 400, { missing });
     if (await overQuota(tx, tier)) return json("daily_run_limit", 429);
@@ -285,6 +299,11 @@ async function runCommand(tx: SQL, who: OperationIdentity, id: string, verb: str
       JOIN workflow_versions v ON v.workflow_id=r.workflow_id AND v.version=r.version
       JOIN workflows w ON w.id=r.workflow_id WHERE r.id=${id} FOR UPDATE OF r`;
   if (!run) return json("not_found", 404);
+  if (
+    ["resume", "retry", "approve", "answer"].includes(verb) &&
+    (await pluginSkillRevoked(tx, run.definition))
+  )
+    return json("plugin_skill_revoked", 409);
   const state = fromJson<States>(run.state);
   const set = async (status: string) => {
     await tx`UPDATE workflow_runs SET status=${status},state=${JSON.stringify(state)}::text::jsonb,
@@ -353,13 +372,21 @@ async function runCommand(tx: SQL, who: OperationIdentity, id: string, verb: str
       AND expires_at>now() RETURNING digest`;
     if (!approval) return json("approval_expired_or_unavailable", 409);
     // Exactly the text that was shown is what gets remembered.
-    if (verb === "approve" && step.type === "remember")
-      await remember(
-        tx,
-        who,
-        String(s.output),
-        step.config["scope"] === "automation" ? run.workflow_id : null,
-      );
+    if (verb === "approve" && step.type === "remember") {
+      if (step.config["scope"] === "skill") {
+        const key = skillMemoryKey(definition, step);
+        if (!key || !(await saveSkillMemory(tx, who, key, String(s.output)))) {
+          state[node as string] = { ...s, status: "failed", error: "skill_memory_unavailable" };
+          return set("queued");
+        }
+      } else
+        await remember(
+          tx,
+          who,
+          String(s.output),
+          step.config["scope"] === "automation" ? run.workflow_id : null,
+        );
+    }
     state[node as string] =
       verb === "reject"
         ? { ...s, status: "failed", error: "rejected" }
@@ -389,6 +416,14 @@ export async function studio(
     const w = await scoped(db, who, (tx) => lockWorkspace(tx, who));
     if (!canExecuteStudio(w)) return json("not_authorized", 403);
     return generate(db, who, w!.tier!, body, call);
+  }
+  const bench =
+    req.method === "POST" &&
+    /^\/v1\/studio\/skills\/([0-9a-f-]{36})\/(benchmark-preview|benchmark-run)$/.exec(path);
+  if (bench) {
+    const w = await scoped(db, who, (tx) => lockWorkspace(tx, who));
+    if (!canExecuteStudio(w)) return json("not_authorized", 403);
+    return benchmark(db, who, w!.tier!, bench[1]!, body, bench[2] === "benchmark-run", call);
   }
   const better =
     req.method === "POST" && /^\/v1\/studio\/skills\/([0-9a-f-]{36})\/improve$/.exec(path);

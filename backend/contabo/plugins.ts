@@ -2,12 +2,16 @@
  * path, so a package gets the same validation and versioning as a skill saved by hand. */
 import type { SQL } from "bun";
 import type { Tier } from "../../src/domain/types";
+import { canonical } from "../../src/domain/actions/registry";
+import { describeSkill } from "../../src/domain/workflow/skill";
+import type { Definition } from "../../src/domain/workflow/graph";
 import { parsePlugin } from "../../src/domain/workflow/plugin";
 import { sha256 } from "./action-engine";
 import { scoped } from "./gateway";
 import { canExecuteStudio, lockWorkspace } from "./studio-policy";
 import type { OperationIdentity } from "./operations";
 import { studioSkills } from "./studio-skills";
+import { cascade, event, withdraw } from "./studio-lifecycle";
 
 const json = (code: string, status = 200, extra: object = {}) =>
   Response.json(
@@ -82,6 +86,29 @@ export async function plugins(
   if (req.method !== "POST") return json("method_not_allowed", 405);
   const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body) return json("invalid_request", 400);
+  if (path === "/v1/plugins/inspect") {
+    const parsed = parsePlugin(body["manifest"]);
+    if (!parsed.ok) return json(parsed.error, 400);
+    if (JSON.stringify(parsed.manifest).length > 64_000) return json("invalid_plugin", 400);
+    const w = await scoped(db, who, (tx) => lockWorkspace(tx, who));
+    if (!canExecuteStudio(w)) return json("not_authorized", 403);
+    return json("review", 200, {
+      reviewDigest: sha256(canonical([who.workspace_id, parsed.manifest])),
+      execution: "declarative_only",
+      skills: parsed.skills.map((bundle) => {
+        const d = bundle.definition as Definition;
+        return {
+          name: bundle.name,
+          manifest: describeSkill(d),
+          steps: d.nodes.map((n) => ({ id: n.id, type: n.type, config: n.config })),
+          edges: d.edges,
+          inputs: d.inputs ?? [],
+          onFailure: d.onFailure ?? null,
+          dependencies: d.skills ?? [],
+        };
+      }),
+    });
+  }
   const match = route.exec(path);
   if (!match && path !== "/v1/plugins") return json("not_found", 404);
   try {
@@ -97,20 +124,25 @@ export async function plugins(
         const m = parsed.manifest;
         // The owner confirms the permissions they were shown, not whatever the file says now.
         const agreed = body["permissions"];
-        if (!Array.isArray(agreed) || m.permissions.some((p) => !agreed.includes(p)))
+        if (
+          !Array.isArray(agreed) ||
+          canonical([...agreed].sort()) !== canonical([...m.permissions].sort()) ||
+          body["reviewDigest"] !== sha256(canonical([who.workspace_id, m]))
+        )
           return json("permissions_not_confirmed", 409, { permissions: m.permissions });
         const serialized = JSON.stringify(m);
         if (serialized.length > 64_000) return json("invalid_plugin", 400);
-        const digest = sha256(serialized);
+        const digest = sha256(canonical(m));
         const [plugin] =
           await tx`INSERT INTO plugins(customer_id,workspace_id,key,name,publisher,version)
           VALUES(${who.customer_id},${who.workspace_id},${m.key},${m.name},${m.publisher},${m.version})
           ON CONFLICT(workspace_id,key) DO UPDATE SET name=${m.name},updated_at=now() RETURNING id,publisher`;
         if (plugin.publisher !== m.publisher) throw new Refused("publisher_changed");
-        const [seen] = await tx`SELECT digest FROM plugin_versions
+        const [seen] = await tx`SELECT digest,manifest FROM plugin_versions
           WHERE plugin_id=${plugin.id} AND version=${m.version}`;
         // A published version never changes; new content needs a new number.
-        if (seen && seen.digest !== digest) throw new Refused("version_content_changed");
+        if (seen && canonical(fromJson(seen.manifest)) !== canonical(m))
+          throw new Refused("version_content_changed");
         if (!seen)
           await tx`INSERT INTO plugin_versions(plugin_id,customer_id,workspace_id,version,manifest,digest)
             VALUES(${plugin.id},${who.customer_id},${who.workspace_id},${m.version},${serialized}::text::jsonb,${digest})`;
@@ -124,7 +156,21 @@ export async function plugins(
       if (verb === "disable") {
         await tx`UPDATE workflow_skills SET archived_at=now() WHERE plugin_id=${id!} AND archived_at IS NULL`;
         await tx`UPDATE plugins SET enabled=false,updated_at=now() WHERE id=${id!}`;
-        return json("disabled");
+        // Stop outstanding pinned executions and their delegated work in the same
+        // workspace-locked transaction. Re-enabling a package never resurrects these runs.
+        const stopped = await tx`UPDATE workflow_runs r SET status='cancelled',lease_owner=NULL,
+          lease_expires_at=NULL,updated_at=now()
+          WHERE r.status IN ('queued','running','waiting','paused')
+          AND EXISTS(SELECT 1 FROM workflow_versions v JOIN workflow_skills s
+            ON v.definition @> jsonb_build_object('skills',jsonb_build_array(jsonb_build_object('id',s.id::text)))
+            WHERE v.workflow_id=r.workflow_id AND v.version=r.version AND s.plugin_id=${id!})
+          RETURNING r.id`;
+        for (const run of stopped) {
+          await event(tx, who, run.id, "plugin_skill_revoked");
+          await withdraw(tx, who, run.id);
+          await cascade(tx, who, run.id, "cancel");
+        }
+        return json("disabled", 200, { cancelledRuns: stopped.length });
       }
       const version = verb === "rollback" ? String(body["version"] ?? "") : plugin.version;
       const [row] =

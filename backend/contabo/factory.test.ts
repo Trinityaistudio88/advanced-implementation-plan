@@ -93,8 +93,14 @@ const names = async (who: Who) =>
 
 test("packages install, update, roll back, switch off and never overwrite the owner's skills", async () => {
   const who = await fixture();
-  const install = (m: object) =>
-    call(plugins, who, "/v1/plugins", { manifest: m, permissions: [] });
+  const install = async (m: object) => {
+    const review = await call(plugins, who, "/v1/plugins/inspect", { manifest: m });
+    return call(plugins, who, "/v1/plugins", {
+      manifest: m,
+      permissions: [],
+      reviewDigest: review.body.reviewDigest,
+    });
+  };
   const first = await install(manifest("1.0.0", [skill("Alpha", "a")]));
   expect(first.status).toBe(201);
   expect((await install(manifest("1.0.0", [skill("Alpha", "changed")]))).body.code).toBe(
@@ -283,11 +289,234 @@ test("a package that runs code must declare it", async () => {
       edges: [],
     },
   };
-  const install = (permissions: string[]) =>
-    call(plugins, who, "/v1/plugins", {
-      manifest: { ...manifest("1.0.0", [coded]), permissions },
-      permissions,
+  const pack = (permissions: string[]) => ({ ...manifest("1.0.0", [coded]), permissions });
+  const inspect = (permissions: string[]) =>
+    call(plugins, who, "/v1/plugins/inspect", { manifest: pack(permissions) });
+  expect((await inspect([])).body.code).toBe("undeclared_permission");
+  const reviewed = await inspect(["code.run"]);
+  const installed = await call(plugins, who, "/v1/plugins", {
+    manifest: pack(["code.run"]),
+    permissions: ["code.run"],
+    reviewDigest: reviewed.body.reviewDigest,
+  });
+  expect(installed.status).toBe(201);
+});
+
+test("disabling a package cancels its pinned runs and refuses new runs", async () => {
+  const who = await fixture();
+  const pkg = manifest("1.0.0", [skill("Pack skill", "hi")]);
+  const reviewed = await call(plugins, who, "/v1/plugins/inspect", { manifest: pkg });
+  const installed = await call(plugins, who, "/v1/plugins", {
+    manifest: pkg,
+    permissions: [],
+    reviewDigest: reviewed.body.reviewDigest,
+  });
+  const [packSkill] = (await api(who, "/skills")).body.skills;
+  const compiled = await api(who, `/skills/${packSkill.id}/compile`, {
+    version: 1,
+    definition: { schema: 1, trigger: { type: "manual" }, nodes: [], edges: [] },
+  });
+  const byName = await api(who, "/generate", { objective: "Use the Pack skill" });
+  expect(byName.body.definition.skills).toEqual([{ id: packSkill.id, version: 1 }]);
+  const flow = await publish(who, compiled.body.definition);
+  const started = await runIt(who, flow.id);
+  expect(started.status).toBe(201);
+  const other = await publish(who, doc);
+  const unrelated = await runIt(who, other.id, { topic: "safe" });
+  const base = "/v1/plugins/" + installed.body.id;
+  const disabled = await call(plugins, who, base + "/disable", {});
+  expect(disabled.body.cancelledRuns).toBe(1);
+  expect((await getRun(who, started.body.id)).run.status).toBe("cancelled");
+  expect((await runIt(who, flow.id)).body.code).toBe("plugin_skill_revoked");
+  await tick(who);
+  expect((await getRun(who, unrelated.body.id)).run.status).toBe("completed");
+  await call(plugins, who, base + "/enable", {});
+  expect((await runIt(who, flow.id)).status).toBe(201);
+  expect((await getRun(who, started.body.id)).run.status).toBe("cancelled");
+});
+
+test("skill assurance, stale proposal checks and non-destructive rollback", async () => {
+  const who = await fixture();
+  const saved = await api(who, "/skills", {
+    name: "Assured",
+    definition: note("Hello {{input.name}}"),
+    examples: [{ name: "example", input: { name: "Ada" }, contains: "Ada" }],
+  });
+  const id = saved.body.id;
+  const report = await api(who, "/skills/" + id + "/assurance");
+  expect(report.body).toMatchObject({ version: 1, simulated: true, examplesFailed: [] });
+  expect(report.body.contract.inferredPaths).toEqual(["input.name"]);
+  const update = await api(who, "/skills/" + id + "/versions", {
+    definition: note("Welcome {{input.name}}"),
+    basedOn: 1,
+  });
+  expect(update.body.version).toBe(2);
+  expect(
+    (
+      await api(who, "/skills/" + id + "/versions", {
+        definition: note("Hi {{input.name}}"),
+        basedOn: 1,
+      })
+    ).body.code,
+  ).toBe("stale_skill_proposal");
+  const rollback = await api(who, "/skills/" + id + "/rollback", {
+    version: 1,
+    expectedVersion: 2,
+    confirm: true,
+  });
+  expect(rollback.body.version).toBe(3);
+  expect(
+    (await api(who, "/skills/" + id + "/versions")).body.versions.map(
+      (v: { version: number }) => v.version,
+    ),
+  ).toEqual([3, 2, 1]);
+});
+
+test("private skill memory is consented, tenant isolated and readable only through a bound skill", async () => {
+  const who = await fixture();
+  const other = await fixture();
+  const definition = {
+    schema: 1,
+    trigger: { type: "manual" },
+    nodes: [
+      {
+        id: "read",
+        type: "recall",
+        label: "Read",
+        config: { scope: "skill", query: "private zebra" },
+      },
+    ],
+    edges: [],
+  };
+  const a = (await api(who, "/skills", { name: "A", definition })).body.id;
+  const b = (await api(who, "/skills", { name: "B", definition })).body.id;
+  expect((await api(who, "/skills/" + a + "/memory", { content: "private zebra" })).status).toBe(
+    400,
+  );
+  expect(
+    (await api(who, "/skills/" + a + "/memory", { content: "private zebra", consent: true }))
+      .status,
+  ).toBe(201);
+  expect((await api(other, "/skills/" + a + "/memory")).status).toBe(404);
+  expect((await api(who, "/skills/" + b + "/memory")).body.notes).toEqual([]);
+  const compiled = await api(who, "/skills/" + a + "/compile", {
+    version: 1,
+    definition: { schema: 1, trigger: { type: "manual" }, nodes: [], edges: [] },
+  });
+  const flow = await publish(who, compiled.body.definition);
+  const run = await runIt(who, flow.id);
+  await tick(who);
+  expect((await getRun(who, run.body.id)).run.state.read.output).toBe("private zebra");
+  const [n] = (await api(who, "/skills/" + a + "/memory")).body.notes;
+  expect((await api(who, "/skills/" + b + "/memory-delete", { id: n.id })).status).toBe(404);
+  expect((await api(who, "/skills/" + a + "/memory-delete", { id: n.id })).status).toBe(200);
+});
+
+test("three identical published successful runs become a reviewable skill suggestion", async () => {
+  const who = await fixture();
+  const flow = await publish(who, doc);
+  for (let i = 0; i < 3; i++) {
+    await runIt(who, flow.id, { topic: "fixture" });
+    await tick(who);
+  }
+  const result = await api(who, "/skills/suggestions");
+  expect(result.body.suggestions).toHaveLength(1);
+  expect(result.body.suggestions[0]).toMatchObject({ workflow_id: flow.id, completed: 3 });
+  expect(result.body.automatic).toBe(false);
+  expect((await api(who, "/skills")).body.skills).toEqual([]);
+});
+
+test("controlled model benchmark requires a priced preview and exact confirmation, persists evidence", async () => {
+  const who = await fixture();
+  const previous = Bun.env["TRINITY_MODEL_PRICES_JSON"];
+  try {
+    Bun.env["TRINITY_MODEL_PRICES_JSON"] = JSON.stringify({ m: { input: 1, output: 2 } });
+    const prepared = await api(who, "/skills", {
+      name: "Bench",
+      definition: {
+        schema: 1,
+        trigger: { type: "manual" },
+        nodes: [
+          { id: "ai", type: "ai", label: "Answer", config: { instructions: "Answer exactly" } },
+        ],
+        edges: [],
+      },
     });
-  expect((await install([])).body.code).toBe("undeclared_permission");
-  expect((await install(["code.run"])).status).toBe(201);
+    const id = prepared.body.id;
+    const request = {
+      benchmarkId: crypto.randomUUID(),
+      version: 1,
+      nodeId: "ai",
+      models: ["m"],
+      cases: [{ input: { text: "a" }, expected: "correct" }],
+      maxCostMicros: 10000,
+    };
+    const path = "/skills/" + id;
+    expect(
+      (await api(who, path + "/benchmark-preview", { ...request, maxCostMicros: 0 })).body.code,
+    ).toBe("benchmark_budget_exceeded");
+    const preview = await api(who, path + "/benchmark-preview", request);
+    expect(preview.body).toMatchObject({ code: "preview", calls: 1, externalTools: false });
+    expect(prompts).toHaveLength(0);
+    expect(
+      (await api(who, path + "/benchmark-run", { ...request, confirm: true, digest: "changed" }))
+        .body.code,
+    ).toBe("benchmark_confirmation_required");
+    answer(says("correct"));
+    const result = await api(who, path + "/benchmark-run", {
+      ...request,
+      confirm: true,
+      digest: preview.body.digest,
+    });
+    expect(result.body.status).toBe("completed");
+    expect(result.body.models[0]).toMatchObject({
+      model: "m",
+      correct: 1,
+      accuracy: 1,
+      measuredCostMicros: 11,
+    });
+    expect(
+      (
+        await api(who, path + "/benchmark-run", {
+          ...request,
+          confirm: true,
+          digest: preview.body.digest,
+        })
+      ).body.code,
+    ).toBe("benchmark_duplicate_or_limited");
+    expect(prompts).toHaveLength(1);
+    expect((await api(who, path + "/benchmarks")).body.reports).toHaveLength(1);
+    const other = await fixture();
+    expect((await api(other, path + "/benchmarks")).status).toBe(404);
+  } finally {
+    if (previous === undefined) delete Bun.env["TRINITY_MODEL_PRICES_JSON"];
+    else Bun.env["TRINITY_MODEL_PRICES_JSON"] = previous;
+  }
+});
+
+test("package confirmation is bound to the inspected definition, not merely tool names", async () => {
+  const who = await fixture();
+  const original = manifest("1.0.0", [skill("Reviewed", "hello")]);
+  const review = await call(plugins, who, "/v1/plugins/inspect", { manifest: original });
+  expect(review.body).toMatchObject({ code: "review", execution: "declarative_only" });
+  const changed = manifest("1.0.0", [skill("Reviewed", "changed")]);
+  expect(
+    (
+      await call(plugins, who, "/v1/plugins", {
+        manifest: changed,
+        permissions: [],
+        reviewDigest: review.body.reviewDigest,
+      })
+    ).body.code,
+  ).toBe("permissions_not_confirmed");
+  expect(await names(who)).toEqual([]);
+  expect(
+    (
+      await call(plugins, who, "/v1/plugins", {
+        manifest: original,
+        permissions: [],
+        reviewDigest: review.body.reviewDigest,
+      })
+    ).status,
+  ).toBe(201);
 });

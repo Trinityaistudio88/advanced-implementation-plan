@@ -37,11 +37,22 @@ interface Proposal {
   definition: Definition;
   changes: { added: string[]; removed: string[]; changed: string[] };
   testsPassed: number;
+  basedOn: number;
 }
 
 interface Metrics {
   versions: VersionRuns[];
   rollbackTo: number | null;
+  exampleBenchmarks?: { version: number; evaluated: number; passed: number }[];
+  models?: {
+    model: string;
+    calls: number;
+    settled: number;
+    tokens: number | null;
+    seconds: number | null;
+    cost_micros: string | null;
+    priced_calls: number;
+  }[];
 }
 
 export function LiveSkills({
@@ -77,11 +88,42 @@ export function LiveSkills({
   const [metrics, setMetrics] = useState<Metrics | null>(null);
   const [proposal, setProposal] = useState<Proposal | null>(null);
   const [goal, setGoal] = useState("");
+  const [benchOpen, setBenchOpen] = useState(false);
+  const [benchNode, setBenchNode] = useState("");
+  const [benchNodes, setBenchNodes] = useState<string[]>([]);
+  const [benchModels, setBenchModels] = useState("");
+  const [benchCases, setBenchCases] = useState('[{"input":{},"expected":"example"}]');
+  const [benchBudget, setBenchBudget] = useState("0");
+  const [benchPreview, setBenchPreview] = useState<{
+    body: Record<string, unknown>;
+    digest: string;
+    upperBound: number;
+    calls: number;
+  } | null>(null);
+  const [benchReport, setBenchReport] = useState<unknown>(null);
+  const [report, setReport] = useState<{
+    version: number;
+    contract: unknown;
+    generated: { name: string; outcome: string }[];
+    deficiencies: string[];
+    examplesFailed: string[];
+  } | null>(null);
+  const [memory, setMemory] = useState<{ id: string; content: string }[] | null>(null);
+  const [memoryText, setMemoryText] = useState("");
+  const [suggestions, setSuggestions] = useState<
+    { run_id: string; name: string; completed: number; version: number }[]
+  >([]);
   const off = busy || !canWrite;
 
   const pick = (id: string, list = skills) => {
     setMetrics(null);
     setProposal(null);
+    setReport(null);
+    setMemory(null);
+    setMemoryText("");
+    setBenchOpen(false);
+    setBenchPreview(null);
+    setBenchReport(null);
     setSkillId(id);
     setVersion(list.find((s) => s.id === id)?.version ?? 0);
   };
@@ -156,6 +198,36 @@ export function LiveSkills({
       </p>
 
       <div className="mt-3 grid gap-2">
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={busy}
+          onClick={() =>
+            void run(async () =>
+              setSuggestions((await callApi("studio/skills/suggestions")).suggestions),
+            )
+          }
+        >
+          {t("Find repeated successful automations")}
+        </Button>
+        {suggestions.map((x) => (
+          <div key={x.run_id} className="flex items-center justify-between gap-2">
+            <span>
+              {x.name} · v{x.version} · {x.completed} {t("completed")}
+            </span>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={off}
+              onClick={() => {
+                setRunId(x.run_id);
+                setName(x.name.slice(0, SKILL_LIMITS.name));
+              }}
+            >
+              {t("Select as skill source")}
+            </Button>
+          </div>
+        ))}
         <input
           className={field}
           aria-label={t("Skill name")}
@@ -180,6 +252,13 @@ export function LiveSkills({
             onChange={(e) => setRunId(e.target.value)}
           >
             <option value="">{t("Successful run to save")}</option>
+            {suggestions
+              .filter((x) => !proven.some((r) => r.id === x.run_id))
+              .map((x) => (
+                <option key={x.run_id} value={x.run_id}>
+                  {x.name} · v{x.version}
+                </option>
+              ))}
             {proven.map((r) => (
               <option key={r.id} value={r.id}>
                 {r.name} · {new Date(r.created_at).toLocaleString()}
@@ -189,7 +268,11 @@ export function LiveSkills({
           <Button
             size="sm"
             variant="outline"
-            disabled={off || !name.trim() || !proven.some((r) => r.id === runId)}
+            disabled={
+              off ||
+              !name.trim() ||
+              (!proven.some((r) => r.id === runId) && !suggestions.some((r) => r.run_id === runId))
+            }
             onClick={() => save({ name, description, runId })}
           >
             {t("Save run as skill")}
@@ -304,14 +387,123 @@ export function LiveSkills({
             >
               {t("Show results by version")}
             </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() =>
+                void run(async () =>
+                  setReport(await callApi(`studio/skills/${skill.id}/assurance`)),
+                )
+              }
+            >
+              {t("Run skill regression checks")}
+            </Button>
+            {report && (
+              <div className="grid gap-1 rounded-md border p-2">
+                <p>{t("Synthetic checks only; external accuracy is not measured.")}</p>
+                <pre className="overflow-auto whitespace-pre-wrap break-all text-xs">
+                  {JSON.stringify(report.contract, null, 2)}
+                </pre>
+                {report.generated.map((g) => (
+                  <p key={g.name}>
+                    {g.name}: {g.outcome}
+                  </p>
+                ))}
+                {report.deficiencies.map((d) => (
+                  <p key={d} className="text-muted-foreground">
+                    {d}
+                  </p>
+                ))}
+                {report.examplesFailed.map((d) => (
+                  <p key={d}>
+                    {d}: {t("failed")}
+                  </p>
+                ))}
+              </div>
+            )}
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() =>
+                void run(async () =>
+                  setMemory((await callApi(`studio/skills/${skill.id}/memory`)).notes),
+                )
+              }
+            >
+              {t("Open private skill memory")}
+            </Button>
+            {memory && (
+              <div className="grid gap-2 rounded-md border p-2">
+                {memory.map((n) => (
+                  <div key={n.id} className="flex justify-between gap-2">
+                    <p className="break-all">{n.content}</p>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={off}
+                      aria-label={t("Delete private note")}
+                      onClick={() =>
+                        void run(async () => {
+                          await callApi(`studio/skills/${skill.id}/memory-delete`, { id: n.id });
+                          setMemory((await callApi(`studio/skills/${skill.id}/memory`)).notes);
+                        })
+                      }
+                    >
+                      ×
+                    </Button>
+                  </div>
+                ))}
+                <textarea
+                  className={field}
+                  aria-label={t("Private skill note")}
+                  placeholder={t("Private skill note")}
+                  maxLength={4000}
+                  value={memoryText}
+                  onChange={(e) => setMemoryText(e.target.value)}
+                />
+                <Button
+                  size="sm"
+                  disabled={off || !memoryText.trim()}
+                  onClick={() =>
+                    void run(async () => {
+                      await callApi(`studio/skills/${skill.id}/memory`, {
+                        content: memoryText,
+                        consent: true,
+                      });
+                      setMemoryText("");
+                      setMemory((await callApi(`studio/skills/${skill.id}/memory`)).notes);
+                    })
+                  }
+                >
+                  {t("Save private note with consent")}
+                </Button>
+              </div>
+            )}
             {metrics && (
               <ul>
+                {metrics.exampleBenchmarks?.map((m) => (
+                  <li key={"examples-" + m.version}>
+                    v{m.version}: {m.passed}/{m.evaluated} {t("owner examples passed")}
+                  </li>
+                ))}
                 {metrics.versions.length === 0 && <li>{t("No automation has run this yet.")}</li>}
                 {metrics.versions.map((m) => (
                   <li key={m.version}>
                     v{m.version}: {m.completed} {t("completed")} · {m.failed} {t("failed")}
                     {m.seconds !== null && ` · ${m.seconds} s`}
                     {m.tokens !== null && ` · ${m.tokens} tokens`}
+                  </li>
+                ))}
+                {metrics.models?.map((m) => (
+                  <li key={m.model}>
+                    {m.model}: {m.settled}/{m.calls} {t("completed")}
+                    {m.tokens !== null && ` · ${m.tokens} tokens`}
+                    {m.seconds !== null && ` · ${m.seconds} s`}
+                    {m.cost_micros !== null &&
+                      ` · ${(Number(m.cost_micros) / 1_000_000).toFixed(6)}`}{" "}
+                    ({m.priced_calls}/{m.settled} {t("priced calls")})
                   </li>
                 ))}
                 {metrics.rollbackTo && (
@@ -322,6 +514,150 @@ export function LiveSkills({
                   </li>
                 )}
               </ul>
+            )}
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() =>
+                void run(async () => {
+                  const data = await callApi(`studio/skills/${skill.id}/versions`);
+                  const chosen = data.versions.find(
+                    (v: { version: number }) => v.version === version,
+                  );
+                  const nodes =
+                    (chosen?.definition as Definition | undefined)?.nodes
+                      .filter((n) => n.type === "ai")
+                      .map((n) => n.id) ?? [];
+                  setBenchNodes(nodes);
+                  setBenchNode(nodes[0] ?? "");
+                  setBenchPreview(null);
+                  setBenchOpen(true);
+                  const existing = await callApi(`studio/skills/${skill.id}/benchmarks`);
+                  setBenchReport(existing.reports);
+                })
+              }
+            >
+              {t("Open controlled model benchmark")}
+            </Button>
+            {benchOpen && (
+              <fieldset className="grid gap-2 rounded-md border p-2">
+                <legend>{t("Exact-answer benchmark")}</legend>
+                <p className="text-muted-foreground">
+                  {t(
+                    "Only the selected AI step is tested. Real model calls require a cost preview and confirmation.",
+                  )}
+                </p>
+                <select
+                  className={field}
+                  value={benchNode}
+                  aria-label={t("AI step")}
+                  onChange={(e) => {
+                    setBenchNode(e.target.value);
+                    setBenchPreview(null);
+                  }}
+                >
+                  {benchNodes.map((n) => (
+                    <option key={n}>{n}</option>
+                  ))}
+                </select>
+                <input
+                  className={field}
+                  value={benchModels}
+                  placeholder={t("Model IDs, comma separated")}
+                  aria-label={t("Model IDs, comma separated")}
+                  onChange={(e) => {
+                    setBenchModels(e.target.value);
+                    setBenchPreview(null);
+                  }}
+                />
+                <textarea
+                  className={field + " font-mono"}
+                  value={benchCases}
+                  aria-label={t("Benchmark cases (JSON)")}
+                  onChange={(e) => {
+                    setBenchCases(e.target.value);
+                    setBenchPreview(null);
+                  }}
+                />
+                <label>
+                  {t("Maximum total cost (USD)")}
+                  <input
+                    className={field + " w-full"}
+                    type="number"
+                    min="0"
+                    max="1"
+                    step="0.001"
+                    value={benchBudget}
+                    onChange={(e) => {
+                      setBenchBudget(e.target.value);
+                      setBenchPreview(null);
+                    }}
+                  />
+                </label>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={off || !benchNode || !benchModels.trim()}
+                  onClick={() =>
+                    void run(async () => {
+                      const body = {
+                        benchmarkId: crypto.randomUUID(),
+                        version,
+                        nodeId: benchNode,
+                        models: benchModels
+                          .split(",")
+                          .map((x) => x.trim())
+                          .filter(Boolean),
+                        cases: JSON.parse(benchCases),
+                        maxCostMicros: Math.floor(Number(benchBudget) * 1_000_000),
+                      };
+                      const preview = await callApi(
+                        `studio/skills/${skill.id}/benchmark-preview`,
+                        body,
+                      );
+                      setBenchPreview({
+                        body,
+                        digest: preview.digest,
+                        upperBound: preview.upperBound,
+                        calls: preview.calls,
+                      });
+                    })
+                  }
+                >
+                  {t("Preview benchmark cost")}
+                </Button>
+                {benchPreview && Number(benchPreview.body["version"]) === version && (
+                  <div className="grid gap-2">
+                    <p>
+                      {benchPreview.calls} {t("model calls")} · ≤{" "}
+                      {(benchPreview.upperBound / 1_000_000).toFixed(6)} USD
+                    </p>
+                    <Button
+                      size="sm"
+                      disabled={off}
+                      onClick={() =>
+                        void run(async () => {
+                          const result = await callApi(`studio/skills/${skill.id}/benchmark-run`, {
+                            ...benchPreview.body,
+                            digest: benchPreview.digest,
+                            confirm: true,
+                          });
+                          setBenchReport(result);
+                          setBenchPreview(null);
+                        })
+                      }
+                    >
+                      {t("Confirm benchmark and run")}
+                    </Button>
+                  </div>
+                )}
+                {benchReport !== null && (
+                  <pre className="overflow-auto whitespace-pre-wrap break-all text-xs">
+                    {JSON.stringify(benchReport, null, 2)}
+                  </pre>
+                )}
+              </fieldset>
             )}
             <div className="grid gap-2">
               <input
@@ -365,6 +701,7 @@ export function LiveSkills({
                       void run(async () => {
                         const saved = await callApi(`studio/skills/${skill.id}/versions`, {
                           definition: proposal.definition,
+                          basedOn: proposal.basedOn,
                         });
                         setVersion(saved.version);
                         setProposal(null);
@@ -468,6 +805,26 @@ export function LiveSkills({
                   {t("Save new skill version")}
                 </Button>
               )}
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={off || version >= skill.version || version < 1}
+                onClick={() =>
+                  void run(async () => {
+                    const saved = await callApi(`studio/skills/${skill.id}/rollback`, {
+                      version,
+                      expectedVersion: skill.version,
+                      confirm: true,
+                    });
+                    setVersion(saved.version);
+                    setReport(null);
+                    setMetrics(null);
+                    setProposal(null);
+                  })
+                }
+              >
+                {t("Restore selected skill version")}
+              </Button>
               <Button size="sm" variant="outline" disabled={busy} onClick={exportFile}>
                 {t("Export skill file")}
               </Button>

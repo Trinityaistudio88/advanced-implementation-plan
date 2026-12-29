@@ -117,6 +117,23 @@ ALTER TABLE workflow_skills ADD COLUMN IF NOT EXISTS description text NOT NULL D
 ALTER TABLE workflow_skill_versions ADD COLUMN IF NOT EXISTS source_run_id uuid;
 -- Usage examples that double as dry-run tests; versioned with the steps they describe.
 ALTER TABLE workflow_skill_versions ADD COLUMN IF NOT EXISTS examples jsonb NOT NULL DEFAULT '[]';
+-- Separate from shared or workflow memory: private, consented notes survive skill versions.
+CREATE TABLE IF NOT EXISTS workflow_skill_memory (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ skill_id uuid NOT NULL, customer_id uuid NOT NULL, workspace_id uuid NOT NULL,
+ content text NOT NULL CHECK(length(content) BETWEEN 1 AND 4000),
+ created_at timestamptz NOT NULL DEFAULT now(),
+ content_digest text NOT NULL,
+ UNIQUE(skill_id,content_digest),
+ FOREIGN KEY(customer_id,workspace_id,skill_id) REFERENCES workflow_skills(customer_id,workspace_id,id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS workflow_skill_benchmarks (
+ id uuid PRIMARY KEY, skill_id uuid NOT NULL, customer_id uuid NOT NULL, workspace_id uuid NOT NULL,
+ version integer NOT NULL, digest text NOT NULL, status text NOT NULL DEFAULT 'running'
+ CHECK(status IN ('running','completed','stopped','uncertain')),
+ report jsonb, created_at timestamptz NOT NULL DEFAULT now(),updated_at timestamptz NOT NULL DEFAULT now(),
+ FOREIGN KEY(customer_id,workspace_id,skill_id) REFERENCES workflow_skills(customer_id,workspace_id,id) ON DELETE CASCADE
+);
 -- Long-running objectives above individual workflows. History is append-only.
 CREATE TABLE IF NOT EXISTS objectives (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -203,7 +220,7 @@ ALTER TABLE workflow_skills ADD COLUMN IF NOT EXISTS plugin_id uuid;
 -- Empty means shared memory; otherwise only that automation reads it.
 ALTER TABLE memory_records ADD COLUMN IF NOT EXISTS workflow_id uuid;
 DO $$ DECLARE tbl text; BEGIN
- FOREACH tbl IN ARRAY ARRAY['workflows','workflow_versions','workflow_runs','workflow_events','workflow_invocations','workflow_approvals','workflow_skills','workflow_skill_versions','objectives','objective_workflows','objective_events','workflow_lessons','artifacts','artifact_versions','plugins','plugin_versions'] LOOP
+ FOREACH tbl IN ARRAY ARRAY['workflows','workflow_versions','workflow_runs','workflow_events','workflow_invocations','workflow_approvals','workflow_skills','workflow_skill_versions','workflow_skill_memory','workflow_skill_benchmarks','objectives','objective_workflows','objective_events','workflow_lessons','artifacts','artifact_versions','plugins','plugin_versions'] LOOP
  EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY',tbl);
  EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY',tbl);
  EXECUTE format('DROP POLICY IF EXISTS tenant_scope ON %I',tbl);
@@ -216,6 +233,8 @@ GRANT SELECT,INSERT ON workflow_versions,workflow_events,workflow_skill_versions
 GRANT SELECT,INSERT,UPDATE ON workflow_skills,objectives TO trinity_one_app;
 GRANT SELECT,INSERT ON objective_workflows,objective_events TO trinity_one_app;
 GRANT UPDATE(days_before) ON objective_workflows TO trinity_one_app;
+GRANT SELECT,INSERT,UPDATE ON workflow_skill_benchmarks TO trinity_one_app;
+GRANT SELECT,INSERT,DELETE ON workflow_skill_memory TO trinity_one_app;
 GRANT SELECT,INSERT,DELETE ON workflow_lessons TO trinity_one_app;
 GRANT SELECT,INSERT,UPDATE ON artifacts,plugins TO trinity_one_app;
 GRANT SELECT,INSERT ON artifact_versions,plugin_versions TO trinity_one_app;

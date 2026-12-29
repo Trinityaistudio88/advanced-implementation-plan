@@ -4,6 +4,11 @@ import type { SQL } from "bun";
 import { analyzeGap } from "../../src/domain/capabilities/registry";
 import { validImage, type ImageInput } from "../../src/domain/media";
 import type { Tier } from "../../src/domain/types";
+import {
+  assurance,
+  improvementProblems,
+  regressionChanges,
+} from "../../src/domain/workflow/skill-assurance";
 import { diff } from "../../src/domain/workflow/edit";
 import { validate, simulate, type Definition } from "../../src/domain/workflow/graph";
 import {
@@ -16,6 +21,7 @@ import {
 import { registry } from "./capabilities";
 import { scoped, type Complete } from "./gateway";
 import type { OperationIdentity } from "./operations";
+import { bindSkillMemory } from "./skill-memory";
 import { listSkills } from "./studio-skills";
 
 const json = (code: string, status = 200, extra: object = {}) =>
@@ -30,7 +36,7 @@ const title = (v: unknown) =>
 
 const RULES = `Design a workflow. Reply with JSON only: {"name":string,"definition":{"schema":1,"trigger":{"type":"manual"|"webhook"|"schedule","schedule":{"at":"HH:MM","timezone":IANA,"days":[0-6]}},"nodes":[{"id":lowercase_id,"type":T,"label":string,"config":{}}],"edges":[{"from":id,"to":id,"when":"success"|"failure"|"true"|"false"}]},"examples":[{"name":string,"input":{},"contains":string}]}.
 Types and config: recall{query}; condition{left:path,op:"eq"|"neq"|"gt"|"lt"|"contains"|"exists",right}; ai{instructions,data}; agent{objective}; approval{message}; ask{message} (a question whose typed answer is the output); remember{content}; verify{left,op,right} (fails the run when false); format{template}; artifact{name,content} (saves a document); notify{message}; wait{minutes}; action{tool:"browser.read",input:{url}}; each{items:"{{steps.id.output}}",workflowId} and workflow{workflowId} only when the request names an existing automation id.
-Use {{input.field}} and {{steps.id.output}} for data. No loops. No other node types or tools. Put an approval before anything that shares results. Give up to two examples; omit "contains" unless a format or notify step copies that exact input text.`;
+Declare required inputs as definition.inputs:[{"name":string,"type":"text"|"number"|"boolean"}] when the caller must supply a value. Use {{input.field}} and {{steps.id.output}} for data. No loops. No other node types or tools. Put an approval before anything that shares results. Give up to two examples; omit "contains" unless a format or notify step copies that exact input text.`;
 
 interface Proposal {
   name?: unknown;
@@ -104,7 +110,17 @@ export async function generate(
         const [row] = await tx`SELECT definition FROM workflow_skill_versions
           WHERE skill_id=${skill.id} AND version=${skill.version}`;
         const definition = fromJson<Definition>(row.definition);
-        return json("ok", 200, { name: skill.name, definition, skillId: skill.id });
+        return json("ok", 200, {
+          name: skill.name,
+          definition: {
+            ...bindSkillMemory(definition, skill.id),
+            skills: [
+              ...(definition.skills ?? []).filter((ref) => ref.id !== skill.id),
+              { id: skill.id, version: skill.version },
+            ],
+          },
+          skillId: skill.id,
+        });
       });
   }
   const message = shown
@@ -127,6 +143,7 @@ export async function generate(
     definition,
     review: {
       manifest: describeSkill(definition),
+      assurance: assurance(definition, offered.length - failed.length),
       needs,
       corrected,
       examples: offered.filter((e) => !failed.includes(e.name)),
@@ -151,11 +168,12 @@ export async function improve(
   const goal = body["goal"] ?? "";
   if (typeof goal !== "string" || goal.length > 500) return json("invalid_request", 400);
   const found = await scoped(db, who, async (tx) => {
-    const [row] = await tx`SELECT v.definition,v.examples FROM workflow_skill_versions v
+    const [row] = await tx`SELECT v.definition,v.examples,v.version FROM workflow_skill_versions v
       JOIN workflow_skills s ON s.id=v.skill_id WHERE s.id=${id} AND s.archived_at IS NULL
       ORDER BY v.version DESC LIMIT 1`;
     return row
       ? {
+          version: row.version as number,
           definition: fromJson<Definition>(row.definition),
           examples: fromJson<SkillExample[]>(row.examples),
         }
@@ -171,20 +189,19 @@ export async function improve(
   );
   if (made.response) return made.response;
   const definition: Definition = { ...made.proposal.definition, trigger: { type: "manual" } };
-  const before = describeSkill(found.definition);
   const after = describeSkill(definition);
-  if (
-    after.tools.some((t) => !before.tools.includes(t)) ||
-    (after.runsCode && !before.runsCode) ||
-    after.approvals < before.approvals
-  )
-    return json("new_permissions_required", 409);
+  const violations = improvementProblems(found.definition, definition);
+  if (violations.length) return json("new_permissions_required", 409, { violations });
   const failed = failedExamples(definition, found.examples);
   if (failed.length) return json("skill_tests_failed", 409, { failed });
+  const regressions = regressionChanges(found.definition, definition);
+  if (regressions.length) return json("skill_tests_failed", 409, { failed: regressions });
   return json("ok", 200, {
     definition,
     changes: diff(found.definition, definition),
     manifest: after,
     testsPassed: found.examples.length,
+    basedOn: found.version,
+    assurance: assurance(definition, found.examples.length),
   });
 }

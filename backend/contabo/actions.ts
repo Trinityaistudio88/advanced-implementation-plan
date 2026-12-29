@@ -1,3 +1,5 @@
+import { HERMES, buildHermesRequest, hermesOrigin } from "../../src/domain/actions/hermes";
+import { canStartHermes } from "./hermes";
 import {
   finishSignIn,
   guardedSend,
@@ -6,7 +8,6 @@ import {
   type Attempt,
   type OAuthSend,
 } from "./mcp-oauth";
-import { hermesDescription } from "../../src/domain/actions/hermes";
 import { localServersFor, localUrl } from "./local-servers";
 import {
   buildApiRequest,
@@ -104,8 +105,16 @@ async function request(tx: SQL, who: OperationIdentity, tier: Tier, body: Input)
             found.tool.inputSchema as ApiOperation,
             call.arguments,
           )
-        : isProvider(kind) && !buildRequest(kind, call.tool, call.arguments);
+        : kind === "hermes"
+          ? !buildHermesRequest(found.connection.url, call.tool, call.arguments)
+          : isProvider(kind) && !buildRequest(kind, call.tool, call.arguments);
     if (unusable) return json("invalid_input", 400);
+    if (
+      kind === "hermes" &&
+      call.tool === "start" &&
+      !canStartHermes(who.workspace_id, found.connection.url)
+    )
+      return json("hermes_start_not_configured", 409);
     risk = mcpRisk(found.tool);
     definition = found.tool.hash;
   }
@@ -235,7 +244,7 @@ async function storeConnection(
   who: OperationIdentity,
   tier: Tier,
   c: {
-    kind: "mcp" | "openapi" | Provider;
+    kind: "mcp" | "openapi" | "hermes" | Provider;
     name: string;
     url: string;
     secret: string;
@@ -270,12 +279,29 @@ async function saveConnection(tx: SQL, who: OperationIdentity, tier: Tier, body:
     /[\r\n]/.test(token)
   )
     return json("invalid_connection", 400);
-  if (provider === "openapi" || provider === "hermes") {
-    if (provider === "hermes" && (typeof url !== "string" || !token))
-      return json("invalid_connection", 400);
-    const text = provider === "hermes" ? hermesDescription(url as string) : body["spec"];
-    // YAML is a superset of JSON, so one parser reads both.
-    const spec = typeof text === "string" ? importOpenApi(text, Bun.YAML.parse) : null;
+  if (provider === "hermes") {
+    const origin = hermesOrigin(url);
+    if (!origin || !token) return json("invalid_connection", 400);
+    const tools = Object.entries(HERMES).map(([name, o]) => {
+      const tool = {
+        name,
+        description: o.description,
+        inputSchema: { required: [...o.required] },
+        destructiveHint: o.effect === "change",
+      };
+      return { ...tool, hash: toolHash(tool), mode: o.effect, enabled: false };
+    });
+    return storeConnection(tx, who, tier, {
+      kind: "hermes",
+      name: name.trim(),
+      url: origin,
+      secret: token,
+      tools,
+    });
+  }
+  if (provider === "openapi") {
+    const spec =
+      typeof body["spec"] === "string" ? importOpenApi(body["spec"], Bun.YAML.parse) : null;
     if (!spec) return json("invalid_connection", 400);
     if (!spec.ok) return json(spec.error, 400);
     const tools = spec.operations.map((o) => {
@@ -456,7 +482,8 @@ async function connectionCommand(
     return json("saved");
   }
   if (verb === "refresh") {
-    if (c.kind === "openapi") await tx`UPDATE mcp_connections SET status='ready' WHERE id=${id}`;
+    if (c.kind === "openapi" || c.kind === "hermes")
+      await tx`UPDATE mcp_connections SET status='ready' WHERE id=${id}`;
     else if (isProvider(c.kind))
       await tx`UPDATE mcp_connections SET status='ready',tools=${JSON.stringify(catalogueTools(c.kind, tools))}::text::jsonb WHERE id=${id}`;
     else await tx`UPDATE mcp_connections SET status='pending' WHERE id=${id}`;
@@ -498,16 +525,28 @@ async function overview(tx: SQL, who: OperationIdentity, tier: Tier) {
     limits: actionLimits(tier),
     canWrite: hasFeature(tier, "actions.write"),
     watches,
-    providers: Object.entries(CONNECTORS).map(([id, c]) => ({
-      id,
-      label: c.label,
-      setup: c.setup,
+    providers: [
+      ...Object.entries(CONNECTORS).map(([id, c]) => ({
+        id,
+        label: c.label,
+        setup: c.setup,
 
-      operations: Object.entries(c.operations as Connector["operations"]).map(([name, o]) => ({
-        name,
-        required: o.required,
+        operations: Object.entries(c.operations as Connector["operations"]).map(([name, o]) => ({
+          name,
+          required: o.required,
+        })),
       })),
-    })),
+      {
+        id: "hermes",
+        label: "Hermes Agent",
+        setup:
+          "Connect an isolated Hermes HTTPS profile. Starting runs requires operator commissioning and explicit approval.",
+        operations: Object.entries(HERMES).map(([name, o]) => ({
+          name,
+          required: [...o.required],
+        })),
+      },
+    ],
     googleAvailable: !!googleApp(),
     localServers: await localServersFor(tx, who),
     actions: actions.map((a: { input: unknown }) => ({

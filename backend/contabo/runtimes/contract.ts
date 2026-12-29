@@ -7,7 +7,10 @@ export interface Evidence {
 export interface RuntimeContext {
   /** Aborted by the emergency stop, a cancellation or the tool timeout. */
   signal: AbortSignal;
-  /** Present only for MCP calls; decrypted just in time and never persisted or logged. */
+  /** Stable identity for remote request idempotency and workspace admission. */
+  actionId?: string;
+  workspaceId?: string;
+  /** Present only for connected calls; decrypted just in time and never persisted or logged. */
   connection?: { url: string; kind: string; secret?: string; operation?: unknown };
 }
 /** `effectsPossible` separates "definitely did nothing" from "we cannot know". */

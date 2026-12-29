@@ -411,7 +411,13 @@ test("cancelling a running action keeps its record and stops it", async () => {
 }, 30_000);
 
 const GOOGLE = { clientId: "client", clientSecret: "secret" };
-const provider: { path: string; method: string; auth: string | null; body: string }[] = [];
+const provider: {
+  path: string;
+  method: string;
+  auth: string | null;
+  body: string;
+  key?: string | null;
+}[] = [];
 const fakeProviders = Bun.serve({
   port: 0,
   hostname: "127.0.0.1",
@@ -422,8 +428,13 @@ const fakeProviders = Bun.serve({
       path: url.pathname,
       method: req.method,
       auth: req.headers.get("authorization"),
+      key: req.headers.get("idempotency-key"),
       body,
     });
+    if (url.pathname === "/v1/runs" && req.method === "POST")
+      return Response.json({ run_id: "run_fixture", status: "queued" }, { status: 202 });
+    if (url.pathname === "/v1/runs/run_fixture")
+      return Response.json({ run_id: "run_fixture", status: "completed", output: "Fixture" });
     if (url.pathname === "/token")
       return Response.json({ access_token: "access-1", refresh_token: "refresh-1" });
     if (url.pathname === "/api/chat.postMessage")
@@ -700,33 +711,6 @@ test("declared local programs serve only their owners and never see server secre
   delete Bun.env["TRINITY_STDIO_SERVERS"];
 });
 
-test("Hermes is offered as start, check and stop, and starting always asks twice", async () => {
-  Bun.env["TRINITY_BYOK_VAULT_KEY"] = VAULT;
-  const who = await fixture();
-  provider.length = 0;
-  const made = await api(who, "/connections", {
-    provider: "hermes",
-    name: "Hermes",
-    url: "https://hermes.example.com",
-    token: "key-1",
-  });
-  const id = made.body.id as string;
-  for (const tool of ["start_task", "check_task"])
-    await api(who, `/connections/${id}/tools`, { tool, enabled: true, mode: "read" });
-  const call = (tool: string, args: object) =>
-    submit(who, "app.call", { connectionId: id, tool, arguments: args });
-  const start = (await call("start_task", { body: { input: "tidy the inbox" } })).body;
-  expect(start.decision).toBe("approval_with_confirmation");
-  const check = (await call("check_task", { run_id: "run_1" })).body;
-  if (check.decision === "approval") await approve(who, check);
-  await runApps(who);
-  expect(provider.at(-1)).toMatchObject({
-    path: "/v1/runs/run_1",
-    method: "GET",
-    auth: "Bearer key-1",
-  });
-});
-
 test("signing in to a tool server uses PKCE once, renews expired tokens and revokes them", async () => {
   Object.assign(Bun.env, {
     TRINITY_BYOK_VAULT_KEY: VAULT,
@@ -811,4 +795,64 @@ test("signing in to a tool server uses PKCE once, renews expired tokens and revo
   expect(forms.at(-1)!.get("grant_type")).toBe("refresh_token");
   expect((await through(who, `/connections/${id}/disconnect`, {})).status).toBe(200);
   expect(forms.at(-1)!.get("token")).toBe("refresh-1");
+});
+
+test("Hermes admission is restricted, explicitly confirmed and not remote completion", async () => {
+  Bun.env["TRINITY_BYOK_VAULT_KEY"] = VAULT;
+  const who = await fixture();
+  const oldWorkspace = Bun.env["TRINITY_HERMES_WORKSPACE_ID"];
+  const oldEndpoint = Bun.env["TRINITY_HERMES_START_ENDPOINT"];
+  const url = "https://hermes.example.com";
+  try {
+    delete Bun.env["TRINITY_HERMES_WORKSPACE_ID"];
+    delete Bun.env["TRINITY_HERMES_START_ENDPOINT"];
+    const connected = await api(who, "/connections", {
+      provider: "hermes",
+      name: "Isolated Hermes",
+      url,
+      token: "test-hermes",
+    });
+    expect(connected.status).toBe(201);
+    const connectionId = connected.body.id;
+    for (const tool of ["start", "status"])
+      await api(who, `/connections/${connectionId}/tools`, { tool, enabled: true, mode: "read" });
+    const input = { connectionId, tool: "start", arguments: { input: "Inspect the fixture" } };
+    expect((await submit(who, "app.call", input)).body.code).toBe("hermes_start_not_configured");
+    Bun.env["TRINITY_HERMES_WORKSPACE_ID"] = who.workspace_id;
+    Bun.env["TRINITY_HERMES_START_ENDPOINT"] = url;
+    const action = (await submit(who, "app.call", input)).body;
+    expect(action).toMatchObject({ risk: 4, code: "awaiting_approval" });
+    expect((await approve(who, action)).body.code).toBe("confirmation_required");
+    await api(who, `/${action.id}/approve`, { digest: action.digest, confirm: "CONFIRM" });
+    await runApps(who);
+    expect((await get(who, action.id)).action.status).toBe("completed");
+    expect(provider.at(-1)).toMatchObject({
+      path: "/v1/runs",
+      method: "POST",
+      auth: "Bearer test-hermes",
+      key: action.id,
+    });
+    expect(JSON.parse(provider.at(-1)!.body)).toEqual({
+      input: "Inspect the fixture",
+      session_id: action.id,
+    });
+    const detail = await get(who, action.id);
+    expect(JSON.stringify(detail)).toContain("remote_completion_verified");
+    expect(JSON.stringify(detail)).toContain("run_fixture");
+    const status = (
+      await submit(who, "app.call", {
+        connectionId,
+        tool: "status",
+        arguments: { run_id: "run_fixture" },
+      })
+    ).body;
+    await approve(who, status);
+    await runApps(who);
+    expect((await get(who, status.id)).action.status).toBe("completed");
+  } finally {
+    if (oldWorkspace === undefined) delete Bun.env["TRINITY_HERMES_WORKSPACE_ID"];
+    else Bun.env["TRINITY_HERMES_WORKSPACE_ID"] = oldWorkspace;
+    if (oldEndpoint === undefined) delete Bun.env["TRINITY_HERMES_START_ENDPOINT"];
+    else Bun.env["TRINITY_HERMES_START_ENDPOINT"] = oldEndpoint;
+  }
 });

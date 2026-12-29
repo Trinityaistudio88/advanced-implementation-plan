@@ -43,17 +43,24 @@ export function parsePlugin(raw: unknown) {
     typeof p.description !== "string" ||
     p.description.length > 500 ||
     !Array.isArray(p.permissions) ||
-    p.permissions.some((x) => x !== CODE_PERMISSION && !Object.hasOwn(TOOLS, x)) ||
+    p.permissions.some(
+      (x) => typeof x !== "string" || (x !== CODE_PERMISSION && !Object.hasOwn(TOOLS, x)),
+    ) ||
+    new Set(p.permissions).size !== p.permissions.length ||
     !Array.isArray(p.skills) ||
     !p.skills.length ||
     p.skills.length > 10
   )
     return fail("invalid_plugin");
   const skills = [];
+  const names = new Set<string>();
   for (const item of p.skills) {
     const bundle = parseBundle(item);
     if (!bundle || !short(bundle.name, 60) || validate(bundle.definition).length)
       return fail("invalid_plugin_skill");
+    const name = String(bundle.name).trim().toLowerCase();
+    if (names.has(name)) return fail("duplicate_plugin_skill");
+    names.add(name);
     // A package can never use a tool it did not declare and the owner did not see.
     const manifest = describeSkill(bundle.definition as Definition);
     const used = [...manifest.tools, ...(manifest.runsCode ? [CODE_PERMISSION] : [])];

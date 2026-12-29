@@ -575,3 +575,15 @@ test("a skill keeps tested examples and is started by name without a model", asy
   expect(started.skillId).toBe(saved.id);
   expect(started.definition.nodes).toHaveLength(1);
 });
+
+test("a legacy run due in the same millisecond is claimed", async () => {
+  const who = await fixture();
+  const { id } = await publish(who, template("morning_briefing"));
+  await runIt(who, id);
+  await scoped(
+    db,
+    who,
+    async (tx) => tx`UPDATE workflow_runs SET wake_at='2030-01-01T00:00:00.123456Z'`,
+  );
+  expect(await tick(who, new Date("2030-01-01T00:00:00.123Z"))).toBe(1);
+});

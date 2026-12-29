@@ -1,4 +1,5 @@
 import { TOOLS, type ToolId } from "../actions/registry";
+import { inputProblems } from "./inputs";
 import { asksOwner, simulate, type Definition } from "./graph";
 
 export const SKILL_FORMAT = "trinity.skill/1";
@@ -81,6 +82,7 @@ export const failedExamples = (definition: Definition, examples: SkillExample[])
     .filter((e) => {
       const result = simulate(definition, e.input);
       return (
+        inputProblems(definition.inputs, e.input).length > 0 ||
         result.outcome !== "completed" ||
         (e.contains !== undefined &&
           !result.trace.some((s) => String(s.output ?? "").includes(e.contains!)))
