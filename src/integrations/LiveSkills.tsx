@@ -1,3 +1,4 @@
+import type { VersionRuns } from "@/domain/workflow/skill-metrics";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { Definition } from "@/domain/workflow/graph";
@@ -32,6 +33,11 @@ export interface Draft {
   valid: boolean;
 }
 
+interface Metrics {
+  versions: VersionRuns[];
+  rollbackTo: number | null;
+}
+
 export function LiveSkills({
   skills,
   runs,
@@ -60,9 +66,11 @@ export function LiveSkills({
   const found = skills.filter((s) => matchesSkill(s, query));
   const skill = found.find((s) => s.id === skillId);
   const proven = runs.filter((r) => r.status === "completed");
+  const [metrics, setMetrics] = useState<Metrics | null>(null);
   const off = busy || !canWrite;
 
   const pick = (id: string, list = skills) => {
+    setMetrics(null);
     setSkillId(id);
     setVersion(list.find((s) => s.id === id)?.version ?? 0);
   };
@@ -273,6 +281,35 @@ export function LiveSkills({
                     {a.step}: {a.tool} {JSON.stringify(a.input)}
                   </li>
                 ))}
+              </ul>
+            )}
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() =>
+                void run(async () => setMetrics(await callApi(`studio/skills/${skill.id}/metrics`)))
+              }
+            >
+              {t("Show results by version")}
+            </Button>
+            {metrics && (
+              <ul>
+                {metrics.versions.length === 0 && <li>{t("No automation has run this yet.")}</li>}
+                {metrics.versions.map((m) => (
+                  <li key={m.version}>
+                    v{m.version}: {m.completed} {t("completed")} · {m.failed} {t("failed")}
+                    {m.seconds !== null && ` · ${m.seconds} s`}
+                    {m.tokens !== null && ` · ${m.tokens} tokens`}
+                  </li>
+                ))}
+                {metrics.rollbackTo && (
+                  <li>
+                    {t("Version {n} worked better. Select it to go back.", {
+                      n: metrics.rollbackTo,
+                    })}
+                  </li>
+                )}
               </ul>
             )}
             <fieldset className="grid gap-2 rounded-md border p-2">

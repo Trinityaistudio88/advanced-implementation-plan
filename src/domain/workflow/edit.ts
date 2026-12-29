@@ -22,6 +22,7 @@ export const NODE_LABELS: Record<NodeType, string> = {
   remember: "Remember this",
   verify: "Check the result",
   format: "Format text",
+  artifact: "Save a document",
 };
 
 const DEFAULTS: Record<NodeType, Record<string, unknown>> = {
@@ -39,6 +40,7 @@ const DEFAULTS: Record<NodeType, Record<string, unknown>> = {
   remember: { content: "" },
   verify: { left: "input.value", op: "exists", right: "" },
   format: { template: "" },
+  artifact: { name: "Report", content: "" },
 };
 
 export const emptyDefinition = (): Definition => ({

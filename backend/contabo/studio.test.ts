@@ -420,7 +420,8 @@ test("versioned skills compile a pinned reusable block without scheduling or exe
   const empty: Definition = { schema: 1, trigger: { type: "manual" }, nodes: [], edges: [] };
   const compiled = await api(who, `/skills/${id}/compile`, { version: 1, definition: empty });
   expect(compiled.status).toBe(200);
-  expect(compiled.body.definition).toEqual(definition);
+  // The inserted skill is recorded so its results can be measured by version.
+  expect(compiled.body.definition).toEqual({ ...definition, skills: [{ id, version: 1 }] });
   expect(
     (await api(other, `/skills/${id}/compile`, { version: 1, definition: empty })).status,
   ).toBe(404);

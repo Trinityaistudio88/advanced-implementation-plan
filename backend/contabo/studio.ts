@@ -1,3 +1,5 @@
+import { analyzeGap } from "../../src/domain/capabilities/registry";
+import { registry } from "./capabilities";
 import type { SQL } from "bun";
 import {
   asksOwner,
@@ -7,7 +9,7 @@ import {
   type Definition,
   type States,
 } from "../../src/domain/workflow/graph";
-import { requestedSkill } from "../../src/domain/workflow/skill";
+import { describeSkill, requestedSkill } from "../../src/domain/workflow/skill";
 import { TEMPLATES } from "../../src/domain/workflow/templates";
 import { hasFeature } from "../../src/domain/entitlements";
 import type { Tier } from "../../src/domain/types";
@@ -370,6 +372,8 @@ async function generate(db: SQL, who: OperationIdentity, tier: Tier, body: Input
     return json("invalid_request", 400);
   const current = body["definition"];
   if (current !== undefined && !small(current)) return json("invalid_request", 400);
+  // Steps the owner did or described by hand, to be turned into an automation.
+  const shown = body["demonstration"] === true;
   if (current === undefined) {
     // Asking for a saved skill by name needs no model: it becomes a draft to review and publish.
     const saved: { id: string; name: string; version: number }[] = await scoped(
@@ -391,9 +395,11 @@ async function generate(db: SQL, who: OperationIdentity, tier: Tier, body: Input
     system: `Design a workflow. Reply with JSON only: {"name":string,"definition":{"schema":1,"trigger":{"type":"manual"|"webhook"|"schedule","schedule":{"at":"HH:MM","timezone":IANA,"days":[0-6]}},"nodes":[{"id":lowercase_id,"type":T,"label":string,"config":{}}],"edges":[{"from":id,"to":id,"when":"success"|"failure"|"true"|"false"}]}}.
 Types and config: recall{query}; condition{left:path,op:"eq"|"neq"|"gt"|"lt"|"contains"|"exists",right}; ai{instructions,data}; agent{objective}; approval{message}; ask{message} (a question whose typed answer is the output); remember{content}; verify{left,op,right} (fails the run when false); format{template}; notify{message}; wait{minutes}; action{tool:"browser.read",input:{url}}; each{items:"{{steps.id.output}}",workflowId} and workflow{workflowId} only when the request names an existing automation id.
 Use {{input.field}} and {{steps.id.output}} for data. No loops. No other node types or tools. Put an approval before anything that shares results.`,
-    message: current
-      ? `Change this workflow:\n${JSON.stringify(current)}\n\nRequest: ${objective}`
-      : objective,
+    message: shown
+      ? `The request lists steps a person performed. Add to your JSON "observed":[ids of nodes that correspond to a listed step]. Every other node is your own inference.\n\nSteps:\n${objective}`
+      : current
+        ? `Change this workflow:\n${JSON.stringify(current)}\n\nRequest: ${objective}`
+        : objective,
     maxInputTokens: 12000,
     maxOutputTokens: 2000,
   });
@@ -403,9 +409,22 @@ Use {{input.field}} and {{steps.id.output}} for data. No loops. No other node ty
     const proposal = JSON.parse(reply);
     const errors = validate(proposal.definition);
     if (errors.length) return json("generation_invalid", 422, { errors });
+    const definition = proposal.definition as Definition;
+    const observed: unknown[] = Array.isArray(proposal.observed) ? proposal.observed : [];
+    const sample = simulate(definition, {});
+    // What the owner reviews before anything is saved or published.
+    const needs = await scoped(db, who, async (tx) => analyzeGap(objective, await registry(tx)));
     return json("ok", 200, {
       name: name(proposal.name) ?? objective.slice(0, 120),
-      definition: proposal.definition,
+      definition,
+      review: {
+        manifest: describeSkill(definition),
+        needs,
+        dryRun: { outcome: sample.outcome, steps: sample.trace.length },
+        ...(shown
+          ? { inferred: definition.nodes.map((n) => n.id).filter((id) => !observed.includes(id)) }
+          : {}),
+      },
     });
   } catch {
     return json("generation_invalid", 422);

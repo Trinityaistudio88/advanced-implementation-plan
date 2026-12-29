@@ -12,6 +12,9 @@ import { budget } from "./budget";
 import { objectives } from "./objectives";
 import { commerce } from "./commerce";
 import { success } from "./success";
+import { capabilities } from "./capabilities";
+import { artifacts } from "./artifacts";
+import { plugins } from "./plugins";
 import { metrics, workerHealth } from "./health";
 import { hashActivationToken } from "../../src/server/activation.server";
 
@@ -222,7 +225,10 @@ async function handle(req: Request) {
     (await budget(db, req, who, path)) ??
     (await objectives(db, req, who, path)) ??
     (await command(db, req, who, path)) ??
-    (await success(db, req, who, path));
+    (await success(db, req, who, path)) ??
+    (await capabilities(db, req, who, path)) ??
+    (await artifacts(db, req, who, path)) ??
+    (await plugins(db, req, who, path));
   if (runtime) return runtime;
   if (path === "/v1/me" && req.method === "GET")
     return json("ok", 200, {

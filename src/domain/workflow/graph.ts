@@ -19,6 +19,7 @@ export const NODE_TYPES = [
   "remember",
   "verify",
   "format",
+  "artifact",
 ] as const;
 export type NodeType = (typeof NODE_TYPES)[number];
 export type Branch = "success" | "failure" | "true" | "false";
@@ -72,6 +73,8 @@ export interface Definition {
   maxTokens?: number;
   /** Checked before a manual, event or deadline start. */
   inputs?: InputField[];
+  /** Saved skills inserted into this automation, so their results can be measured. */
+  skills?: { id: string; version: number }[];
   /** Automation that undoes or reports a failed run. It receives the completed step outputs. */
   onFailure?: string;
 }
@@ -228,6 +231,11 @@ function nodeError(node: WorkflowNode): string | null {
       return isText(c["content"]) ? null : "content_required";
     case "format":
       return isText(c["template"]) ? null : "template_required";
+    case "artifact":
+      // The document being written is chosen by a person; only its text comes from the run.
+      return isText(c["name"], 120) && !hasTemplate(c["name"]) && isText(c["content"])
+        ? null
+        : "name_and_content_required";
     case "wait": {
       const minutes = c["minutes"];
       return Number.isInteger(minutes) &&

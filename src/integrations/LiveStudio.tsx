@@ -1,3 +1,4 @@
+import { importN8n, type ImportReport } from "@/domain/workflow/n8n";
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { formatInputs, parseInputs } from "@/domain/workflow/inputs";
@@ -28,6 +29,7 @@ import {
 import { classifyFailure, FAILURE_ADVICE } from "@/domain/workflow/failure";
 import { callApi } from "./api";
 import { LiveDecision } from "./LiveDecision";
+import { LivePlugins } from "./LivePlugins";
 import { LiveSkills, type SkillSummary } from "./LiveSkills";
 import { LiveLessons } from "./LiveLessons";
 import { LivePlaybooks } from "./LivePlaybooks";
@@ -35,6 +37,20 @@ import { LiveComposerTools } from "./LiveComposerTools";
 
 // The graph library loads only when the canvas is opened.
 const StudioCanvas = lazy(() => import("./StudioCanvas"));
+
+interface Review {
+  manifest: { tools: string[]; modelSteps: number; approvals: number };
+  needs: { ability: string; status: string }[];
+  dryRun: { outcome: string };
+  inferred?: string[];
+}
+const CONVERSION: Record<ImportReport["status"], string> = {
+  converted: "Converted",
+  approximated: "Converted with a difference",
+  manual: "You do this by hand",
+  replaced: "Replaced",
+  disabled: "Skipped",
+};
 
 interface Workflow {
   id: string;
@@ -77,7 +93,13 @@ interface Snapshot {
   canWrite: boolean;
   stats: { completed: number; failed: number; open: number };
   health?: { workflow_id: string; completed: number; failed: number; seconds: number | null }[];
-  templates: { id: string; name: string; description: string; definition: Definition }[];
+  templates: {
+    id: string;
+    name: string;
+    description: string;
+    category: string;
+    definition: Definition;
+  }[];
   skills?: SkillSummary[];
   workflows: Workflow[];
   runs: Run[];
@@ -101,6 +123,9 @@ export function LiveStudio() {
   const [selected, setSelected] = useState("");
   const [canvas, setCanvas] = useState(false);
   const [objective, setObjective] = useState("");
+  const [demonstration, setDemonstration] = useState(false);
+  const [review, setReview] = useState<Review | null>(null);
+  const [imported, setImported] = useState<ImportReport[]>([]);
   const [attached, setAttached] = useState<{ name: string; text: string } | null>(null);
   const [input, setInput] = useState("{}");
   const [samples, setSamples] = useState("{}");
@@ -210,6 +235,7 @@ export function LiveStudio() {
         }
         onInsert={change}
       />
+      <LivePlugins busy={busy} run={run} canWrite={data.canWrite} onChanged={refresh} />
 
       {data.canWrite ? (
         <div className="grid gap-2">
@@ -223,6 +249,14 @@ export function LiveStudio() {
             maxLength={2000}
             onChange={(e) => setObjective(e.target.value)}
           />
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={demonstration}
+              onChange={(e) => setDemonstration(e.target.checked)}
+            />
+            {t("These are steps I did myself")}
+          </label>
           <LiveComposerTools
             busy={busy}
             document={attached}
@@ -240,7 +274,10 @@ export function LiveStudio() {
                       .join("\n\n")
                       .slice(0, 2000),
                     ...(editing && definition?.nodes.length ? { definition } : {}),
+                    demonstration,
                   });
+                  setReview(result.review ?? null);
+                  setImported([]);
                   if (editing) change(result.definition);
                   else openEditor(null, result.name, result.definition);
                   setObjective("");
@@ -265,13 +302,60 @@ export function LiveStudio() {
               }}
             >
               <option value="">{t("Templates")}</option>
-              {data.templates.map((x) => (
-                <option key={x.id} value={x.id}>
-                  {t(x.name)}
-                </option>
+              {[...new Set(data.templates.map((x) => x.category))].map((category) => (
+                <optgroup key={category} label={t(category)}>
+                  {data.templates
+                    .filter((x) => x.category === category)
+                    .map((x) => (
+                      <option key={x.id} value={x.id}>
+                        {t(x.name)}
+                      </option>
+                    ))}
+                </optgroup>
               ))}
             </select>
           </div>
+          {review && (
+            <ul className="rounded-md border p-2 text-sm" aria-label={t("Draft review")}>
+              <li>
+                {t("Tools it may use: {tools}", {
+                  tools: review.manifest.tools.join(", ") || t("none"),
+                })}
+              </li>
+              <li>{t("AI steps: {n}", { n: review.manifest.modelSteps })}</li>
+              <li>{t("Times it asks you: {n}", { n: review.manifest.approvals })}</li>
+              <li>
+                {review.dryRun.outcome === "completed"
+                  ? t("Dry run with sample data passed.")
+                  : t("Dry run with sample data failed.")}
+              </li>
+              {review.inferred && (
+                <li>
+                  {t("Steps I guessed, not shown by you: {steps}", {
+                    steps: review.inferred.join(", ") || t("none"),
+                  })}
+                </li>
+              )}
+              {review.needs
+                .filter((n) => n.status !== "covered")
+                .map((n) => (
+                  <li key={n.ability}>
+                    {t("Cannot do yet: {ability}", { ability: t(n.ability) })}
+                  </li>
+                ))}
+              <li>{t("Check it, then publish. Nothing runs before that.")}</li>
+            </ul>
+          )}
+          {imported.length > 0 && (
+            <ul className="rounded-md border p-2 text-sm" aria-label={t("Import report")}>
+              {imported.map((r, i) => (
+                <li key={i}>
+                  <strong>{r.name}</strong>: {t(CONVERSION[r.status])}
+                  {r.note && <span className="text-muted-foreground"> · {t(r.note)}</span>}
+                </li>
+              ))}
+            </ul>
+          )}
           <LivePlaybooks onDraft={(name, draft) => openEditor(null, name, draft)} />
           <label className="grid gap-1 text-sm">
             {t("Import from a file")}
@@ -285,6 +369,13 @@ export function LiveStudio() {
                 void file.text().then((text) => {
                   try {
                     const found = JSON.parse(text);
+                    const n8n = found.connections ? importN8n(found) : null;
+                    if (n8n) {
+                      // Opened as a draft with its report; publishing still validates it.
+                      setImported(n8n.report);
+                      setReview(null);
+                      return openEditor(null, n8n.name, n8n.definition);
+                    }
                     // Imported files are untrusted: only a fully valid graph is opened.
                     if (validate(found.definition).length) throw new Error();
                     openEditor(null, String(found.name).slice(0, 120), found.definition);
@@ -1210,6 +1301,7 @@ const FIELDS: Record<NodeType, string[]> = {
   remember: ["content"],
   verify: ["left", "right"],
   format: ["template"],
+  artifact: ["name", "content"],
 };
 
 function Inspector({
