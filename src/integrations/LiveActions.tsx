@@ -120,7 +120,9 @@ export function LiveActions() {
       })),
   );
   const fields =
-    provider === "mcp" ? (["name", "url", "token"] as const) : (["name", "token"] as const);
+    provider === "mcp" || provider === "hermes"
+      ? (["name", "url", "token"] as const)
+      : (["name", "token"] as const);
 
   return (
     <div className="grid gap-4 border-t pt-4">
@@ -483,7 +485,7 @@ export function LiveActions() {
                 ? !server.name.trim() || !server.url.trim()
                 : provider === "openapi"
                   ? !server.name.trim() || !spec.trim()
-                  : !server.token.trim())
+                  : !server.token.trim() || (provider === "hermes" && !server.url.trim()))
             }
             onClick={() =>
               void run(async () => {

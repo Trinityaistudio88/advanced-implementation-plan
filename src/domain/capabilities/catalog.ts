@@ -33,6 +33,7 @@ export const CATALOG: readonly CatalogEntry[] = [
   e("render", "Render", "Cloud infrastructure", "mcp", "Services and deploys"),
   e("canva", "Canva", "Creative production", "mcp", "Designs"),
   e("elevenlabs", "ElevenLabs", "Creative production", "mcp", "Narration and speech"),
+  e("hermes", "Hermes Agent", "Automation", "app", "Approved remote run admission and monitoring"),
   e("n8n", "n8n", "Automation", "mcp", "Run workflows you expose as MCP tools"),
   e("media", "Image and video generator", "Creative production", "mcp", "Images and video"),
   e("social", "Social publishing", "Social media", "mcp", "Posts, schedules and analytics"),

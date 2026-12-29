@@ -1,3 +1,5 @@
+import { buildHermesRequest, validHermesRunId } from "../../../src/domain/actions/hermes";
+import { canStartHermes } from "../hermes";
 import {
   buildRequest,
   CONNECTORS,
@@ -29,8 +31,80 @@ export function appRuntime(options: AppsOptions): RuntimeAdapter {
     async health() {
       return true;
     },
-    async execute(_tool, input: ActionInput, { signal, connection }) {
+    async execute(_tool, input: ActionInput, { signal, connection, actionId, workspaceId }) {
       const call = input as { tool: string; arguments: Record<string, unknown> };
+      if (connection?.kind === "hermes") {
+        const request = buildHermesRequest(connection.url, call.tool, call.arguments);
+        if (!request || !connection.secret) throw new ActionError("invalid_arguments", false);
+        const starting = call.tool === "start";
+        if (starting && (!actionId || !canStartHermes(workspaceId, connection.url)))
+          throw new ActionError("hermes_start_not_configured", false);
+        const changing = request.method === "POST";
+        let reply: Response;
+        let text: string;
+        try {
+          reply = await send(request.url, {
+            method: request.method,
+            signal,
+            headers: {
+              accept: "application/json",
+              authorization: "Bearer " + connection.secret,
+              ...(starting
+                ? { "idempotency-key": actionId!, "content-type": "application/json" }
+                : {}),
+            },
+            ...(starting
+              ? { body: JSON.stringify({ ...request.body, session_id: actionId }) }
+              : {}),
+          });
+          text = (await reply.text()).slice(0, MAX_RESULT);
+        } catch {
+          throw new ActionError(signal.aborted ? "stopped" : "provider_unreachable", changing);
+        }
+        if (reply.status === 401) throw new ActionError("credential_rejected", false);
+        if (!reply.ok) throw new ActionError("provider_refused", changing && reply.status >= 500);
+        let content: unknown;
+        try {
+          content = JSON.parse(text);
+        } catch {
+          throw new ActionError("invalid_provider_response", changing);
+        }
+        if (!content || typeof content !== "object" || Array.isArray(content))
+          throw new ActionError("invalid_provider_response", changing);
+        const result = content as Record<string, unknown>;
+        if (starting) {
+          if (reply.status !== 202 || !validHermesRunId(result["run_id"]))
+            throw new ActionError("invalid_provider_response", true);
+          return [
+            {
+              kind: "result",
+              content: JSON.stringify({
+                phase: "admitted",
+                run_id: result["run_id"],
+                remote_completion_verified: false,
+              }),
+            },
+          ];
+        }
+        if (
+          call.tool === "status" &&
+          result["run_id"] !== undefined &&
+          result["run_id"] !== call.arguments["run_id"]
+        )
+          throw new ActionError("invalid_provider_response", false);
+        return [
+          {
+            kind: "result",
+            content: changing
+              ? JSON.stringify({
+                  phase: "control_requested",
+                  remote_completion_verified: false,
+                  response: result,
+                }).slice(0, MAX_RESULT)
+              : text,
+          },
+        ];
+      }
       if (connection?.kind === "openapi") {
         const request = buildApiRequest(
           connection.url,

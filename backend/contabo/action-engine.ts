@@ -274,6 +274,8 @@ export async function runActions(
       : undefined;
     evidence = await runtime.execute(job.tool, job.input, {
       signal: stop.signal,
+      actionId: job.id,
+      workspaceId: who.workspace_id,
       ...(connection ? { connection } : {}),
     });
   } catch (error) {
