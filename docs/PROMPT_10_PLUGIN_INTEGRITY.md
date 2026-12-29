@@ -8,4 +8,4 @@ This increment extends the existing declarative plugin and MCP systems; it is no
 - The MCP check compares the reviewed name, description, input schema and destructive hint. It does not prove the remote server's behavior or eliminate remote changes between discovery and dispatch. Existing policy, approvals, entitlements, egress controls and spending restrictions remain in force.
 - Next: isolated executable plugin host and a signed provenance policy; live provider commissioning; visual computer control and interactive artifacts. No production credentials, paid calls or deployment are needed for this increment.
 
-Regression coverage: package dependency isolation, digest mismatch, transitive revocation, incompatible upgrade, cycles, and approved remote MCP definition drift.
+Regression coverage: package dependency isolation, digest mismatch, transitive revocation, incompatible upgrade, cycles, and approved remote MCP definition drift and stale discovery after reconnect.

@@ -333,6 +333,49 @@ test("MCP tools start disabled, run when enabled and lose permission when redefi
   expect((await submit(who, "mcp.call", input)).body.code).toBe("tool_not_enabled");
 });
 
+test("stale MCP discovery cannot overwrite a newer connection token", async () => {
+  Bun.env["TRINITY_BYOK_VAULT_KEY"] = VAULT;
+  const who = await fixture();
+  const id = crypto.randomUUID();
+  const url = "http://mcp.example.com/";
+  const secret = await seal(VAULT, { ...who, provider: "mcp:" + url, version: id }, "tok-old");
+  await scoped(
+    db,
+    who,
+    async (tx) =>
+      tx`INSERT INTO mcp_connections(id,customer_id,workspace_id,name,url,secret_nonce,secret_ciphertext)
+        VALUES(${id},${who.customer_id},${who.workspace_id},'Race',${url},${secret.nonce},${secret.ciphertext})`,
+  );
+  await syncConnections(
+    db,
+    who,
+    {
+      ...mcp,
+      async discover() {
+        expect(
+          (await api(who, `/connections/${id}/reconnect`, { token: "tok-new" })).body.code,
+        ).toBe("saved");
+        return [
+          {
+            name: "stale_tool",
+            description: "Stale",
+            inputSchema: { type: "object" },
+            destructiveHint: false,
+          },
+        ];
+      },
+    },
+    VAULT,
+  );
+  const overview = async () =>
+    (await api(who, "")).body.connections.find((c: { id: string }) => c.id === id);
+  expect((await overview()).status).toBe("pending");
+  expect(JSON.stringify(await overview())).not.toContain("stale_tool");
+  await syncConnections(db, who, mcp, VAULT);
+  expect((await overview()).status).toBe("ready");
+  expect(authorizations).toContain("Bearer tok-new");
+});
+
 test("connection requests require a public HTTPS address", async () => {
   const who = await fixture();
   for (const url of ["http://mcp.example.com/", "https://127.0.0.1/", "https://db.internal/"])
