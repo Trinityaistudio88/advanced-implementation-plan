@@ -107,3 +107,40 @@ test("gap analysis and repository inspection change nothing and stay on GitHub",
     (await call(who, "/v1/capabilities/repository", { repository: "http://10.0.0.1/a" })).status,
   ).toBe(400);
 });
+
+test("source is searched only on request, from fixed hosts, and says how much was read", async () => {
+  const who = await fixture();
+  const asked: string[] = [];
+  let treeOk = true;
+  const get = async (url: string) => {
+    asked.push(url);
+    if (url.includes("/git/trees/"))
+      return treeOk
+        ? Response.json({
+            tree: [
+              { type: "blob", path: "run #1.js", size: 20 },
+              { type: "blob", path: "gone.js", size: 20 },
+              { type: "tree", path: "src" },
+            ],
+          })
+        : new Response("", { status: 403 });
+    if (url.endsWith("gone.js")) return new Response("", { status: 404 });
+    if (url.startsWith("https://raw.githubusercontent.com/")) return new Response("eval(input)");
+    if (url.endsWith("/contents")) return Response.json([]);
+    return Response.json({ full_name: "a/b", pushed_at: new Date().toISOString() });
+  };
+  const ask = (source?: boolean) =>
+    call(who, "/v1/capabilities/repository", { repository: "a/b", source }, get);
+  expect((await ask()).body.source).toBeUndefined();
+  expect(asked.some((u) => u.includes("/git/trees/"))).toBe(false);
+  expect((await ask(true)).body.source).toEqual({
+    status: "scanned",
+    read: 1,
+    eligible: 2,
+    partial: true,
+    findings: [{ rule: "builds_code_at_run_time", path: "run #1.js", line: 1 }],
+  });
+  expect(asked).toContain("https://raw.githubusercontent.com/a/b/HEAD/run%20%231.js");
+  treeOk = false;
+  expect((await ask(true)).body.source.status).toBe("unavailable");
+});

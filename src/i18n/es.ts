@@ -2354,4 +2354,17 @@ export const es: Record<string, string> = {
   "Use this request": "Usar esta solicitud",
   "Download as Word": "Descargar como Word",
   "Download as Excel": "Descargar como Excel",
+  "Runs system commands": "Ejecuta comandos del sistema",
+  "Builds code while running": "Crea código mientras se ejecuta",
+  "Contains long encoded text": "Contiene texto codificado largo",
+  "Calls a bare IP address": "Llama a una dirección IP directa",
+  "Mentions credential files": "Menciona archivos de credenciales",
+  "Reads environment settings": "Lee variables de entorno",
+  "Downloads a script and runs it": "Descarga un script y lo ejecuta",
+  "Also search the source for risky patterns": "Buscar también patrones de riesgo en el código",
+  "The source could not be read. Nothing was searched.":
+    "No se pudo leer el código. No se buscó nada.",
+  "Source files read: {read} of {eligible}.": "Archivos de código leídos: {read} de {eligible}.",
+  "This is a pattern search, not an audit. It cannot show that code is safe.":
+    "Es una búsqueda de patrones, no una auditoría. No puede demostrar que el código sea seguro.",
 };
