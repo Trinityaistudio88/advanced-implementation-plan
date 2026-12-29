@@ -6,6 +6,8 @@ import {
 } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
 import { toolHash } from "../action-engine";
+import { getDefaultEnvironment, StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { localName, localServers } from "../local-servers";
 import type { ActionInput, ToolId } from "../../../src/domain/actions/registry";
 import { ActionError, type RuntimeAdapter, type RuntimeContext } from "./contract";
 
@@ -120,7 +122,21 @@ export function mcpRuntime(options: { proxy: string }) {
       },
     };
     let client = new Client({ name: "trinity-one", version: "1.0.0" });
+    const local = localName(target.url);
     try {
+      if (local !== null) {
+        const server = localServers().get(local);
+        if (!server) throw new ActionError("local_server_unavailable", false);
+        const transport = new StdioClientTransport({
+          command: server.command,
+          args: server.args,
+          // Only the basics and what was declared; the worker's secrets are not passed on.
+          env: { ...getDefaultEnvironment(), ...server.env },
+          stderr: "ignore",
+        });
+        await client.connect(transport, { signal });
+        return await work(client);
+      }
       try {
         await client.connect(new StreamableHTTPClientTransport(new URL(target.url), init));
       } catch (error) {

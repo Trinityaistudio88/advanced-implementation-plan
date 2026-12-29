@@ -1354,6 +1354,7 @@ const FIELDS: Record<NodeType, string[]> = {
   approval: ["message"],
   notify: ["message"],
   wait: ["minutes"],
+  code: ["code", "input"],
   recall: ["query", "source"],
   workflow: ["input"],
   each: ["items"],

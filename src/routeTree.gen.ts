@@ -27,6 +27,7 @@ import { Route as PlansRouteImport } from './routes/plans'
 import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as PulseRouteImport } from './routes/pulse'
 import { Route as SettingsRouteImport } from './routes/settings'
+import { Route as SkillsRouteImport } from './routes/skills'
 import { Route as TodayRouteImport } from './routes/today'
 import { Route as WelcomeRouteImport } from './routes/welcome'
 import { Route as EnhancementsQuickstartRouteImport } from './routes/enhancements.quickstart'
@@ -123,6 +124,11 @@ const SettingsRoute = SettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SkillsRoute = SkillsRouteImport.update({
+  id: '/skills',
+  path: '/skills',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const TodayRoute = TodayRouteImport.update({
   id: '/today',
   path: '/today',
@@ -168,6 +174,7 @@ export interface FileRoutesByFullPath {
   '/privacy': typeof PrivacyRoute
   '/pulse': typeof PulseRoute
   '/settings': typeof SettingsRoute
+  '/skills': typeof SkillsRoute
   '/today': typeof TodayRoute
   '/welcome': typeof WelcomeRoute
   '/enhancements/quickstart': typeof EnhancementsQuickstartRoute
@@ -193,6 +200,7 @@ export interface FileRoutesByTo {
   '/privacy': typeof PrivacyRoute
   '/pulse': typeof PulseRoute
   '/settings': typeof SettingsRoute
+  '/skills': typeof SkillsRoute
   '/today': typeof TodayRoute
   '/welcome': typeof WelcomeRoute
   '/enhancements/quickstart': typeof EnhancementsQuickstartRoute
@@ -219,6 +227,7 @@ export interface FileRoutesById {
   '/privacy': typeof PrivacyRoute
   '/pulse': typeof PulseRoute
   '/settings': typeof SettingsRoute
+  '/skills': typeof SkillsRoute
   '/today': typeof TodayRoute
   '/welcome': typeof WelcomeRoute
   '/enhancements/quickstart': typeof EnhancementsQuickstartRoute
@@ -246,6 +255,7 @@ export interface FileRouteTypes {
     | '/privacy'
     | '/pulse'
     | '/settings'
+    | '/skills'
     | '/today'
     | '/welcome'
     | '/enhancements/quickstart'
@@ -271,6 +281,7 @@ export interface FileRouteTypes {
     | '/privacy'
     | '/pulse'
     | '/settings'
+    | '/skills'
     | '/today'
     | '/welcome'
     | '/enhancements/quickstart'
@@ -296,6 +307,7 @@ export interface FileRouteTypes {
     | '/privacy'
     | '/pulse'
     | '/settings'
+    | '/skills'
     | '/today'
     | '/welcome'
     | '/enhancements/quickstart'
@@ -322,6 +334,7 @@ export interface RootRouteChildren {
   PrivacyRoute: typeof PrivacyRoute
   PulseRoute: typeof PulseRoute
   SettingsRoute: typeof SettingsRoute
+  SkillsRoute: typeof SkillsRoute
   TodayRoute: typeof TodayRoute
   WelcomeRoute: typeof WelcomeRoute
   EnhancementsQuickstartRoute: typeof EnhancementsQuickstartRoute
@@ -457,6 +470,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/skills': {
+      id: '/skills'
+      path: '/skills'
+      fullPath: '/skills'
+      preLoaderRoute: typeof SkillsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/today': {
       id: '/today'
       path: '/today'
@@ -514,6 +534,7 @@ const rootRouteChildren: RootRouteChildren = {
   PrivacyRoute: PrivacyRoute,
   PulseRoute: PulseRoute,
   SettingsRoute: SettingsRoute,
+  SkillsRoute: SkillsRoute,
   TodayRoute: TodayRoute,
   WelcomeRoute: WelcomeRoute,
   EnhancementsQuickstartRoute: EnhancementsQuickstartRoute,

@@ -24,12 +24,13 @@ const record = (v: unknown): Record<string, unknown> =>
 // Headers that would let a description change where or how a request is authenticated.
 const UNSAFE_HEADER = /^(host|cookie|content-length|transfer-encoding|connection|proxy-.*)$/i;
 
-export function importOpenApi(text: string) {
+/** `parse` lets the server accept YAML without this module depending on a parser. */
+export function importOpenApi(text: string, parse: (text: string) => unknown = JSON.parse) {
   let spec: Record<string, unknown>;
   try {
-    spec = record(JSON.parse(text));
+    spec = record(parse(text));
   } catch {
-    return { ok: false as const, error: "openapi_must_be_json" };
+    return { ok: false as const, error: "openapi_unreadable" };
   }
   if (!String(spec["openapi"] ?? "").startsWith("3."))
     return { ok: false as const, error: "openapi_version_3_required" };
@@ -79,7 +80,7 @@ export function importOpenApi(text: string) {
         name,
         description: `${label}. ${String(op["summary"] ?? op["description"] ?? "")}`.slice(0, 500),
         effect: method === "get" ? "read" : "change",
-        destructive: method === "delete",
+        destructive: method === "delete" || op["x-destructive"] === true,
         operation: {
           method: method.toUpperCase() as ApiOperation["method"],
           path,

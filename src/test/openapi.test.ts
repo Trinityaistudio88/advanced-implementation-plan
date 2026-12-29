@@ -26,7 +26,7 @@ describe("API description import", () => {
     expect(out.ok && out.skipped).toEqual(["GET /b"]);
   });
   it("refuses other formats, private hosts and dangerous key headers", () => {
-    expect(importOpenApi("openapi: 3.0.0")).toMatchObject({ error: "openapi_must_be_json" });
+    expect(importOpenApi("openapi: 3.0.0")).toMatchObject({ error: "openapi_unreadable" });
     for (const url of ["http://api.example.com", "https://localhost", "https://10.0.0.1"])
       expect(importOpenApi(spec({ servers: [{ url }] }))).toMatchObject({
         error: "openapi_server_invalid",

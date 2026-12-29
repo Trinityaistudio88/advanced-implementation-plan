@@ -22,9 +22,17 @@ export function skillContract(d: Definition) {
         step: n.id,
         type: ["condition", "verify"].includes(n.type)
           ? "boolean"
-          : ["format", "notify", "artifact", "ai", "ask", "remember", "recall", "wait"].includes(
-                n.type,
-              )
+          : [
+                "format",
+                "notify",
+                "artifact",
+                "ai",
+                "ask",
+                "remember",
+                "recall",
+                "wait",
+                "code",
+              ].includes(n.type)
             ? "text"
             : "unknown",
         conditional: d.edges.some((e) => e.to === n.id),

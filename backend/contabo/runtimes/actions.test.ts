@@ -3,7 +3,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { z } from "zod";
-import { runActions } from "../action-engine";
+import { openSecret, runActions } from "../action-engine";
 import { actions } from "../actions";
 import { seal } from "../connections";
 import { scoped } from "../gateway";
@@ -34,6 +34,37 @@ let toolDescription = "Look up an order";
 let calls = 0;
 let revoked = false;
 
+/** A server from before Streamable HTTP: events come on one stream, requests go to another URL. */
+let events: ReadableStreamDefaultController<Uint8Array> | undefined;
+const emit = (name: string, data: string) =>
+  events!.enqueue(new TextEncoder().encode(`event: ${name}\ndata: ${data}\n\n`));
+async function legacy(req: Request) {
+  const url = new URL(req.url);
+  if (req.method === "GET")
+    return new Response(
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          events = controller;
+          emit("endpoint", "/messages");
+        },
+      }),
+      { headers: { "content-type": "text/event-stream" } },
+    );
+  if (url.pathname !== "/messages") return new Response("", { status: 405 });
+  const message = (await req.json()) as { id?: number; method: string };
+  const result =
+    message.method === "initialize"
+      ? {
+          protocolVersion: "2024-11-05",
+          capabilities: { tools: {} },
+          serverInfo: { name: "old", version: "1" },
+        }
+      : { tools: [{ name: "legacy_tool", inputSchema: { type: "object" } }] };
+  if (message.id !== undefined)
+    emit("message", JSON.stringify({ jsonrpc: "2.0", id: message.id, result }));
+  return new Response("", { status: 202 });
+}
+
 const page = (body: string, status = 200) =>
   new Response(`<!doctype html><title>Fixture</title><body>${body}</body>`, {
     status,
@@ -48,6 +79,7 @@ const site = Bun.serve({
       failNextPage = false; // one transient failure, then healthy
       return page("busy", 503);
     }
+    if (req.headers.get("host")?.startsWith("old.")) return legacy(req);
     if (req.headers.get("host")?.startsWith("mcp.")) {
       authorizations.push(req.headers.get("authorization"));
       if (revoked && req.headers.get("authorization") === "Bearer tok-123")
@@ -687,6 +719,125 @@ test("an imported API description offers bounded operations on its own host only
     method: "GET",
     auth: "Bearer tok-shop",
   });
+});
+
+test("a server that only speaks the older event stream is still discovered", async () => {
+  const found = await mcp.discover(
+    { url: "http://old.example.com/sse", kind: "mcp" },
+    AbortSignal.timeout(10_000),
+  );
+  expect(found.map((t) => t.name)).toEqual(["legacy_tool"]);
+});
+
+test("declared local programs serve only their owners and never see server secrets", async () => {
+  const who = await fixture();
+  const [{ email }] = await db`SELECT email FROM customers WHERE id=${who.customer_id}`;
+  Bun.env["TRINITY_STDIO_SERVERS"] = JSON.stringify({
+    fixture: {
+      command: process.execPath,
+      args: [import.meta.dir + "/stdio-fixture.ts"],
+      owners: [email],
+    },
+  });
+  const add = (as: Who, server: string) =>
+    api(as, "/connections", { provider: "local", name: "Local", server });
+  expect((await add(await fixture(), "fixture")).status).toBe(404);
+  expect((await add(who, "rm -rf")).status).toBe(404);
+  const id = (await add(who, "fixture")).body.id as string;
+  await syncConnections(db, who, mcp, VAULT);
+  await api(who, `/connections/${id}/tools`, { tool: "whoami", enabled: true, mode: "read" });
+  const call = (await submit(who, "mcp.call", { connectionId: id, tool: "whoami", arguments: {} }))
+    .body;
+  await approve(who, call);
+  await run(who);
+  expect((await get(who, call.id)).evidence[0].content).toContain("database password: none");
+  delete Bun.env["TRINITY_STDIO_SERVERS"];
+});
+
+test("signing in to a tool server uses PKCE once, renews expired tokens and revokes them", async () => {
+  Object.assign(Bun.env, {
+    TRINITY_BYOK_VAULT_KEY: VAULT,
+    PUBLIC_APP_URL: "https://app.example.com",
+  });
+  const who = await fixture();
+  const forms: URLSearchParams[] = [];
+  let life = 3600;
+  let issued = 0;
+  const oauthSend = async (target: string, init: RequestInit) => {
+    const url = new URL(target);
+    if (url.pathname.startsWith("/.well-known/oauth-authorization-server"))
+      return Response.json({
+        authorization_endpoint: "https://id.example.com/authorize",
+        token_endpoint: "https://id.example.com/token",
+        registration_endpoint: "https://id.example.com/register",
+        revocation_endpoint: "https://id.example.com/revoke",
+        code_challenge_methods_supported: ["S256"],
+      });
+    if (url.pathname.startsWith("/.well-known/oauth-protected-resource"))
+      return Response.json({ authorization_servers: ["https://id.example.com"] });
+    if (url.pathname === "/register") return Response.json({ client_id: "c1" }, { status: 201 });
+    if (url.pathname.startsWith("/.well-known")) return new Response("", { status: 404 });
+    forms.push(new URLSearchParams(String(init.body)));
+    if (url.pathname === "/revoke") return new Response("");
+    return Response.json({
+      access_token: `access-${++issued}`,
+      refresh_token: "refresh-1",
+      expires_in: life,
+    });
+  };
+  const send = async () => new Response("", { status: 500 });
+  const through = async (as: Who, path: string, body: object) => {
+    const url = "/v1/actions" + path;
+    const res = (await actions(
+      db,
+      new Request("https://unit.test" + url, { method: "POST", body: JSON.stringify(body) }),
+      as,
+      url,
+      send,
+      oauthSend,
+    ))!;
+    return { status: res.status, body: await res.json() };
+  };
+  const id = (await api(who, "/connections", { name: "Vault", url: "https://mcp.example.com/" }))
+    .body.id as string;
+  const other = await fixture();
+  expect((await through(other, `/connections/${id}/signin`, {})).status).toBe(404);
+  const started = await through(who, `/connections/${id}/signin`, {});
+  const authorize = new URL(started.body.url);
+  expect(authorize.searchParams.get("code_challenge_method")).toBe("S256");
+  const finish = { code: "code-1", state: authorize.searchParams.get("state") };
+  expect((await through(other, "/oauth/finish", finish)).body.code).toBe("authorization_expired");
+  life = 30; // already inside the renewal window
+  expect((await through(who, "/oauth/finish", finish)).status).toBe(201);
+  expect((await through(who, "/oauth/finish", finish)).status).toBe(409);
+  expect(forms[0]!.get("grant_type")).toBe("authorization_code");
+
+  const [row] = await scoped(
+    db,
+    who,
+    async (tx) =>
+      tx`SELECT url,oauth,secret_nonce,secret_ciphertext FROM mcp_connections WHERE id=${id}`,
+  );
+  expect(row.oauth).toBe(true);
+  expect(row.secret_ciphertext).not.toContain("access-1");
+  life = 3600;
+  const target = await openSecret(
+    who,
+    {
+      id,
+      kind: "mcp",
+      url: row.url,
+      nonce: row.secret_nonce,
+      ciphertext: row.secret_ciphertext,
+      oauth: true,
+    },
+    VAULT,
+    { db, send: oauthSend },
+  );
+  expect(target.secret).toBe("access-2");
+  expect(forms.at(-1)!.get("grant_type")).toBe("refresh_token");
+  expect((await through(who, `/connections/${id}/disconnect`, {})).status).toBe(200);
+  expect(forms.at(-1)!.get("token")).toBe("refresh-1");
 });
 
 test("Hermes admission is restricted, explicitly confirmed and not remote completion", async () => {

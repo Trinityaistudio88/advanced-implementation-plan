@@ -192,11 +192,26 @@ export function LiveCapabilities() {
             <ul className="mt-2 grid gap-1 text-sm">
               {data.catalog.map((i) => (
                 <li key={i.id} className="rounded-md border p-2">
-                  <strong>{i.name}</strong> · {t(LABEL[i.status]!)}
-                  <span className="block text-muted-foreground">
-                    {t(i.category)}: {t(i.enables)}.{" "}
-                    {i.status === "not_connected" ? t(LABEL[i.how]!) : ""}
-                  </span>
+                  <details>
+                    <summary className="cursor-pointer">
+                      <strong>{i.name}</strong> · {t(LABEL[i.status]!)}
+                    </summary>
+                    <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 text-muted-foreground">
+                      <dt>{t("Category")}</dt>
+                      <dd>{t(i.category)}</dd>
+                      <dt>{t("What it does")}</dt>
+                      <dd>{t(i.enables)}</dd>
+                      <dt>{t("How to connect")}</dt>
+                      <dd>{t(LABEL[i.how]!)}</dd>
+                      <dt>{t("Your actions with it")}</dt>
+                      <dd>
+                        {data.capabilities
+                          .filter((c) => `${c.name} ${c.description}`.toLowerCase().includes(i.id))
+                          .map((c) => c.name)
+                          .join(", ") || t("none")}
+                      </dd>
+                    </dl>
+                  </details>
                 </li>
               ))}
             </ul>
