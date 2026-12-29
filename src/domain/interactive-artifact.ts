@@ -38,10 +38,10 @@ export function inspectInteractiveArtifact(
   } catch {
     return { status: "not_interactive" };
   }
-  if (!record(raw) || raw.format !== INTERACTIVE_FORMAT) return { status: "not_interactive" };
+  if (!record(raw) || raw["format"] !== INTERACTIVE_FORMAT) return { status: "not_interactive" };
   const invalid = { status: "invalid" as const };
-  if (!label(raw.title)) return invalid;
-  switch (raw.kind) {
+  if (!label(raw["title"])) return invalid;
+  switch (raw["kind"]) {
     case "table": {
       const { columns, rows } = raw;
       if (
@@ -69,8 +69,8 @@ export function inspectInteractiveArtifact(
           (i) =>
             record(i) &&
             exact(i, ["label", "checked"]) &&
-            label(i.label, 300) &&
-            typeof i.checked === "boolean",
+            label(i["label"], 300) &&
+            typeof i["checked"] === "boolean",
         )
       )
         return invalid;
@@ -86,7 +86,11 @@ export function inspectInteractiveArtifact(
         inputs.length > 8 ||
         ((operation === "difference" || operation === "ratio") && inputs.length !== 2) ||
         !inputs.every(
-          (i) => record(i) && exact(i, ["label", "value"]) && label(i.label, 80) && finite(i.value),
+          (i) =>
+            record(i) &&
+            exact(i, ["label", "value"]) &&
+            label(i["label"], 80) &&
+            finite(i["value"]),
         )
       )
         return invalid;

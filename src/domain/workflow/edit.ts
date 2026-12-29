@@ -8,6 +8,7 @@ import {
 } from "./graph";
 
 export const NODE_LABELS: Record<NodeType, string> = {
+  code: "Run code",
   ai: "AI step",
   agent: "Specialist mission",
   action: "Web or app action",
@@ -26,6 +27,7 @@ export const NODE_LABELS: Record<NodeType, string> = {
 };
 
 const DEFAULTS: Record<NodeType, Record<string, unknown>> = {
+  code: { code: "return input.trim();", input: "" },
   ai: { instructions: "" },
   agent: { objective: "" },
   action: { tool: "browser.read", input: { url: "" } },

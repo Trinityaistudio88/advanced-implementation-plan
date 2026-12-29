@@ -386,10 +386,15 @@ function Actions() {
           "Nothing here contacts a real service. Runs are samples or simulations, and every sensitive action waits for you.",
         )}
         actions={
-          <Button onClick={() => go("builder")}>
-            <Wand2 aria-hidden />
-            {t("New automation")}
-          </Button>
+          <>
+            <Button asChild variant="outline">
+              <Link to="/skills">{t("Open the Skills page")}</Link>
+            </Button>
+            <Button onClick={() => go("builder")}>
+              <Wand2 aria-hidden />
+              {t("New automation")}
+            </Button>
+          </>
         }
       />
       <LiveWorkspace />
