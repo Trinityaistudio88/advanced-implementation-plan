@@ -158,3 +158,31 @@ test("a draft from demonstrated steps says what was guessed and saves nothing", 
   expect(out.body.review.dryRun.outcome).toBe("completed");
   expect((await api(who, "")).body.workflows).toEqual([]);
 });
+
+test("disabling a package cancels its pinned runs and refuses new runs", async () => {
+  const who = await fixture();
+  const installed = await call(plugins, who, "/v1/plugins", {
+    manifest: manifest("1.0.0", [skill("Pack skill", "hi")]),
+    permissions: [],
+  });
+  const [packSkill] = (await api(who, "/skills")).body.skills;
+  const compiled = await api(who, `/skills/${packSkill.id}/compile`, {
+    version: 1,
+    definition: { schema: 1, trigger: { type: "manual" }, nodes: [], edges: [] },
+  });
+  const flow = await publish(who, compiled.body.definition);
+  const started = await runIt(who, flow.id);
+  expect(started.status).toBe(201);
+  const other = await publish(who, doc);
+  const unrelated = await runIt(who, other.id, { topic: "safe" });
+  const base = "/v1/plugins/" + installed.body.id;
+  const disabled = await call(plugins, who, base + "/disable", {});
+  expect(disabled.body.cancelledRuns).toBe(1);
+  expect((await getRun(who, started.body.id)).run.status).toBe("cancelled");
+  expect((await runIt(who, flow.id)).body.code).toBe("plugin_skill_revoked");
+  await tick(who);
+  expect((await getRun(who, unrelated.body.id)).run.status).toBe("completed");
+  await call(plugins, who, base + "/enable", {});
+  expect((await runIt(who, flow.id)).status).toBe(201);
+  expect((await getRun(who, started.body.id)).run.status).toBe("cancelled");
+});

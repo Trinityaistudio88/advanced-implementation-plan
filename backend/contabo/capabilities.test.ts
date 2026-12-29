@@ -28,6 +28,15 @@ test("the registry shows each tenant only its own capabilities and honest status
   const byId = (id: string) =>
     mine.body.capabilities.find((c: { id: string }) => c.id.startsWith(id));
   expect(byId("workflow:")).toBeDefined();
+  // A native model without a valid default configuration cannot claim readiness.
+  const old = Bun.env["TRINITY_INFERENCE_URL"];
+  try {
+    delete Bun.env["TRINITY_INFERENCE_URL"];
+    const unconfigured = await call(who, "/v1/capabilities");
+    expect(unconfigured.body.capabilities.find((c: { id: string }) => c.id === "native:ai").status).toBe("not_connected");
+  } finally {
+    if (old !== undefined) Bun.env["TRINITY_INFERENCE_URL"] = old;
+  }
   // Nothing has run, so nothing may claim to be verified.
   expect(mine.body.capabilities.some((c: { status: string }) => c.status === "verified")).toBe(
     false,

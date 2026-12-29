@@ -5,6 +5,7 @@ import type { States } from "../../src/domain/workflow/graph";
 import { move, note } from "./action-engine";
 import { transition } from "./mission-engine";
 import type { OperationIdentity } from "./operations";
+import { pluginSkillRevoked } from "./studio-policy";
 
 /** What happens to a run's history and to the work it started. Shared by the API and the worker,
  * so pausing or cancelling means the same thing wherever it comes from. */
@@ -47,6 +48,9 @@ export async function startRun(
   input: unknown,
   lineage: { parent: string | null; depth: number } = { parent: null, depth: 0 },
 ) {
+  const [version] = await tx`SELECT definition FROM workflow_versions
+    WHERE workflow_id=${workflow.id} AND version=${workflow.active_version}`;
+  if (!version || (await pluginSkillRevoked(tx, version.definition))) return null;
   // While an automation is paused by date, only the owner or a parent run can start it.
   const [row] =
     await tx`INSERT INTO workflow_runs(customer_id,workspace_id,workflow_id,version,trigger_key,input,wake_at,parent_run_id,depth)

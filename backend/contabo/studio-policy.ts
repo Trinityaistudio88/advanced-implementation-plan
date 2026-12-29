@@ -23,14 +23,29 @@ export async function overQuota(tx: SQL, tier: Tier) {
   return today.n >= studioLimits(tier).runsPerDay;
 }
 
+/** A compiled skill is a copy of its steps plus a provenance reference. Revoked plugin
+ * references must not authorize another execution of that copy. Ordinary owner skills
+ * retain their existing archive semantics. This check is scoped by the caller's RLS transaction. */
+export async function pluginSkillRevoked(tx: SQL, definition: unknown) {
+  const value = typeof definition === "string" ? JSON.parse(definition) : definition;
+  if (!Array.isArray(value?.skills) || !value.skills.length) return false;
+  const serialized = JSON.stringify(value);
+  const [row] = await tx`SELECT 1 FROM workflow_skills s JOIN plugins p ON p.id=s.plugin_id
+    WHERE (NOT p.enabled OR s.archived_at IS NOT NULL)
+    AND ${serialized}::text::jsonb @> jsonb_build_object('skills',jsonb_build_array(jsonb_build_object('id',s.id::text)))
+    LIMIT 1`;
+  return !!row;
+}
+
 /** Called by the service that owns the effect while holding its workspace lock. Ordinary
  * requests have no Studio link. A linked request can only be created during its current lease. */
 export async function allowInvocation(tx: SQL, requestId: string, kind: "action" | "agent" | "ai") {
   const [link] =
     await tx`SELECT i.kind,i.status,i.lease_owner AS owner,r.lease_owner,r.status AS run_status,r.lease_expires_at>now() AS live_lease,
-    i.generation,r.generation AS current_generation,w.enabled,w.archived_at,s.tier,s.paused
+    i.generation,r.generation AS current_generation,w.enabled,w.archived_at,s.tier,s.paused,v.definition
     FROM workflow_invocations i JOIN workflow_runs r ON r.id=i.run_id
     JOIN workflows w ON w.id=r.workflow_id JOIN workspaces s ON s.id=r.workspace_id
+    JOIN workflow_versions v ON v.workflow_id=r.workflow_id AND v.version=r.version
     WHERE i.request_id=${requestId}`;
   return (
     !link ||
@@ -42,7 +57,8 @@ export async function allowInvocation(tx: SQL, requestId: string, kind: "action"
       link.generation === link.current_generation &&
       link.enabled &&
       !link.archived_at &&
-      canExecuteStudio(link))
+      canExecuteStudio(link) &&
+      !(await pluginSkillRevoked(tx, link.definition)))
   );
 }
 
@@ -51,9 +67,10 @@ export async function allowInvocation(tx: SQL, requestId: string, kind: "action"
 export async function allowChild(tx: SQL, requestId: string) {
   const [link] =
     await tx`SELECT r.status AS run_status,i.generation,r.generation AS current_generation,
-    w.enabled,w.archived_at,s.tier,s.paused
+    w.enabled,w.archived_at,s.tier,s.paused,v.definition
     FROM workflow_invocations i JOIN workflow_runs r ON r.id=i.run_id
     JOIN workflows w ON w.id=r.workflow_id JOIN workspaces s ON s.id=r.workspace_id
+    JOIN workflow_versions v ON v.workflow_id=r.workflow_id AND v.version=r.version
     WHERE i.request_id=${requestId}`;
   return (
     !link ||
@@ -61,6 +78,7 @@ export async function allowChild(tx: SQL, requestId: string) {
       link.generation === link.current_generation &&
       link.enabled &&
       !link.archived_at &&
-      canExecuteStudio(link))
+      canExecuteStudio(link) &&
+      !(await pluginSkillRevoked(tx, link.definition)))
   );
 }

@@ -23,9 +23,9 @@ import { pollMissions } from "./studio-missions";
 import type { OperationIdentity } from "./operations";
 import { workforce } from "./workforce";
 import { remember, searchMemory } from "./memory";
-import { AUTOMATIC, cascade, event, startRun, suspend } from "./studio-lifecycle";
+import { AUTOMATIC, cascade, event, startRun, suspend, withdraw } from "./studio-lifecycle";
 import { pollWatches } from "./studio-watch";
-import { canExecuteStudio, lockWorkspace, overQuota } from "./studio-policy";
+import { canExecuteStudio, lockWorkspace, overQuota, pluginSkillRevoked } from "./studio-policy";
 
 const AI_ATTEMPTS = 3;
 const WAIT_LIMIT_MS = 7 * 86_400_000;
@@ -460,6 +460,14 @@ async function claim(db: SQL, who: OperationIdentity, worker: string, at: Date) 
     if (!run) return null;
     const [v] =
       await tx`SELECT definition FROM workflow_versions WHERE workflow_id=${run.workflow_id} AND version=${run.version}`;
+    if (await pluginSkillRevoked(tx, v.definition)) {
+      await tx`UPDATE workflow_runs SET status='cancelled',lease_owner=NULL,
+        lease_expires_at=NULL,updated_at=now() WHERE id=${run.id}`;
+      await event(tx, who, run.id, "plugin_skill_revoked");
+      await withdraw(tx, who, run.id);
+      await cascade(tx, who, run.id, "cancel");
+      return null;
+    }
     const [flow] = await tx`SELECT name FROM workflows WHERE id=${run.workflow_id}`;
     return {
       ...run,
@@ -479,7 +487,7 @@ async function ownsLease(tx: SQL, who: OperationIdentity, run: Run) {
   const [row] = await tx`SELECT 1 FROM workflow_runs r JOIN workflows f ON f.id=r.workflow_id
     WHERE r.id=${run.id} AND r.status='running' AND r.lease_owner=${run.lease_owner}
     AND r.lease_expires_at>now() AND f.enabled AND f.archived_at IS NULL FOR UPDATE OF r`;
-  return !!row;
+  return !!row && !(await pluginSkillRevoked(tx, run.definition));
 }
 
 function aiPrompt(run: Run, node: WorkflowNode) {

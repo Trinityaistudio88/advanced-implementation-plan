@@ -7,13 +7,16 @@ import {
   analyzeGap,
   discover,
   statusOf,
+  usable,
   type Capability,
 } from "../../src/domain/capabilities/registry";
 import { assessRepository, repositorySlug } from "../../src/domain/capabilities/repository";
 import type { Definition } from "../../src/domain/workflow/graph";
 import { describeSkill } from "../../src/domain/workflow/skill";
 import type { StoredTool } from "./action-engine";
-import { scoped } from "./gateway";
+import { inferenceConfiguration, scoped } from "./gateway";
+import { isBlocked, modelPreferences } from "./model-preferences";
+import { pluginSkillRevoked } from "./studio-policy";
 import { workerHealth } from "./health";
 import type { OperationIdentity } from "./operations";
 import { listSkills } from "./studio-skills";
@@ -67,6 +70,13 @@ export async function registry(tx: SQL): Promise<Capability[]> {
       count(*) FILTER (WHERE status IN ('released','review'))::int AS failed
     FROM inference_runs WHERE created_at>now()-interval '30 days'`;
 
+  // Studio and its specialist agents call complete() without a model id by default.
+  // A BYOK credential alone does not provide that default route.
+  const preferences = await modelPreferences(tx);
+  const modelReady = (inferenceConfiguration()?.models ?? []).some(
+    (model) => !isBlocked(model, preferences.blocked),
+  );
+
   const list: Capability[] = [
     {
       ...base,
@@ -77,6 +87,7 @@ export async function registry(tx: SQL): Promise<Capability[]> {
       provider: "Trinity",
       permissions: "Uses your configured AI provider",
       cost: "model_tokens",
+      connected: modelReady,
       runs: { succeeded: ai.succeeded, failed: ai.failed },
       lastSuccess: ai.last ? new Date(ai.last).toISOString() : null,
     },
@@ -148,6 +159,17 @@ export async function registry(tx: SQL): Promise<Capability[]> {
       });
   }
 
+  // Dependencies are evaluated from the actual connection/tool references, not just
+  // from the generic app.call or mcp.call names.
+  const requirements = (m: ReturnType<typeof describeSkill>) => [
+    ...(m.modelSteps ? ["native:ai"] : []),
+    ...m.actions.map((a) =>
+      a.tool === "app.call" || a.tool === "mcp.call"
+        ? `${a.tool === "mcp.call" ? "mcp" : "app"}:${a.input["connectionId"]}:${a.input["tool"]}`
+        : "native:" + a.tool,
+    ),
+    ...m.workflows.map((w) => "workflow:" + w),
+  ];
   for (const s of await listSkills(tx)) {
     const m = s.manifest;
     list.push({
@@ -160,7 +182,8 @@ export async function registry(tx: SQL): Promise<Capability[]> {
       provider: "You",
       inputs: m.inputs,
       permissions: m.tools.join(", ") || "No external tools",
-      dependencies: m.workflows.map((w: string) => "workflow:" + w),
+      dependencies: requirements(m),
+      operational: !!alive["scheduler"],
       cost: m.modelSteps ? "model_tokens" : "none",
       risk: m.risk,
     });
@@ -186,9 +209,10 @@ export async function registry(tx: SQL): Promise<Capability[]> {
       permissions: m.tools.join(", ") || "No external tools",
       cost: m.modelSteps ? "model_tokens" : "none",
       risk: m.risk,
+      dependencies: requirements(m),
       runs: { succeeded: w.succeeded, failed: w.failed },
       lastSuccess: w.last ? new Date(w.last).toISOString() : null,
-      authorized: w.enabled && !w.suspended_at,
+      authorized: w.enabled && !w.suspended_at && !(await pluginSkillRevoked(tx, w.definition)),
       operational: !!alive["scheduler"],
     });
   }
@@ -207,8 +231,23 @@ export async function registry(tx: SQL): Promise<Capability[]> {
       provider: "Agent workforce",
       permissions: "Model use only",
       cost: "model_tokens",
+      dependencies: ["native:ai"],
       operational: !!alive["mission"],
     });
+  // Resolve transitive dependencies using a bounded monotonic pass. An unavailable
+  // dependency can only lower readiness; it can never grant permission.
+  const byId = new Map(list.map((c) => [c.id, c]));
+  for (let round = 0; round < list.length; round++) {
+    let changed = false;
+    for (const c of list) {
+      if (!c.connected) continue;
+      if (c.dependencies.some((id) => !byId.has(id) || !usable(byId.get(id)!))) {
+        c.connected = false;
+        changed = true;
+      }
+    }
+    if (!changed) break;
+  }
   return list;
 }
 
