@@ -2274,4 +2274,15 @@ export const es: Record<string, string> = {
   "I connected it, check again": "Ya lo conecté, revisar otra vez",
   "Connect an isolated Hermes HTTPS profile. Starting runs requires operator commissioning and explicit approval.":
     "Conecta un perfil HTTPS aislado de Hermes. Iniciar ejecuciones exige configuración del operador y aprobación explícita.",
+  "Find repeated successful automations": "Buscar automatizaciones exitosas repetidas",
+  "Select as skill source": "Seleccionar como origen de habilidad",
+  "Run skill regression checks": "Ejecutar pruebas de regresión de la habilidad",
+  "Synthetic checks only; external accuracy is not measured.":
+    "Solo pruebas sintéticas; no se mide la precisión externa.",
+  "Open private skill memory": "Abrir memoria privada de la habilidad",
+  "Delete private note": "Eliminar nota privada",
+  "Private skill note": "Nota privada de la habilidad",
+  "Save private note with consent": "Guardar nota privada con consentimiento",
+  "priced calls": "llamadas con precio",
+  "Restore selected skill version": "Restaurar versión seleccionada de la habilidad",
 };

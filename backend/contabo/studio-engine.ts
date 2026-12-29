@@ -23,6 +23,7 @@ import { pollMissions } from "./studio-missions";
 import type { OperationIdentity } from "./operations";
 import { workforce } from "./workforce";
 import { remember, searchMemory } from "./memory";
+import { recallSkill, skillMemoryKey } from "./skill-memory";
 import { AUTOMATIC, cascade, event, startRun, suspend, withdraw } from "./studio-lifecycle";
 import { pollWatches } from "./studio-watch";
 import { canExecuteStudio, lockWorkspace, overQuota, pluginSkillRevoked } from "./studio-policy";
@@ -327,6 +328,16 @@ async function execute(
     case "each":
       return eachNode(db, who, run, node, state);
     case "recall": {
+      if (config["scope"] === "skill") {
+        const key = skillMemoryKey(run.definition, node);
+        if (!key) return failed(state, "skill_memory_unbound");
+        const notes = await scoped(db, who, (tx) =>
+          recallSkill(tx, key, interpolate(String(config["query"]), context)),
+        );
+        return notes === null
+          ? failed(state, "skill_memory_unavailable")
+          : done(state, notes.join("\n").slice(0, 4000));
+      }
       const found = await scoped(db, who, (tx) =>
         config["source"] === "tasks"
           ? openTasks(tx)
