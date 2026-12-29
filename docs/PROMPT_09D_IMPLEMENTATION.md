@@ -8,7 +8,7 @@ third-party account.
 
 Already present and kept as the only implementation of each job: workflow engine
 (`studio-engine.ts`), skill library (`studio-skills.ts`), action and tool registry
-(`src/domain/actions`), MCP client (`runtimes/mcp.ts`, Streamable HTTP, tools only), agent
+(`src/domain/actions`), MCP client (`runtimes/mcp.ts`, Streamable HTTP, tools only at the time of the audit), agent
 workforce, memory, model gateway with budgets.
 
 Gaps: no single view of capabilities, no gap detection, no workflow import, four templates, no
@@ -40,20 +40,20 @@ rebuilt per request (O(capabilities + 90 days of actions)).
 | --- | --- | --- |
 | 3 Capability registry | PARTIAL | Derived registry, honest statuses, search. No semantic embeddings, no declared fallbacks. |
 | 4 Skill architecture | VERIFIED | Existing versioned skills and `trinity.skill/1` files; no folder packages with scripts. |
-| 5 Skill factory | PARTIAL | Objective to reviewed draft (tools, approvals, dry run, gaps). It does not self-correct or generate test cases. |
-| 6 Teach by demonstration | PARTIAL | Typed or spoken steps, inferred steps listed. No screen or click recording. |
+| 5 Skill factory | VERIFIED | Objective to reviewed draft (tools, approvals, dry run, gaps). An invalid draft is sent back once; only examples that pass are kept; saving is the owner's step. Tested with a stand-in model. |
+| 6 Teach by demonstration | PARTIAL | Typed or spoken steps and up to 4 screenshots or single screen captures; inferred steps listed. No continuous screen or click recording. Image reading not verified with a real model. |
 | 7 Gap analyzer | VERIFIED | Deterministic ability list; never installs anything. |
-| 8 MCP | PARTIAL | Remote Streamable HTTP, tools, permissions, revocation, config file import. No stdio, legacy SSE, resources, prompts or MCP OAuth. |
+| 8 MCP | PARTIAL | Remote Streamable HTTP with legacy SSE fallback, tools, resources, prompts, permissions, revocation, reconnect after a refused token, config file import. No stdio or MCP OAuth. The SSE fallback has no automated test. |
 | 9 Integration catalog | PARTIAL | 18 entries with real status. No per-integration detail page. |
 | 10 Plugin engine | PARTIAL | Install, permission confirmation, digest, update, rollback, switch off. No executable plugins, no publisher signatures. |
 | 11 GitHub importer | PARTIAL | Public metadata, licence and risk report. It does not audit source or vulnerabilities, and imports nothing. |
 | 12 Hermes | NOT IMPLEMENTED | No Hermes runtime is installed or reachable. |
-| 13 Interoperability | PARTIAL | n8n import with report, signed webhooks, MCP. No OpenAPI import. |
+| 13 Interoperability | PARTIAL | n8n import with report, signed webhooks, MCP, OpenAPI 3 import (JSON only; bearer or header key; up to 50 operations; skipped operations are not yet listed on screen). No YAML. |
 | 14 Template library | VERIFIED | 12 publishable templates in 5 categories. They use built-in steps only. |
 | 15 Composition | VERIFIED | Existing sub-automation steps with depth limits and validation. |
 | 16 Artifacts | VERIFIED | Versions, search, projects, edit, download, device share. Text formats only, shown as text. |
-| 17 Skill memory scopes | NOT IMPLEMENTED | Skills use workspace memory; no per-skill scope. |
-| 18 Optimization | PARTIAL | Results per version and a rollback suggestion. No generated improvements. |
+| 17 Skill memory scopes | PARTIAL | A remember or recall step can be private to its automation; other searches never see those notes. Scope is per automation, not per skill. |
+| 18 Optimization | VERIFIED | Results per version, rollback suggestion, and proposed improvements that must pass the saved examples and may not add tools or remove approvals. Tested with a stand-in model. |
 | 19 Router and cost | VERIFIED | Existing gateway, token limits and budgets; nothing buys credits. |
 | 20 Frontend | PARTIAL | Added to the Actions screen; no separate Studio or Center pages. |
 | 21 Mobile | IMPLEMENTED — NOT LIVE VERIFIED | Simulated iPhone 13 and Pixel 7: no overflow, no axe violations. No real device. |
@@ -65,32 +65,32 @@ rebuilt per request (O(capabilities + 90 days of actions)).
 
 | Scenario | Status |
 | --- | --- |
-| A Natural-language skill | PARTIAL: draft and review tested with a stand-in model; saving is a second step |
-| B Demonstration | PARTIAL: typed steps only |
+| A Natural-language skill | IMPLEMENTED — NOT LIVE VERIFIED: tested with a stand-in model |
+| B Demonstration | PARTIAL: typed steps and screenshots, no recording |
 | C MCP installation | IMPLEMENTED — NOT LIVE VERIFIED |
-| D Credential expiry | PARTIAL: a failing connection shows as error; no dedicated reconnect guide |
+| D Credential expiry | VERIFIED for tool servers: refused token stops the action, flags the connection, notifies, and reconnects |
 | E Workflow import | PARTIAL: conversion tested; behaviour not compared with a running n8n |
 | F Unsupported node | VERIFIED |
 | G Composition | VERIFIED |
 | H GitHub proposal | PARTIAL: tested with stand-in responses |
 | I Artifact and new version | VERIFIED |
 | J Malicious plugin | VERIFIED for data packages: code, unknown fields and undeclared tools are refused |
-| K Skill optimization | PARTIAL: comparison only |
+| K Skill optimization | IMPLEMENTED — NOT LIVE VERIFIED |
 | L Revocation | IMPLEMENTED — NOT LIVE VERIFIED |
 | M Cross-device | IMPLEMENTED — NOT LIVE VERIFIED |
 | N Provider failure | IMPLEMENTED — NOT LIVE VERIFIED |
 | O Background execution | VERIFIED: workers run without any screen open |
 | P Budget protection | VERIFIED |
 | Q Plugin rollback | VERIFIED |
-| R Gap recovery | PARTIAL: finds the gap; you connect and rerun yourself |
+| R Gap recovery | PARTIAL: finds the gap and checks again after you connect; it does not resume by itself |
 
 ## Deploying
 
-Back up, apply `backend/contabo/studio-schema.sql` again (additive only: four tables and one
-nullable column), rebuild and restart the API and workers, then publish the web app. Rollback is
+Back up, apply `backend/contabo/studio-schema.sql` again (additive only: four tables and two
+nullable columns), rebuild and restart the API and workers, then publish the web app. Rollback is
 the previous build; the new tables can stay.
 
 ## Checks
 
-247 frontend tests, 127 backend tests on 19 files, type check, lint (0 errors), production
+250 frontend tests, 132 backend tests on 19 files (action and browser tests included), type check, lint (0 errors), production
 build, upgrade rehearsal from the previous main, simulated phone walk-through.

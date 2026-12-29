@@ -32,6 +32,7 @@ let headline = "Opening hours: 9 to 5";
 const authorizations: (string | null)[] = [];
 let toolDescription = "Look up an order";
 let calls = 0;
+let revoked = false;
 
 const page = (body: string, status = 200) =>
   new Response(`<!doctype html><title>Fixture</title><body>${body}</body>`, {
@@ -49,6 +50,8 @@ const site = Bun.serve({
     }
     if (req.headers.get("host")?.startsWith("mcp.")) {
       authorizations.push(req.headers.get("authorization"));
+      if (revoked && req.headers.get("authorization") === "Bearer tok-123")
+        return new Response("", { status: 401 });
       const server = new McpServer({ name: "fixture", version: "1.0.0" });
       server.registerTool(
         "order_status",
@@ -58,6 +61,12 @@ const site = Bun.serve({
           return { content: [{ type: "text", text: `Order ${id} has shipped` }] };
         },
       );
+      server.registerResource("policy", "docs://policy", { description: "Returns" }, async (u) => ({
+        contents: [{ uri: u.href, text: "Returns accepted for 30 days" }],
+      }));
+      server.registerPrompt("greet", { description: "Greeting" }, async () => ({
+        messages: [{ role: "user", content: { type: "text", text: "Say hello" } }],
+      }));
       const transport = new WebStandardStreamableHTTPServerTransport({
         // Stateless mode: no session id generator.
         enableJsonResponse: true,
@@ -532,3 +541,96 @@ test("a watched page notifies once when it changes, and records can be deleted",
     "upgrade_required",
   );
 }, 30_000);
+
+test("published documents are readable and a revoked token asks to be reconnected", async () => {
+  revoked = false;
+  const who = await fixture();
+  const id = crypto.randomUUID();
+  const url = "http://mcp.example.com/";
+  const secret = await seal(VAULT, { ...who, provider: "mcp:" + url, version: id }, "tok-123");
+  await scoped(
+    db,
+    who,
+    async (tx) =>
+      tx`INSERT INTO mcp_connections(id,customer_id,workspace_id,name,url,secret_nonce,secret_ciphertext)
+        VALUES(${id},${who.customer_id},${who.workspace_id},'Docs',${url},${secret.nonce},${secret.ciphertext})`,
+  );
+  await syncConnections(db, who, mcp, VAULT);
+  await api(who, `/connections/${id}/tools`, {
+    tool: "resources/read",
+    enabled: true,
+    mode: "read",
+  });
+  const read = {
+    connectionId: id,
+    tool: "resources/read",
+    arguments: { uri: "docs://policy" },
+  };
+  const first = (await submit(who, "mcp.call", read)).body;
+  await approve(who, first);
+  await run(who);
+  expect((await get(who, first.id)).evidence[0].content).toContain("30 days");
+
+  revoked = true;
+  const second = (await submit(who, "mcp.call", read)).body;
+  await approve(who, second);
+  await run(who);
+  expect((await get(who, second.id)).action).toMatchObject({
+    status: "failed",
+    code: "credential_rejected",
+  });
+  const overview = async () =>
+    (await api(who, "")).body.connections.find((c: { id: string }) => c.id === id);
+  expect((await overview()).status).toBe("error");
+
+  Bun.env["TRINITY_BYOK_VAULT_KEY"] = VAULT;
+  expect((await api(who, `/connections/${id}/reconnect`, { token: "tok-new" })).body.code).toBe(
+    "saved",
+  );
+  await syncConnections(db, who, mcp, VAULT);
+  expect((await overview()).status).toBe("ready");
+  expect(authorizations).toContain("Bearer tok-new");
+  revoked = false;
+});
+
+test("an imported API description offers bounded operations on its own host only", async () => {
+  Bun.env["TRINITY_BYOK_VAULT_KEY"] = VAULT;
+  const who = await fixture();
+  provider.length = 0;
+  const spec = JSON.stringify({
+    openapi: "3.0.0",
+    servers: [{ url: "https://api.example.com/v2" }],
+    paths: {
+      "/orders/{id}": {
+        parameters: [{ name: "id", in: "path" }],
+        get: { operationId: "getOrder" },
+        delete: { operationId: "deleteOrder" },
+      },
+    },
+  });
+  const made = await api(who, "/connections", {
+    provider: "openapi",
+    name: "Shop",
+    spec,
+    token: "tok-shop",
+  });
+  expect(made.status).toBe(201);
+  const id = made.body.id as string;
+  const call = (tool: string, args: object) =>
+    submit(who, "app.call", { connectionId: id, tool, arguments: args });
+  expect((await call("getOrder", { id: "7" })).body.code).toBe("tool_not_enabled");
+  for (const tool of ["getOrder", "deleteOrder"])
+    await api(who, `/connections/${id}/tools`, { tool, enabled: true, mode: "read" });
+  expect((await call("getOrder", { id: ".." })).body.code).toBe("invalid_input");
+  // Deleting stays a change whatever the owner picked.
+  const remove = (await call("deleteOrder", { id: "7" })).body;
+  expect(remove.decision).toBe("approval_with_confirmation");
+  const read = (await call("getOrder", { id: "a/b" })).body;
+  if (read.decision === "approval") await approve(who, read);
+  await runApps(who);
+  expect(provider.at(-1)).toMatchObject({
+    path: "/v2/orders/a%2Fb",
+    method: "GET",
+    auth: "Bearer tok-shop",
+  });
+});

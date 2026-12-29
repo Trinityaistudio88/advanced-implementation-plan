@@ -200,6 +200,8 @@ CREATE TABLE IF NOT EXISTS plugin_versions (
  FOREIGN KEY(customer_id,workspace_id,plugin_id) REFERENCES plugins(customer_id,workspace_id,id) ON DELETE CASCADE
 );
 ALTER TABLE workflow_skills ADD COLUMN IF NOT EXISTS plugin_id uuid;
+-- Empty means shared memory; otherwise only that automation reads it.
+ALTER TABLE memory_records ADD COLUMN IF NOT EXISTS workflow_id uuid;
 DO $$ DECLARE tbl text; BEGIN
  FOREACH tbl IN ARRAY ARRAY['workflows','workflow_versions','workflow_runs','workflow_events','workflow_invocations','workflow_approvals','workflow_skills','workflow_skill_versions','objectives','objective_workflows','objective_events','workflow_lessons','artifacts','artifact_versions','plugins','plugin_versions'] LOOP
  EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY',tbl);

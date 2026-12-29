@@ -2252,4 +2252,24 @@ export const es: Record<string, string> = {
   "Release notes": "Notas de versión",
   "Plain release notes from a list of changes.":
     "Notas de versión claras a partir de una lista de cambios.",
+  "API description (OpenAPI)": "Descripción de API (OpenAPI)",
+  "OpenAPI description (JSON)": "Descripción OpenAPI (JSON)",
+  "New access token for {name}": "Nuevo token de acceso para {name}",
+  "New access token": "Nuevo token de acceso",
+  "A connection needs to be renewed": "Hay que renovar una conexión",
+  "Private to this automation": "Privado de esta automatización",
+  "Add up to 4 screenshots. Hide passwords and card numbers first.":
+    "Añade hasta 4 capturas. Antes oculta contraseñas y números de tarjeta.",
+  "Screenshots of the steps": "Capturas de los pasos",
+  "Capture my screen": "Capturar mi pantalla",
+  "Step {n}": "Paso {n}",
+  Remove: "Quitar",
+  "The first draft was invalid and was corrected.":
+    "El primer borrador no era válido y se corrigió.",
+  "Save as skill": "Guardar como habilidad",
+  "Saved to your skill library.": "Guardada en tu biblioteca de habilidades.",
+  "What should be better?": "¿Qué debería mejorar?",
+  "Suggest an improvement": "Sugerir una mejora",
+  "Saved examples passed: {n}": "Ejemplos guardados superados: {n}",
+  "I connected it, check again": "Ya lo conecté, revisar otra vez",
 };
