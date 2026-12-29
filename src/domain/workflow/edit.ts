@@ -99,7 +99,20 @@ export const disconnect = (d: Definition, from: string, to: string): Definition 
 /** Reuses a saved workflow as building blocks: its steps are copied in under fresh ids and
  * every internal reference is rewritten, so the copy can be edited and versioned on its own. */
 export function insert(d: Definition, block: Definition, after?: string): Definition {
-  if (d.nodes.length + block.nodes.length > LIMITS.nodes) return d;
+  if (d.nodes.length + block.nodes.length > LIMITS.nodes || block.onFailure) return d;
+  const inputs = [...(d.inputs ?? [])];
+  for (const f of block.inputs ?? []) {
+    const existing = inputs.find((x) => x.name === f.name);
+    if (existing && existing.type !== f.type) return d;
+    if (!existing) inputs.push(f);
+  }
+  if (inputs.length > 12) return d;
+  const skills = [...(d.skills ?? [])];
+  for (const ref of block.skills ?? []) {
+    const previous = skills.find((x) => x.id === ref.id);
+    if (previous && previous.version !== ref.version) return d;
+    if (!previous) skills.push(ref);
+  }
   if (after && !d.nodes.some((n) => n.id === after)) return d;
   const roots = block.nodes.filter((x) => !block.edges.some((e) => e.to === x.id));
   if (d.edges.length + block.edges.length + (after ? roots.length : 0) > LIMITS.edges) return d;
@@ -121,7 +134,13 @@ export function insert(d: Definition, block: Definition, after?: string): Defini
     config: JSON.parse(rewrite(JSON.stringify(n.config))) as Record<string, unknown>,
   }));
   const edges = block.edges.map((e) => ({ ...e, from: names.get(e.from)!, to: names.get(e.to)! }));
-  let result = { ...d, nodes: [...d.nodes, ...nodes], edges: [...d.edges, ...edges] };
+  let result = {
+    ...d,
+    nodes: [...d.nodes, ...nodes],
+    edges: [...d.edges, ...edges],
+    ...(inputs.length ? { inputs } : {}),
+    ...(skills.length ? { skills } : {}),
+  };
   // A reusable block cannot silently discard its original run token ceiling.
   if (block.maxTokens !== undefined)
     result = { ...result, maxTokens: Math.min(d.maxTokens ?? block.maxTokens, block.maxTokens) };

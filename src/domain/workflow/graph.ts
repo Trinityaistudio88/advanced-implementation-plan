@@ -118,7 +118,9 @@ const DECIDED = ["approval", "ask"];
 /** Steps that stop until the owner answers. Remembering text that came from earlier steps is one
  * of them, so fetched content cannot write itself into memory unseen. */
 export const asksOwner = (node: WorkflowNode) =>
-  DECIDED.includes(node.type) || (node.type === "remember" && hasTemplate(node.config["content"]));
+  DECIDED.includes(node.type) ||
+  (node.type === "remember" &&
+    (hasTemplate(node.config["content"]) || node.config["scope"] === "skill"));
 
 /** A list is either a JSON array or one item per line, capped so a run stays bounded. */
 export function items(text: string): string[] {
@@ -206,8 +208,12 @@ function nodeError(node: WorkflowNode): string | null {
       return isText(c["objective"]) ? null : "objective_required";
     case "recall":
       return isText(c["query"], 200) &&
-        [undefined, "automation"].includes(c["scope"] as string | undefined) &&
-        [undefined, "memory", "tasks"].includes(c["source"] as string | undefined)
+        [undefined, "automation", "skill"].includes(c["scope"] as string | undefined) &&
+        (c["scope"] !== "skill" ||
+          c["skillId"] === undefined ||
+          WORKFLOW_ID.test(String(c["skillId"]))) &&
+        [undefined, "memory", "tasks"].includes(c["source"] as string | undefined) &&
+        !(c["scope"] === "skill" && c["source"] === "tasks")
         ? null
         : "query_required";
     case "workflow":
@@ -231,7 +237,10 @@ function nodeError(node: WorkflowNode): string | null {
     case "remember":
       // "automation" keeps the note private to this automation; otherwise it is shared memory.
       return isText(c["content"]) &&
-        [undefined, "automation"].includes(c["scope"] as string | undefined)
+        [undefined, "automation", "skill"].includes(c["scope"] as string | undefined) &&
+        (c["scope"] !== "skill" ||
+          c["skillId"] === undefined ||
+          WORKFLOW_ID.test(String(c["skillId"])))
         ? null
         : "content_required";
     case "format":

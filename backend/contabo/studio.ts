@@ -26,6 +26,7 @@ import type { OperationIdentity } from "./operations";
 import { cascade, event, missingInputs, startRun, withdraw } from "./studio-lifecycle";
 import { listSkills, studioSkills } from "./studio-skills";
 import { remember } from "./memory";
+import { skillMemoryKey, saveSkillMemory } from "./skill-memory";
 import { trace } from "./studio-trace";
 import { lessonRoutes, repair } from "./studio-learning";
 import { permitWorkflow } from "./studio-permissions";
@@ -370,13 +371,21 @@ async function runCommand(tx: SQL, who: OperationIdentity, id: string, verb: str
       AND expires_at>now() RETURNING digest`;
     if (!approval) return json("approval_expired_or_unavailable", 409);
     // Exactly the text that was shown is what gets remembered.
-    if (verb === "approve" && step.type === "remember")
-      await remember(
-        tx,
-        who,
-        String(s.output),
-        step.config["scope"] === "automation" ? run.workflow_id : null,
-      );
+    if (verb === "approve" && step.type === "remember") {
+      if (step.config["scope"] === "skill") {
+        const key = skillMemoryKey(definition, step);
+        if (!key || !(await saveSkillMemory(tx, who, key, String(s.output)))) {
+          state[node as string] = { ...s, status: "failed", error: "skill_memory_unavailable" };
+          return set("queued");
+        }
+      } else
+        await remember(
+          tx,
+          who,
+          String(s.output),
+          step.config["scope"] === "automation" ? run.workflow_id : null,
+        );
+    }
     state[node as string] =
       verb === "reject"
         ? { ...s, status: "failed", error: "rejected" }

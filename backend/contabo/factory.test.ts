@@ -272,3 +272,94 @@ test("disabling a package cancels its pinned runs and refuses new runs", async (
   expect((await runIt(who, flow.id)).status).toBe(201);
   expect((await getRun(who, started.body.id)).run.status).toBe("cancelled");
 });
+
+test("skill assurance, stale proposal checks and non-destructive rollback", async () => {
+  const who = await fixture();
+  const saved = await api(who, "/skills", {
+    name: "Assured",
+    definition: note("Hello {{input.name}}"),
+    examples: [{ name: "example", input: { name: "Ada" }, contains: "Ada" }],
+  });
+  const id = saved.body.id;
+  const report = await api(who, "/skills/" + id + "/assurance");
+  expect(report.body).toMatchObject({ version: 1, simulated: true, examplesFailed: [] });
+  expect(report.body.contract.inferredPaths).toEqual(["input.name"]);
+  const update = await api(who, "/skills/" + id + "/versions", {
+    definition: note("Welcome {{input.name}}"),
+    basedOn: 1,
+  });
+  expect(update.body.version).toBe(2);
+  expect(
+    (
+      await api(who, "/skills/" + id + "/versions", {
+        definition: note("Hi {{input.name}}"),
+        basedOn: 1,
+      })
+    ).body.code,
+  ).toBe("stale_skill_proposal");
+  const rollback = await api(who, "/skills/" + id + "/rollback", {
+    version: 1,
+    expectedVersion: 2,
+    confirm: true,
+  });
+  expect(rollback.body.version).toBe(3);
+  expect(
+    (await api(who, "/skills/" + id + "/versions")).body.versions.map(
+      (v: { version: number }) => v.version,
+    ),
+  ).toEqual([3, 2, 1]);
+});
+
+test("private skill memory is consented, tenant isolated and readable only through a bound skill", async () => {
+  const who = await fixture();
+  const other = await fixture();
+  const definition = {
+    schema: 1,
+    trigger: { type: "manual" },
+    nodes: [
+      {
+        id: "read",
+        type: "recall",
+        label: "Read",
+        config: { scope: "skill", query: "private zebra" },
+      },
+    ],
+    edges: [],
+  };
+  const a = (await api(who, "/skills", { name: "A", definition })).body.id;
+  const b = (await api(who, "/skills", { name: "B", definition })).body.id;
+  expect((await api(who, "/skills/" + a + "/memory", { content: "private zebra" })).status).toBe(
+    400,
+  );
+  expect(
+    (await api(who, "/skills/" + a + "/memory", { content: "private zebra", consent: true }))
+      .status,
+  ).toBe(201);
+  expect((await api(other, "/skills/" + a + "/memory")).status).toBe(404);
+  expect((await api(who, "/skills/" + b + "/memory")).body.notes).toEqual([]);
+  const compiled = await api(who, "/skills/" + a + "/compile", {
+    version: 1,
+    definition: { schema: 1, trigger: { type: "manual" }, nodes: [], edges: [] },
+  });
+  const flow = await publish(who, compiled.body.definition);
+  const run = await runIt(who, flow.id);
+  await tick(who);
+  expect((await getRun(who, run.body.id)).run.state.read.output).toBe("private zebra");
+  const [n] = (await api(who, "/skills/" + a + "/memory")).body.notes;
+  expect((await api(who, "/skills/" + b + "/memory-delete", { id: n.id })).status).toBe(404);
+  expect((await api(who, "/skills/" + a + "/memory-delete", { id: n.id })).status).toBe(200);
+});
+
+test("three identical published successful runs become a reviewable skill suggestion", async () => {
+  const who = await fixture();
+  const flow = await publish(who, doc);
+  for (let i = 0; i < 3; i++) {
+    await runIt(who, flow.id, { topic: "fixture" });
+    await tick(who);
+  }
+  const result = await api(who, "/skills/suggestions");
+  expect(result.body.suggestions).toHaveLength(1);
+  expect(result.body.suggestions[0]).toMatchObject({ workflow_id: flow.id, completed: 3 });
+  expect(result.body.automatic).toBe(false);
+  expect((await api(who, "/skills")).body.skills).toEqual([]);
+});
