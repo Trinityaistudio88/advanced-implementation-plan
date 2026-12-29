@@ -19,6 +19,7 @@ import {
   type SkillExample,
 } from "../../src/domain/workflow/skill";
 import { registry } from "./capabilities";
+import { trackGap } from "./gaps";
 import { scoped, type Complete } from "./gateway";
 import type { OperationIdentity } from "./operations";
 import { bindSkillMemory } from "./skill-memory";
@@ -137,7 +138,12 @@ export async function generate(
   const offered = parseExamples(proposal.examples ?? []) ?? [];
   const failed = failedExamples(definition, offered);
   const sample = simulate(definition, offered[0]?.input ?? {});
-  const needs = await scoped(db, who, async (tx) => analyzeGap(objective, await registry(tx)));
+  const needs = await scoped(db, who, async (tx) => {
+    const found = analyzeGap(objective, await registry(tx, who.workspace_id));
+    // Only new requests wait; a change to an open draft is not a request of its own.
+    if (current === undefined && !shown) await trackGap(tx, who, objective, found);
+    return found;
+  });
   return json("ok", 200, {
     name: title(proposal.name) ?? objective.slice(0, 120),
     definition,

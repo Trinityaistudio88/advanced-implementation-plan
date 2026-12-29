@@ -1,5 +1,6 @@
 import type { SQL } from "bun";
 import { budgetLevels } from "./budget";
+import { readyGaps } from "./gaps";
 import { workerHealth } from "./health";
 import type { OperationIdentity } from "./operations";
 
@@ -53,6 +54,12 @@ export async function raiseWarnings(tx: SQL, who: OperationIdentity, at: Date, b
       item.scope,
     );
   }
+  for (const gap of await readyGaps(tx, who))
+    told += await tell(
+      `gap:${gap.id}`,
+      "Ready to build",
+      "Something you asked for can be drafted now. Open Automations.",
+    );
   // Only a service that was running and went quiet: one never deployed is not a fault.
   for (const worker of await workerHealth(tx))
     if (!worker.alive && worker.seenAt)

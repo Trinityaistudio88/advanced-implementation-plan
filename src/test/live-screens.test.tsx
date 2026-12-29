@@ -60,6 +60,30 @@ describe("actions screen", () => {
 });
 
 describe("automation studio screen", () => {
+  it("lists a request waiting for a connection and lets it be reused or forgotten", async () => {
+    const studio = {
+      code: "ok",
+      canWrite: true,
+      stats: { completed: 0, failed: 0, open: 0 },
+      templates: [],
+      workflows: [],
+      runs: [],
+      gaps: [{ id: "g1", objective: "Add a calendar meeting", ready: true }],
+    };
+    const send = vi.fn(async (_url: string, init?: RequestInit) =>
+      Response.json(init?.method ? { code: "ok" } : studio),
+    );
+    vi.stubGlobal("fetch", send);
+    render(<LiveStudio />);
+    expect(await screen.findByText("Ready to build")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Use this request" }));
+    const box = screen.getByLabelText("What would you like TRINITY to automate?");
+    expect((box as HTMLTextAreaElement).value).toBe("Add a calendar meeting");
+    fireEvent.click(screen.getByRole("button", { name: "Forget" }));
+    await waitFor(() =>
+      expect(send.mock.calls.some(([url]) => url === "/v1/studio/gaps/g1/delete")).toBe(true),
+    );
+  });
   it("shows an approval step's exact text and binds the decision to it", async () => {
     const studio = {
       code: "ok",

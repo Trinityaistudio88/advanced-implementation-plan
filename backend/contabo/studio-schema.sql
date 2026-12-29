@@ -216,11 +216,19 @@ CREATE TABLE IF NOT EXISTS plugin_versions (
  PRIMARY KEY(plugin_id,version),
  FOREIGN KEY(customer_id,workspace_id,plugin_id) REFERENCES plugins(customer_id,workspace_id,id) ON DELETE CASCADE
 );
+CREATE TABLE IF NOT EXISTS workflow_gaps (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ customer_id uuid NOT NULL, workspace_id uuid NOT NULL,
+ objective text NOT NULL CHECK(length(objective) BETWEEN 1 AND 2000),
+ created_at timestamptz NOT NULL DEFAULT now(), ready_at timestamptz,
+ FOREIGN KEY(customer_id,workspace_id) REFERENCES workspaces(customer_id,id) ON DELETE CASCADE
+);
+CREATE UNIQUE INDEX IF NOT EXISTS workflow_gaps_objective ON workflow_gaps(workspace_id,md5(objective));
 ALTER TABLE workflow_skills ADD COLUMN IF NOT EXISTS plugin_id uuid;
 -- Empty means shared memory; otherwise only that automation reads it.
 ALTER TABLE memory_records ADD COLUMN IF NOT EXISTS workflow_id uuid;
 DO $$ DECLARE tbl text; BEGIN
- FOREACH tbl IN ARRAY ARRAY['workflows','workflow_versions','workflow_runs','workflow_events','workflow_invocations','workflow_approvals','workflow_skills','workflow_skill_versions','workflow_skill_memory','workflow_skill_benchmarks','objectives','objective_workflows','objective_events','workflow_lessons','artifacts','artifact_versions','plugins','plugin_versions'] LOOP
+ FOREACH tbl IN ARRAY ARRAY['workflows','workflow_versions','workflow_runs','workflow_events','workflow_invocations','workflow_approvals','workflow_skills','workflow_skill_versions','workflow_skill_memory','workflow_skill_benchmarks','objectives','objective_workflows','objective_events','workflow_lessons','artifacts','artifact_versions','plugins','plugin_versions','workflow_gaps'] LOOP
  EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY',tbl);
  EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY',tbl);
  EXECUTE format('DROP POLICY IF EXISTS tenant_scope ON %I',tbl);
@@ -236,6 +244,7 @@ GRANT UPDATE(days_before) ON objective_workflows TO trinity_one_app;
 GRANT SELECT,INSERT,UPDATE ON workflow_skill_benchmarks TO trinity_one_app;
 GRANT SELECT,INSERT,DELETE ON workflow_skill_memory TO trinity_one_app;
 GRANT SELECT,INSERT,DELETE ON workflow_lessons TO trinity_one_app;
+GRANT SELECT,INSERT,UPDATE,DELETE ON workflow_gaps TO trinity_one_app;
 GRANT SELECT,INSERT,UPDATE ON artifacts,plugins TO trinity_one_app;
 GRANT SELECT,INSERT ON artifact_versions,plugin_versions TO trinity_one_app;
 GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO trinity_one_app;

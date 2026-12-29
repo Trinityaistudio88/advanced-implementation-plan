@@ -38,6 +38,8 @@ if (import.meta.main) {
     await db`SELECT emailed_at FROM workspace_notifications LIMIT 0`;
     await db`SELECT days_before FROM objective_workflows LIMIT 0`;
     await db`SELECT 1 FROM ghl_sales LIMIT 0`;
+    await db`SELECT id FROM sessions LIMIT 0`;
+    await db`SELECT 1 FROM workflow_gaps LIMIT 0`;
     checks.push({ name: "database_schema", ok: true, required: true });
     for (const w of await workerHealth(db))
       checks.push({ name: "worker_" + w.name, ok: w.alive, required: true });
