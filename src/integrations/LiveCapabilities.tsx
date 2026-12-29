@@ -22,6 +22,13 @@ interface Inspection {
     skipped: number;
     affected: { name: string; version: string; count: number; ids: string[] }[];
   };
+  source?: {
+    status: "scanned" | "unavailable";
+    read: number;
+    eligible: number;
+    partial: boolean;
+    findings: { rule: string; path: string; line: number }[];
+  };
 }
 
 const field = "rounded-md border bg-background p-2 text-sm";
@@ -59,6 +66,13 @@ const WORDS: Record<string, string> = {
   low: "Low",
   medium: "Medium",
   high: "High",
+  runs_commands: "Runs system commands",
+  builds_code_at_run_time: "Builds code while running",
+  long_encoded_text: "Contains long encoded text",
+  public_ip_address: "Calls a bare IP address",
+  reads_credential_files: "Mentions credential files",
+  reads_environment: "Reads environment settings",
+  downloads_and_runs: "Downloads a script and runs it",
 };
 
 export function LiveCapabilities() {
@@ -69,6 +83,7 @@ export function LiveCapabilities() {
   const [needs, setNeeds] = useState<Need[] | null>(null);
   const [repository, setRepository] = useState("");
   const [audit, setAudit] = useState(false);
+  const [readSource, setReadSource] = useState(false);
   const [inspection, setInspection] = useState<Inspection | null>(null);
   const [config, setConfig] = useState("");
   const [message, setMessage] = useState("");
@@ -257,7 +272,11 @@ export function LiveCapabilities() {
             e.preventDefault();
             void run(async () =>
               setInspection(
-                await callApi("capabilities/repository", { repository, vulnerabilities: audit }),
+                await callApi("capabilities/repository", {
+                  repository,
+                  vulnerabilities: audit,
+                  source: readSource,
+                }),
               ),
             );
           }}
@@ -272,6 +291,14 @@ export function LiveCapabilities() {
           <label className="flex items-start gap-2">
             <input type="checkbox" checked={audit} onChange={(e) => setAudit(e.target.checked)} />
             {t("Also check known vulnerabilities (sends package names to osv.dev)")}
+          </label>
+          <label className="flex items-start gap-2">
+            <input
+              type="checkbox"
+              checked={readSource}
+              onChange={(e) => setReadSource(e.target.checked)}
+            />
+            {t("Also search the source for risky patterns")}
           </label>
           <Button type="submit" variant="outline" disabled={busy || !repository.trim()}>
             {t("Inspect without running it")}
@@ -312,6 +339,27 @@ export function LiveCapabilities() {
                     {a.count > a.ids.length && " …"}
                   </li>
                 ))}
+              </>
+            )}
+            {inspection.source?.status === "unavailable" && (
+              <li>{t("The source could not be read. Nothing was searched.")}</li>
+            )}
+            {inspection.source?.status === "scanned" && (
+              <>
+                <li>
+                  {t("Source files read: {read} of {eligible}.", {
+                    read: inspection.source.read,
+                    eligible: inspection.source.eligible,
+                  })}
+                </li>
+                {inspection.source.findings.map((f) => (
+                  <li key={f.rule + f.path} className="break-all">
+                    {t(WORDS[f.rule]!)}: {f.path}:{f.line}
+                  </li>
+                ))}
+                <li>
+                  {t("This is a pattern search, not an audit. It cannot show that code is safe.")}
+                </li>
               </>
             )}
           </ul>

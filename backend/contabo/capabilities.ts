@@ -16,6 +16,7 @@ import {
   dependencyVersions,
   repositorySlug,
 } from "../../src/domain/capabilities/repository";
+import { SCAN_LIMITS, scanSource, sourceFiles } from "../../src/domain/capabilities/source-scan";
 import type { Definition } from "../../src/domain/workflow/graph";
 import { describeSkill } from "../../src/domain/workflow/skill";
 import type { StoredTool } from "./action-engine";
@@ -304,9 +305,57 @@ async function vulnerabilities(manifest: Parameters<typeof dependencyVersions>[0
   }
 }
 
+/** Reads a bounded number of source files as text. Nothing is cloned, installed or run. The raw
+ * file host is used so one inspection does not use up the small anonymous API allowance. */
+async function source(slug: string, get: Get) {
+  const unavailable = { status: "unavailable", read: 0, eligible: 0, partial: true, findings: [] };
+  try {
+    const reply = await get(`https://api.github.com/repos/${slug}/git/trees/HEAD?recursive=1`);
+    if (!reply.ok) return unavailable;
+    const { tree, truncated } = (await reply.json()) as {
+      tree?: { path: string; type: string; size?: number }[];
+      truncated?: boolean;
+    };
+    if (!Array.isArray(tree)) return unavailable;
+    const { chosen, eligible } = sourceFiles(
+      tree
+        .filter((f) => f.type === "blob")
+        .map((f) => ({ path: String(f.path), size: Number(f.size) || 0 })),
+    );
+    const files: { path: string; content: string }[] = [];
+    let next = 0;
+    await Promise.all(
+      Array.from({ length: 5 }, async () => {
+        while (next < chosen.length) {
+          const path = chosen[next++]!;
+          const address = path.split("/").map(encodeURIComponent).join("/");
+          try {
+            const file = await get(`https://raw.githubusercontent.com/${slug}/HEAD/${address}`);
+            if (file.ok)
+              files.push({ path, content: (await file.text()).slice(0, SCAN_LIMITS.bytes) });
+          } catch {
+            // Counted by its absence: the report says how many files were read.
+          }
+        }
+      }),
+    );
+    if (chosen.length && !files.length) return unavailable;
+    files.sort((a, b) => a.path.localeCompare(b.path));
+    return {
+      status: "scanned",
+      read: files.length,
+      eligible,
+      partial: !!truncated || files.length < eligible,
+      findings: scanSource(files),
+    };
+  } catch {
+    return unavailable;
+  }
+}
+
 /** Public repositories only; the host is fixed and the name is validated, so no other address
  * can be reached through this. */
-async function inspect(slug: string, get: Get, audit: boolean) {
+async function inspect(slug: string, get: Get, audit: boolean, read: boolean) {
   const api = "https://api.github.com/repos/" + slug;
   const meta = await get(api);
   if (!meta.ok)
@@ -341,6 +390,7 @@ async function inspect(slug: string, get: Get, audit: boolean) {
     repository: shown,
     assessment: assessRepository(facts),
     ...(audit ? { vulnerabilities: await vulnerabilities(manifest, get) } : {}),
+    ...(read ? { source: await source(slug, get) } : {}),
   });
 }
 
@@ -407,8 +457,8 @@ export async function capabilities(
     const slug = repositorySlug(body?.["repository"]);
     if (!slug) return json("invalid_repository", 400);
     // No database transaction is held while waiting on GitHub.
-    return inspect(slug, get, body?.["vulnerabilities"] === true).catch(() =>
-      json("github_unavailable", 502),
+    return inspect(slug, get, body?.["vulnerabilities"] === true, body?.["source"] === true).catch(
+      () => json("github_unavailable", 502),
     );
   }
   return json("not_found", 404);
