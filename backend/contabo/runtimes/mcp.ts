@@ -6,7 +6,10 @@ import {
 } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
 import { toolHash } from "../action-engine";
-import { getDefaultEnvironment, StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import {
+  getDefaultEnvironment,
+  StdioClientTransport,
+} from "@modelcontextprotocol/sdk/client/stdio.js";
 import { localName, localServers } from "../local-servers";
 import type { ActionInput, ToolId } from "../../../src/domain/actions/registry";
 import { ActionError, type RuntimeAdapter, type RuntimeContext } from "./contract";

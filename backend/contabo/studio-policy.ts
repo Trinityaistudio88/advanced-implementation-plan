@@ -36,7 +36,12 @@ export async function pluginSkillRevoked(tx: SQL, definition: unknown) {
     await tx`SELECT p.id,p.enabled,s.archived_at FROM workflow_skills s JOIN plugins p ON p.id=s.plugin_id
     WHERE ${serialized}::text::jsonb @> jsonb_build_object('skills',jsonb_build_array(jsonb_build_object('id',s.id::text)))`;
   if (!rows.length) return false;
-  if (rows.some((r: { enabled: boolean; archived_at: unknown }) => !r.enabled || r.archived_at !== null)) return true;
+  if (
+    rows.some(
+      (r: { enabled: boolean; archived_at: unknown }) => !r.enabled || r.archived_at !== null,
+    )
+  )
+    return true;
   const installed = await packageStates(tx);
   return rows.some((r: { id: string }) => {
     const p = installed.find((p) => p.id === r.id);

@@ -100,7 +100,9 @@ export async function plugins(
     if (!canExecuteStudio(w)) return json("not_authorized", 403);
     return json("review", 200, {
       reviewDigest: sha256(canonical([who.workspace_id, parsed.manifest])),
-      execution: parsed.manifest.permissions.includes(CODE_PERMISSION) ? "sandboxed_code" : "declarative_only",
+      execution: parsed.manifest.permissions.includes(CODE_PERMISSION)
+        ? "sandboxed_code"
+        : "declarative_only",
       dependencyIssues: dependencyIssues(
         {
           id: "",
