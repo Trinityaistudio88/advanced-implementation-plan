@@ -53,6 +53,37 @@ test("the registry shows each tenant only its own capabilities and honest status
   );
 });
 
+test("known vulnerabilities are checked only on request and a silent database is not a pass", async () => {
+  const who = await fixture();
+  const sent: string[] = [];
+  let answer = () => Response.json({ results: [{ vulns: [{ id: "GHSA-x" }] }, {}] });
+  const get = async (url: string, body?: string) => {
+    if (url.startsWith("https://api.osv.dev/")) {
+      sent.push(body!);
+      return answer();
+    }
+    if (url.endsWith("/contents")) return Response.json([{ name: "package.json" }]);
+    if (url.endsWith("package.json"))
+      return Response.json({
+        content: btoa('{"dependencies":{"old":"^1.0.0","fine":"2.0.0"}}'),
+      });
+    return Response.json({ full_name: "a/b", pushed_at: new Date().toISOString() });
+  };
+  const ask = (vulnerabilities?: boolean) =>
+    call(who, "/v1/capabilities/repository", { repository: "a/b", vulnerabilities }, get);
+  expect((await ask()).body.vulnerabilities).toBeUndefined();
+  expect(sent).toEqual([]);
+  expect((await ask(true)).body.vulnerabilities).toEqual({
+    status: "checked",
+    checked: 2,
+    skipped: 0,
+    affected: [{ name: "old", version: "1.0.0", count: 1, ids: ["GHSA-x"] }],
+  });
+  expect(sent[0]).not.toContain("a/b");
+  answer = () => new Response("down", { status: 503 });
+  expect((await ask(true)).body.vulnerabilities.status).toBe("unavailable");
+});
+
 test("gap analysis and repository inspection change nothing and stay on GitHub", async () => {
   const who = await fixture();
   const gap = await call(who, "/v1/capabilities/analyze", { objective: "publish a video" });

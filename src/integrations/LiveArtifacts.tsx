@@ -1,4 +1,5 @@
 import { useCallback, useState } from "react";
+import { DocumentPreview } from "./DocumentPreview";
 import { Button } from "@/components/ui/button";
 import { ARTIFACT_TYPES, artifactFileName, type ArtifactType } from "@/domain/artifacts";
 import { useI18n } from "@/i18n";
@@ -141,6 +142,7 @@ export function LiveArtifacts() {
           value={form.content}
           onChange={(e) => setForm({ ...form, content: e.target.value })}
         />
+        <DocumentPreview mime={form.mime} content={form.content} />
         {opened && opened.versions.length > 1 && (
           <select
             className={field}

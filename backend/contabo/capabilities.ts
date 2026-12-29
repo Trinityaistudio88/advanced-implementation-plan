@@ -11,7 +11,11 @@ import {
   usable,
   type Capability,
 } from "../../src/domain/capabilities/registry";
-import { assessRepository, repositorySlug } from "../../src/domain/capabilities/repository";
+import {
+  assessRepository,
+  dependencyVersions,
+  repositorySlug,
+} from "../../src/domain/capabilities/repository";
 import type { Definition } from "../../src/domain/workflow/graph";
 import { describeSkill } from "../../src/domain/workflow/skill";
 import type { StoredTool } from "./action-engine";
@@ -258,17 +262,51 @@ export async function registry(tx: SQL, workspaceId?: string): Promise<Capabilit
 
 const view = (c: Capability) => ({ ...c, status: statusOf(c) });
 
-type Get = (url: string) => Promise<Response>;
-const github: Get = (url) =>
+/** Reads a public address, or posts JSON to it when a body is given. */
+type Get = (url: string, body?: string) => Promise<Response>;
+const github: Get = (url, body) =>
   fetch(url, {
-    headers: { accept: "application/vnd.github+json", "user-agent": "trinity-one" },
+    headers: {
+      accept: "application/vnd.github+json",
+      "user-agent": "trinity-one",
+      ...(body ? { "content-type": "application/json" } : {}),
+    },
+    ...(body ? { method: "POST", body } : {}),
     redirect: "error",
     signal: AbortSignal.timeout(10_000),
   });
 
+/** Asks the public OSV database. Only package names and versions leave, and only when the owner
+ * asked for this check. A failure is reported as such, never as "no problems". */
+async function vulnerabilities(manifest: Parameters<typeof dependencyVersions>[0], get: Get) {
+  const { checked, skipped } = dependencyVersions(manifest);
+  const report = { checked: checked.length, skipped };
+  if (!checked.length) return { ...report, status: "nothing_to_check", affected: [] };
+  try {
+    const reply = await get(
+      "https://api.osv.dev/v1/querybatch",
+      JSON.stringify({
+        queries: checked.map((d) => ({
+          package: { name: d.name, ecosystem: "npm" },
+          version: d.version,
+        })),
+      }),
+    );
+    const { results } = (await reply.json()) as { results?: { vulns?: { id: string }[] }[] };
+    if (!reply.ok || results?.length !== checked.length) throw new Error("unusable_reply");
+    const affected = checked.flatMap((d, i) => {
+      const ids = (results[i]!.vulns ?? []).map((v) => String(v.id).slice(0, 40));
+      return ids.length ? [{ ...d, count: ids.length, ids: ids.slice(0, 5) }] : [];
+    });
+    return { ...report, status: "checked", affected };
+  } catch {
+    return { ...report, status: "unavailable", affected: [] };
+  }
+}
+
 /** Public repositories only; the host is fixed and the name is validated, so no other address
  * can be reached through this. */
-async function inspect(slug: string, get: Get) {
+async function inspect(slug: string, get: Get, audit: boolean) {
   const api = "https://api.github.com/repos/" + slug;
   const meta = await get(api);
   if (!meta.ok)
@@ -299,7 +337,11 @@ async function inspect(slug: string, get: Get) {
     manifest,
   };
   const { manifest: _raw, files: _files, ...shown } = facts;
-  return json("ok", 200, { repository: shown, assessment: assessRepository(facts) });
+  return json("ok", 200, {
+    repository: shown,
+    assessment: assessRepository(facts),
+    ...(audit ? { vulnerabilities: await vulnerabilities(manifest, get) } : {}),
+  });
 }
 
 export async function capabilities(
@@ -365,7 +407,9 @@ export async function capabilities(
     const slug = repositorySlug(body?.["repository"]);
     if (!slug) return json("invalid_repository", 400);
     // No database transaction is held while waiting on GitHub.
-    return inspect(slug, get).catch(() => json("github_unavailable", 502));
+    return inspect(slug, get, body?.["vulnerabilities"] === true).catch(() =>
+      json("github_unavailable", 502),
+    );
   }
   return json("not_found", 404);
 }
