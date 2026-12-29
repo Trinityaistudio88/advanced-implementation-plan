@@ -556,3 +556,56 @@ test("package confirmation is bound to the inspected definition, not merely tool
     ).status,
   ).toBe(201);
 });
+
+test("dependency pins are tenant-local, exact and revoked transitively", async () => {
+  const who = await fixture();
+  const other = await fixture();
+  const install = async (owner: Who, m: object) => {
+    const review = await call(plugins, owner, "/v1/plugins/inspect", { manifest: m });
+    return call(plugins, owner, "/v1/plugins", {
+      manifest: m,
+      permissions: [],
+      reviewDigest: review.body.reviewDigest,
+    });
+  };
+  const base = manifest("1.0.0", [skill("Base", "a")]);
+  const first = await install(who, base);
+  expect(first.status).toBe(201);
+  const dependent = {
+    ...manifest("1.0.0", [skill("Dependent", "b")]),
+    key: "dependent",
+    dependencies: [{ key: "pack", version: "1.0.0", digest: first.body.digest }],
+  };
+  expect((await install(other, dependent)).body.code).toBe("plugin_dependency_unavailable");
+  expect(
+    (
+      await install(who, {
+        ...dependent,
+        dependencies: [{ ...dependent.dependencies[0], digest: "0".repeat(64) }],
+      })
+    ).body.code,
+  ).toBe("plugin_dependency_unavailable");
+  const second = await install(who, dependent);
+  expect(second.status).toBe(201);
+  const third = await install(who, {
+    ...manifest("1.0.0", [skill("Third", "c")]),
+    key: "third",
+    dependencies: [{ key: "dependent", version: "1.0.0", digest: second.body.digest }],
+  });
+  expect(third.status).toBe(201);
+  expect((await install(who, { ...base, version: "2.0.0" })).body.code).toBe(
+    "plugin_dependency_in_use",
+  );
+  expect(
+    (await call(plugins, who, "/v1/plugins/" + first.body.id + "/disable", {})).body
+      .disabledPackages,
+  ).toBe(3);
+  expect(await names(who)).toEqual([]);
+  expect(
+    (await call(plugins, who, "/v1/plugins/" + second.body.id + "/enable", {})).body.code,
+  ).toBe("plugin_dependency_unavailable");
+  expect((await call(plugins, who, "/v1/plugins/" + first.body.id + "/enable", {})).status).toBe(
+    200,
+  );
+  expect(await names(who)).toEqual(["Base"]);
+});

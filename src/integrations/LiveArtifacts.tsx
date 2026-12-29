@@ -5,6 +5,7 @@ import { useI18n } from "@/i18n";
 import { callApi } from "./api";
 import { inspectInteractiveArtifact, INTERACTIVE_FORMAT } from "@/domain/interactive-artifact";
 import { InteractiveArtifactPreview } from "./InteractiveArtifactPreview";
+import { DocumentPreview } from "./DocumentPreview";
 
 interface Listed {
   id: string;
@@ -150,6 +151,7 @@ export function LiveArtifacts() {
           value={form.content}
           onChange={(e) => setForm({ ...form, content: e.target.value })}
         />
+        <DocumentPreview mime={form.mime} content={form.content} />
         {preview.status === "valid" && (
           <InteractiveArtifactPreview key={form.content} artifact={preview.artifact} />
         )}

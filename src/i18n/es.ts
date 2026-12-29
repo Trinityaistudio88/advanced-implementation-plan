@@ -2330,4 +2330,13 @@ export const es: Record<string, string> = {
   "model calls": "llamadas a modelos",
   "Confirm benchmark and run": "Confirmar y ejecutar evaluación",
   "Inspect package execution and permissions": "Inspeccionar ejecución y permisos del paquete",
+  "Pinned dependencies": "Dependencias fijadas",
+  "Unresolved dependencies": "Dependencias sin resolver",
+  "Also check known vulnerabilities (sends package names to osv.dev)":
+    "Revisar también vulnerabilidades conocidas (envía los nombres de paquetes a osv.dev)",
+  "The vulnerability database did not answer. Nothing was checked.":
+    "La base de datos de vulnerabilidades no respondió. No se revisó nada.",
+  "Direct packages checked: {checked}, skipped: {skipped}, with known problems: {affected}.":
+    "Paquetes directos revisados: {checked}, omitidos: {skipped}, con problemas conocidos: {affected}.",
+  "Only the first {n} rows are shown.": "Solo se muestran las primeras {n} filas.",
 };

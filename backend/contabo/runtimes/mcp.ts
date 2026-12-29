@@ -5,6 +5,7 @@ import {
   StreamableHTTPError,
 } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
+import { toolHash } from "../action-engine";
 import {
   getDefaultEnvironment,
   StdioClientTransport,
@@ -52,6 +53,58 @@ function builtin(client: Client, name: string, args: Record<string, unknown>, si
 
 /** Uses the official SDK; all of its traffic goes through the egress guard. */
 export function mcpRuntime(options: { proxy: string }) {
+  /** Read the same bounded catalog during discovery and immediately before dispatch.
+   * Reject ambiguous or oversized names and descriptors instead of truncating the hash. */
+  async function catalog(client: Client, signal: AbortSignal): Promise<DiscoveredTool[]> {
+    const has = client.getServerCapabilities() ?? {};
+    const listed = [];
+    let cursor: string | undefined;
+    if (has.tools) {
+      for (let page = 0; page < 4; page++) {
+        const result = await client.listTools(cursor ? { cursor } : undefined, { signal });
+        listed.push(...result.tools);
+        cursor = result.nextCursor;
+        if (!cursor) break;
+      }
+    }
+    if (cursor || listed.length > 200) throw new ActionError("mcp_catalog_changed", false);
+    const names = new Set<string>();
+    const tools: DiscoveredTool[] = [];
+    for (const t of listed) {
+      const name = t.name;
+      const description = t.description ?? "";
+      if (names.has(name)) throw new ActionError("mcp_catalog_changed", false);
+      names.add(name);
+      if (
+        !name ||
+        name.length > 128 ||
+        name.includes("/") ||
+        name.includes("\\") ||
+        [...name].some((ch) => ch.charCodeAt(0) < 32 || ch.charCodeAt(0) === 127) ||
+        description.length > 500 ||
+        JSON.stringify(t.inputSchema).length > 16000
+      )
+        continue;
+      tools.push({
+        name,
+        description,
+        inputSchema: t.inputSchema,
+        destructiveHint: t.annotations?.destructiveHint === true,
+      });
+    }
+    if (has.resources)
+      tools.push(
+        extra("resources/list", "List the documents this server publishes"),
+        extra("resources/read", "Read one published document by its address", "uri"),
+      );
+    if (has.prompts)
+      tools.push(
+        extra("prompts/list", "List the prompts this server offers"),
+        extra("prompts/get", "Get one prompt by name", "name"),
+      );
+    return tools;
+  }
+
   async function session<T>(
     target: Connection,
     signal: AbortSignal,
@@ -59,14 +112,17 @@ export function mcpRuntime(options: { proxy: string }) {
   ): Promise<T> {
     const init = {
       requestInit: target.secret ? { headers: { authorization: "Bearer " + target.secret } } : {},
-      fetch: (url: string | URL, request?: RequestInit) =>
-        fetch(url, {
+      fetch: (url: string | URL, request?: RequestInit) => {
+        if (new URL(url, target.url).origin !== new URL(target.url).origin)
+          throw new ActionError("mcp_origin_changed", false);
+        return fetch(url, {
           ...request,
           proxy: options.proxy,
           // A redirect could carry the bearer token somewhere the customer never approved.
           redirect: "error",
           signal: request?.signal ? AbortSignal.any([signal, request.signal]) : signal,
-        }),
+        });
+      },
     };
     let client = new Client({ name: "trinity-one", version: "1.0.0" });
     const local = localName(target.url);
@@ -106,45 +162,33 @@ export function mcpRuntime(options: { proxy: string }) {
     async health() {
       return true;
     },
-    discover: (target, signal) =>
-      session(target, signal, async (client) => {
-        const has = client.getServerCapabilities() ?? {};
-        const listed = has.tools ? (await client.listTools(undefined, { signal })).tools : [];
-        const tools: DiscoveredTool[] = listed
-          .filter((t) => !t.name.includes("/"))
-          .slice(0, 50)
-          .map((t) => ({
-            name: t.name.slice(0, 128),
-            description: (t.description ?? "").slice(0, 500),
-            inputSchema: t.inputSchema,
-            destructiveHint: t.annotations?.destructiveHint === true,
-          }));
-        if (has.resources)
-          tools.push(
-            extra("resources/list", "List the documents this server publishes"),
-            extra("resources/read", "Read one published document by its address", "uri"),
-          );
-        if (has.prompts)
-          tools.push(
-            extra("prompts/list", "List the prompts this server offers"),
-            extra("prompts/get", "Get one prompt by name", "name"),
-          );
-        return tools;
-      }),
+    discover: (target, signal) => session(target, signal, (client) => catalog(client, signal)),
     async execute(_tool: ToolId, input: ActionInput, { signal, connection }) {
       const call = input as { tool: string; arguments: Record<string, unknown> };
       if (!connection) throw new ActionError("connection_unavailable", false);
       let sent = false;
       try {
-        const result: object = await session(connection, signal, (client): Promise<object> => {
-          sent = true;
-          return (
-            builtin(client, call.tool, call.arguments, signal) ??
-            client.callTool({ name: call.tool, arguments: call.arguments }, undefined, {
-              signal,
-            })
-          );
-        });
+        const result: object = await session(
+          connection,
+          signal,
+          async (client): Promise<object> => {
+            const found = (await catalog(client, signal)).find((t) => t.name === call.tool);
+            if (
+              !connection.expectedToolHash ||
+              !found ||
+              toolHash(found) !== connection.expectedToolHash
+            )
+              throw new ActionError("mcp_catalog_changed", false);
+            if (signal.aborted) throw new ActionError("stopped", false);
+            sent = true;
+            return (
+              builtin(client, call.tool, call.arguments, signal) ??
+              client.callTool({ name: call.tool, arguments: call.arguments }, undefined, {
+                signal,
+              })
+            );
+          },
+        );
         const evidence = [
           { kind: "result" as const, content: JSON.stringify(result).slice(0, MAX_RESULT) },
         ];
