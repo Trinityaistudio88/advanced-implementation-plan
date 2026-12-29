@@ -2285,4 +2285,16 @@ export const es: Record<string, string> = {
   "Save private note with consent": "Guardar nota privada con consentimiento",
   "priced calls": "llamadas con precio",
   "Restore selected skill version": "Restaurar versión seleccionada de la habilidad",
+  "owner examples passed": "ejemplos del propietario superados",
+  "Open controlled model benchmark": "Abrir comparación controlada de modelos",
+  "Exact-answer benchmark": "Comparación con respuestas exactas",
+  "Only the selected AI step is tested. Real model calls require a cost preview and confirmation.":
+    "Solo se prueba el paso de IA seleccionado. Las llamadas reales requieren una vista previa del costo y confirmación.",
+  "Model IDs, comma separated": "IDs de modelos, separados por comas",
+  "Benchmark cases (JSON)": "Casos de evaluación (JSON)",
+  "Maximum total cost (USD)": "Costo total máximo (USD)",
+  "Preview benchmark cost": "Previsualizar costo de evaluación",
+  "model calls": "llamadas a modelos",
+  "Confirm benchmark and run": "Confirmar y ejecutar evaluación",
+  "Inspect package execution and permissions": "Inspeccionar ejecución y permisos del paquete",
 };

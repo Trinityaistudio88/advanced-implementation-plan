@@ -29,7 +29,7 @@ const fromJson = <T>(value: unknown): T =>
   (typeof value === "string" ? JSON.parse(value) : value) as T;
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const route = new RegExp(
-  `^/v1/studio/skills/(${UUID})(?:/(versions|compile|archive|metrics|rollback|assurance|memory|memory-delete))?$`,
+  `^/v1/studio/skills/(${UUID})(?:/(versions|compile|archive|metrics|rollback|assurance|memory|memory-delete|benchmarks))?$`,
   "i",
 );
 const sized = (value: unknown) => JSON.stringify(value ?? null).length <= 16000;
@@ -105,6 +105,12 @@ export async function studioSkills(
   const match = route.exec(path);
   const id = match?.[1];
   const verb = match?.[2];
+  if (id && verb === "benchmarks" && method === "GET") {
+    if (!(await activeSkill(tx, id))) return json("not_found", 404);
+    const reports =
+      await tx`SELECT id,version,status,report,created_at FROM workflow_skill_benchmarks WHERE skill_id=${id} ORDER BY created_at DESC LIMIT 20`;
+    return json("ok", 200, { reports });
+  }
   if (id && verb === "assurance" && method === "GET") {
     const [row] = await tx`SELECT v.definition,v.examples,v.version FROM workflow_skill_versions v
       JOIN workflow_skills s ON s.id=v.skill_id WHERE s.id=${id} AND s.archived_at IS NULL
@@ -191,7 +197,20 @@ export async function studioSkills(
       JOIN inference_runs i ON i.request_id=wi.request_id
       WHERE v.definition @> jsonb_build_object('skills',jsonb_build_array(jsonb_build_object('id',${id}::text)))
         AND i.status<>'released' GROUP BY i.model ORDER BY calls DESC`;
+    const definitions =
+      await tx`SELECT version,definition,examples FROM workflow_skill_versions WHERE skill_id=${id} ORDER BY version DESC`;
+    const fixtures = definitions.length ? fromJson<SkillExample[]>(definitions[0].examples) : [];
+    const exampleBenchmarks = definitions.map((v: { version: number; definition: unknown }) => {
+      const failed = failedExamples(fromJson<Definition>(v.definition), fixtures);
+      return {
+        version: v.version,
+        evaluated: fixtures.length,
+        passed: fixtures.length - failed.length,
+        failed,
+      };
+    });
     return json("ok", 200, {
+      exampleBenchmarks,
       versions: rows,
       rollbackTo: proposeRollback(rows),
       models,
