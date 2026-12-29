@@ -21,7 +21,14 @@ type Overview = {
   control: { stopped: boolean; autonomy: string };
   canWrite: boolean;
   actions: Action[];
-  connections: { id: string; kind: string; name: string; status: string; tools: McpTool[] }[];
+  connections: {
+    id: string;
+    kind: string;
+    name: string;
+    url: string;
+    status: string;
+    tools: McpTool[];
+  }[];
   watches: { id: string; url: string; cadence_hours: number }[];
   providers: {
     id: string;
@@ -29,6 +36,7 @@ type Overview = {
     setup: string;
     operations: { name: string; required: string[] }[];
   }[];
+  localServers?: string[];
   googleAvailable: boolean;
 };
 type Evidence = { id: string; kind: string; content: string | null };
@@ -61,6 +69,8 @@ export function LiveActions() {
   const [server, setServer] = useState({ name: "", url: "", token: "" });
   const [provider, setProvider] = useState("mcp");
   const [spec, setSpec] = useState("");
+  const [local, setLocal] = useState("");
+  const [skipped, setSkipped] = useState<string[]>([]);
   const [tokens, setTokens] = useState<Record<string, string>>({});
   const [call, setCall] = useState({ target: "", args: "{}" });
 
@@ -120,7 +130,11 @@ export function LiveActions() {
       })),
   );
   const fields =
-    provider === "mcp" ? (["name", "url", "token"] as const) : (["name", "token"] as const);
+    provider === "mcp" || provider === "hermes"
+      ? (["name", "url", "token"] as const)
+      : provider === "local"
+        ? (["name"] as const)
+        : (["name", "token"] as const);
 
   return (
     <div className="grid gap-4 border-t pt-4">
@@ -339,6 +353,11 @@ export function LiveActions() {
           {t("Connected apps and tool servers")}
         </summary>
         <div className="mt-3 grid gap-3 text-sm">
+          {!!skipped.length && (
+            <p role="status">
+              {t("Not offered from this description: {list}", { list: skipped.join(", ") })}
+            </p>
+          )}
           {data.connections.map((c) => (
             <div key={c.id} className="rounded-lg border p-3">
               <p className="font-medium">
@@ -402,6 +421,21 @@ export function LiveActions() {
                 >
                   {t("Refresh")}
                 </Button>
+                {c.kind === "mcp" && c.url.startsWith("https://") && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() =>
+                      void run(async () => {
+                        const result = await callApi(`actions/connections/${c.id}/signin`, {});
+                        window.location.assign(result.url);
+                      })
+                    }
+                  >
+                    {t("Sign in")}
+                  </Button>
+                )}
                 <Button
                   size="sm"
                   variant="ghost"
@@ -434,6 +468,10 @@ export function LiveActions() {
           >
             <option value="mcp">{t("Tool server (MCP)")}</option>
             <option value="openapi">{t("API description (OpenAPI)")}</option>
+            <option value="hermes">Hermes Agent</option>
+            {!!data.localServers?.length && (
+              <option value="local">{t("Program on your server")}</option>
+            )}
             {data.providers
               .filter((p) => p.id !== "google")
               .map((p) => (
@@ -447,13 +485,26 @@ export function LiveActions() {
               className="rounded-md border bg-background p-2 font-mono text-xs"
               rows={5}
               spellCheck={false}
-              aria-label={t("OpenAPI description (JSON)")}
-              placeholder={t("OpenAPI description (JSON)")}
+              aria-label={t("OpenAPI description (JSON or YAML)")}
+              placeholder={t("OpenAPI description (JSON or YAML)")}
               value={spec}
               onChange={(e) => setSpec(e.target.value)}
             />
           )}
-          {provider !== "mcp" && provider !== "openapi" && (
+          {provider === "local" && (
+            <select
+              className="rounded-md border bg-background p-2"
+              aria-label={t("Program on your server")}
+              value={local}
+              onChange={(e) => setLocal(e.target.value)}
+            >
+              <option value="">{t("Program on your server")}</option>
+              {data.localServers?.map((s) => (
+                <option key={s}>{s}</option>
+              ))}
+            </select>
+          )}
+          {!["mcp", "openapi", "hermes", "local"].includes(provider) && (
             <p className="text-xs text-muted-foreground">
               {t(data.providers.find((p) => p.id === provider)?.setup ?? "")}
             </p>
@@ -483,19 +534,25 @@ export function LiveActions() {
                 ? !server.name.trim() || !server.url.trim()
                 : provider === "openapi"
                   ? !server.name.trim() || !spec.trim()
-                  : !server.token.trim())
+                  : provider === "local"
+                    ? !server.name.trim() || !local
+                    : provider === "hermes"
+                      ? !server.name.trim() || !server.url.trim() || !server.token.trim()
+                      : !server.token.trim())
             }
             onClick={() =>
               void run(async () => {
                 // An app's own name is a good enough default.
                 const name =
                   server.name.trim() || data.providers.find((p) => p.id === provider)?.label;
-                await callApi("actions/connections", {
+                const saved = await callApi("actions/connections", {
                   ...server,
                   name,
                   provider,
                   ...(provider === "openapi" ? { spec } : {}),
+                  ...(provider === "local" ? { server: local } : {}),
                 });
+                setSkipped(saved.skipped ?? []);
                 setSpec("");
                 setServer({ name: "", url: "", token: "" });
               })

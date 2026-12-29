@@ -2272,4 +2272,7 @@ export const es: Record<string, string> = {
   "Suggest an improvement": "Sugerir una mejora",
   "Saved examples passed: {n}": "Ejemplos guardados superados: {n}",
   "I connected it, check again": "Ya lo conecté, revisar otra vez",
+  "Program on your server": "Programa en tu servidor",
+  "OpenAPI description (JSON or YAML)": "Descripción OpenAPI (JSON o YAML)",
+  "Not offered from this description: {list}": "No se ofrecen de esta descripción: {list}",
 };

@@ -12,11 +12,16 @@ CREATE TABLE IF NOT EXISTS mcp_connections (
  FOREIGN KEY(customer_id,workspace_id) REFERENCES workspaces(customer_id,id) ON DELETE CASCADE
 );
 ALTER TABLE mcp_connections ADD COLUMN IF NOT EXISTS kind text NOT NULL DEFAULT 'mcp';
+-- True when the sealed secret is a renewable OAuth token set rather than a pasted key.
+ALTER TABLE mcp_connections ADD COLUMN IF NOT EXISTS oauth boolean NOT NULL DEFAULT false;
 CREATE TABLE IF NOT EXISTS oauth_attempts (
  state_hash text PRIMARY KEY, customer_id uuid NOT NULL, workspace_id uuid NOT NULL,
  verifier text NOT NULL, expires_at timestamptz NOT NULL DEFAULT now()+interval '10 minutes',
  FOREIGN KEY(customer_id,workspace_id) REFERENCES workspaces(customer_id,id) ON DELETE CASCADE
 );
+ALTER TABLE oauth_attempts ADD COLUMN IF NOT EXISTS connection_id uuid;
+ALTER TABLE oauth_attempts ADD COLUMN IF NOT EXISTS nonce text;
+ALTER TABLE oauth_attempts ADD COLUMN IF NOT EXISTS ciphertext text;
 CREATE TABLE IF NOT EXISTS action_watches (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
  customer_id uuid NOT NULL, workspace_id uuid NOT NULL,

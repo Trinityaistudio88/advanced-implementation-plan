@@ -1,6 +1,7 @@
 import type { SQL } from "bun";
 import { openSecret, toolHash, type StoredTool } from "./action-engine";
 import { scoped } from "./gateway";
+import { guardedSend, type OAuthSend } from "./mcp-oauth";
 import type { OperationIdentity } from "./operations";
 import type { mcpRuntime } from "./runtimes/mcp";
 
@@ -10,12 +11,13 @@ export async function syncConnections(
   who: OperationIdentity,
   mcp: ReturnType<typeof mcpRuntime>,
   vaultKey?: string,
+  send: OAuthSend = guardedSend,
 ) {
   const pending = await scoped(
     db,
     who,
     async (tx) =>
-      tx`SELECT id,url,secret_nonce,secret_ciphertext,tools FROM mcp_connections WHERE status='pending' AND kind='mcp'`,
+      tx`SELECT id,url,oauth,secret_nonce,secret_ciphertext,tools FROM mcp_connections WHERE status='pending' AND kind='mcp'`,
   );
   for (const c of pending) {
     let tools: StoredTool[] | null = null;
@@ -28,8 +30,10 @@ export async function syncConnections(
           url: c.url,
           nonce: c.secret_nonce,
           ciphertext: c.secret_ciphertext,
+          oauth: c.oauth,
         },
         vaultKey,
+        { db, send },
       );
       const found = await mcp.discover(target, AbortSignal.timeout(20_000));
       const before: StoredTool[] = typeof c.tools === "string" ? JSON.parse(c.tools) : c.tools;

@@ -16,6 +16,7 @@ import { hasFeature } from "../../src/domain/entitlements";
 import type { Tier } from "../../src/domain/types";
 import { unseal } from "./connections";
 import { scoped } from "./gateway";
+import { accessToken, guardedSend, type OAuthSend } from "./mcp-oauth";
 import type { OperationIdentity } from "./operations";
 import {
   ActionError,
@@ -68,7 +69,7 @@ export async function move(
 
 export async function mcpTool(tx: SQL, connectionId: string, name: string) {
   const [c] =
-    await tx`SELECT id,kind,url,secret_nonce,secret_ciphertext,status,tools FROM mcp_connections WHERE id=${connectionId}`;
+    await tx`SELECT id,kind,url,oauth,secret_nonce,secret_ciphertext,status,tools FROM mcp_connections WHERE id=${connectionId}`;
   if (!c || c.status !== "ready") return null;
   const tool = fromJson<StoredTool[]>(c.tools).find((t) => t.name === name);
   return tool ? { connection: c, tool } : null;
@@ -80,6 +81,7 @@ export interface StoredConnection {
   url: string;
   nonce: string | null;
   ciphertext: string | null;
+  oauth?: boolean;
   /** For imported APIs: the operation the permission was granted for. */
   operation?: unknown;
 }
@@ -197,6 +199,7 @@ async function claim(
         url: c.url,
         nonce: c.secret_nonce,
         ciphertext: c.secret_ciphertext,
+        oauth: c.oauth,
         ...(c.kind === "openapi" ? { operation: found.tool.inputSchema } : {}),
       };
     }
@@ -221,6 +224,7 @@ export async function openSecret(
   who: OperationIdentity,
   c: StoredConnection,
   vaultKey: string | undefined,
+  renew?: { db: SQL; send: OAuthSend },
 ): Promise<NonNullable<RuntimeContext["connection"]>> {
   const operation = c.operation ? { operation: c.operation } : {};
   if (!c.ciphertext) return { url: c.url, kind: c.kind, ...operation };
@@ -231,12 +235,21 @@ export async function openSecret(
     c.nonce!,
     c.ciphertext,
   );
+  if (c.oauth) {
+    const access = renew
+      ? await accessToken(renew.db, who, c, secret, { vaultKey, send: renew.send })
+      : null;
+    if (!access) throw new ActionError("authorization_expired", false);
+    return { url: c.url, kind: c.kind, secret: access, ...operation };
+  }
   return { url: c.url, kind: c.kind, secret, ...operation };
 }
 
 export interface EngineOptions {
   runtimes: RuntimeAdapter[];
   vaultKey?: string;
+  /** How expired OAuth tokens are renewed; defaults to the egress-guarded sender. */
+  oauthSend?: OAuthSend;
   pollMs?: number;
 }
 
@@ -270,7 +283,10 @@ export async function runActions(
     const runtime = options.runtimes.find((r) => r.tools.includes(job.tool));
     if (!runtime) throw new ActionError("runtime_unavailable", false);
     const connection = job.connection
-      ? await openSecret(who, job.connection, options.vaultKey)
+      ? await openSecret(who, job.connection, options.vaultKey, {
+          db,
+          send: options.oauthSend ?? guardedSend,
+        })
       : undefined;
     evidence = await runtime.execute(job.tool, job.input, {
       signal: stop.signal,
