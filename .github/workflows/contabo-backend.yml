@@ -22,6 +22,8 @@ jobs:
         working-directory: backend/contabo
     steps:
       - uses: actions/checkout@v4
+      - name: Verify encrypted backup and recovery with disposable fixtures
+        run: bash backup.test.sh
       - name: Prepare disposable credentials
         run: |
           printf 'TRINITY_BROWSER_TOKEN=%s\nTRINITY_ONE_DB_OWNER_PASSWORD=%s\nTRINITY_ONE_DB_APP_PASSWORD=%s\nSTRIPE_TEST_PRICE_IDS_JSON={}\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" > .env
