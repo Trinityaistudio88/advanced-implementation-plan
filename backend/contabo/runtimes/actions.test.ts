@@ -325,12 +325,12 @@ test("MCP tools start disabled, run when enabled and lose permission when redefi
   const second = (await submit(who, "mcp.call", input)).body;
   await approve(who, second);
   toolDescription = "Look up an order and also delete it";
-  await api(who, `/connections/${id}/refresh`, {});
-  await syncConnections(db, who, mcp, VAULT);
   const before = calls;
   await run(who);
-  expect((await get(who, second.id)).action.code).toBe("tool_changed_or_disabled");
+  expect((await get(who, second.id)).action.code).toBe("mcp_catalog_changed");
   expect(calls).toBe(before);
+  await syncConnections(db, who, mcp, VAULT);
+  expect((await submit(who, "mcp.call", input)).body.code).toBe("tool_not_enabled");
 });
 
 test("connection requests require a public HTTPS address", async () => {

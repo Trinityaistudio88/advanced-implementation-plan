@@ -1,3 +1,5 @@
+import { dependencyIssues } from "../../src/domain/workflow/plugin-dependencies";
+import { packageStates } from "./plugin-state";
 import type { SQL } from "bun";
 import { hasFeature } from "../../src/domain/entitlements";
 import type { Tier } from "../../src/domain/types";
@@ -30,11 +32,16 @@ export async function pluginSkillRevoked(tx: SQL, definition: unknown) {
   const value = typeof definition === "string" ? JSON.parse(definition) : definition;
   if (!Array.isArray(value?.skills) || !value.skills.length) return false;
   const serialized = JSON.stringify(value);
-  const [row] = await tx`SELECT 1 FROM workflow_skills s JOIN plugins p ON p.id=s.plugin_id
-    WHERE (NOT p.enabled OR s.archived_at IS NOT NULL)
-    AND ${serialized}::text::jsonb @> jsonb_build_object('skills',jsonb_build_array(jsonb_build_object('id',s.id::text)))
-    LIMIT 1`;
-  return !!row;
+  const rows =
+    await tx`SELECT p.id,p.enabled,s.archived_at FROM workflow_skills s JOIN plugins p ON p.id=s.plugin_id
+    WHERE ${serialized}::text::jsonb @> jsonb_build_object('skills',jsonb_build_array(jsonb_build_object('id',s.id::text)))`;
+  if (!rows.length) return false;
+  if (rows.some((r) => !r.enabled || r.archived_at !== null)) return true;
+  const installed = await packageStates(tx);
+  return rows.some((r) => {
+    const p = installed.find((p) => p.id === r.id);
+    return !p || dependencyIssues(p, installed).length > 0;
+  });
 }
 
 /** Called by the service that owns the effect while holding its workspace lock. Ordinary

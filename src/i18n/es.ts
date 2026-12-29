@@ -2297,4 +2297,6 @@ export const es: Record<string, string> = {
   "model calls": "llamadas a modelos",
   "Confirm benchmark and run": "Confirmar y ejecutar evaluación",
   "Inspect package execution and permissions": "Inspeccionar ejecución y permisos del paquete",
+  "Pinned dependencies": "Dependencias fijadas",
+  "Unresolved dependencies": "Dependencias sin resolver",
 };
