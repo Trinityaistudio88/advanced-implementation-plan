@@ -1,6 +1,6 @@
 # Prompt 09D continuation — first hardening batch
 
-Baseline: main at 7e49906edc78105daf7f999dac8f1345f2f148d3 (merged PR #26). This is a continuation, not a replacement of existing systems.
+Baseline: PR #26, reconciled with concurrent merged PR #27 at b9862a33f3896cd37330078a1914c5e518d6e969. This is a continuation, not a replacement of existing systems.
 
 ## Changes in this batch
 
@@ -18,13 +18,13 @@ No new database schema, production deployment, provider credentials or paid serv
 | 09D.1 | First runtime and import hardening | Proposed; CI required |
 | 09D.1 | Reconcile open PRs #6 and #16; additional dependency and provenance tests | Pending |
 | 09D.2 | Real Hermes runtime and governed execution adapter | Pending; runtime commissioning required |
-| 09D.3 | Typed skill contracts, generated tests and verified skill optimization | Pending |
-| 09D.4 | Scoped skill memory | Pending |
-| 09D.5 | MCP OAuth/stdio/resources/prompts and reconnect guide | Pending |
+| 09D.3 | Typed skill contracts; PR #27 adds generated examples, one repair attempt and improvement proposals | Partial |
+| 09D.4 | Per-skill memory; PR #27 adds private per-automation memory | Partial |
+| 09D.5 | MCP OAuth/stdio and SSE verification; PR #27 adds resources/prompts and reconnect | Partial |
 | 09D.6 | Executable plugin isolation and deeper repository inspection | Pending |
-| 09D.7 | OpenAPI, external n8n verification and semantic discovery | Pending |
+| 09D.7 | External n8n verification and semantic discovery; PR #27 adds JSON OpenAPI import | Partial |
 | 09D.8 | Rich artifact formats | Pending |
-| 09D.9 | Consent-based visual demonstrations | Pending |
+| 09D.9 | Continuous consent-based visual demonstrations; PR #27 adds screenshots | Partial |
 | 09D.10 | Dedicated UX, accessibility and device verification | Pending |
 | 09E | Security, load and live production certification | Pending |
 

@@ -33,6 +33,12 @@ export interface Draft {
   valid: boolean;
 }
 
+interface Proposal {
+  definition: Definition;
+  changes: { added: string[]; removed: string[]; changed: string[] };
+  testsPassed: number;
+}
+
 interface Metrics {
   versions: VersionRuns[];
   rollbackTo: number | null;
@@ -67,10 +73,13 @@ export function LiveSkills({
   const skill = found.find((s) => s.id === skillId);
   const proven = runs.filter((r) => r.status === "completed");
   const [metrics, setMetrics] = useState<Metrics | null>(null);
+  const [proposal, setProposal] = useState<Proposal | null>(null);
+  const [goal, setGoal] = useState("");
   const off = busy || !canWrite;
 
   const pick = (id: string, list = skills) => {
     setMetrics(null);
+    setProposal(null);
     setSkillId(id);
     setVersion(list.find((s) => s.id === id)?.version ?? 0);
   };
@@ -312,6 +321,59 @@ export function LiveSkills({
                 )}
               </ul>
             )}
+            <div className="grid gap-2">
+              <input
+                className={field}
+                aria-label={t("What should be better?")}
+                placeholder={t("What should be better?")}
+                maxLength={500}
+                value={goal}
+                onChange={(e) => setGoal(e.target.value)}
+              />
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={off}
+                onClick={() =>
+                  void run(async () => {
+                    setProposal(null);
+                    setProposal(await callApi(`studio/skills/${skill.id}/improve`, { goal }));
+                  })
+                }
+              >
+                {t("Suggest an improvement")}
+              </Button>
+              {proposal && (
+                <div className="grid gap-1 rounded-md border p-2">
+                  <p>
+                    +{proposal.changes.added.join(", ") || "0"} · −
+                    {proposal.changes.removed.join(", ") || "0"} · ~
+                    {proposal.changes.changed.join(", ") || "0"}
+                  </p>
+                  <p>{t("Saved examples passed: {n}", { n: proposal.testsPassed })}</p>
+                  {proposal.definition.nodes.map((n) => (
+                    <p key={n.id} className="break-all font-mono text-xs">
+                      {n.id} ({n.type}): {JSON.stringify(n.config)}
+                    </p>
+                  ))}
+                  <Button
+                    size="sm"
+                    disabled={off}
+                    onClick={() =>
+                      void run(async () => {
+                        const saved = await callApi(`studio/skills/${skill.id}/versions`, {
+                          definition: proposal.definition,
+                        });
+                        setVersion(saved.version);
+                        setProposal(null);
+                      })
+                    }
+                  >
+                    {t("Save new skill version")}
+                  </Button>
+                </div>
+              )}
+            </div>
             <fieldset className="grid gap-2 rounded-md border p-2">
               <legend>{t("Tested examples")}</legend>
               <p className="text-muted-foreground">

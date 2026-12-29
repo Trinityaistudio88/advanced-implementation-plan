@@ -20,7 +20,7 @@ export async function selectedMemory(db: SQL, who: OperationIdentity, ids: strin
     const context: { id: string; content: string }[] = [];
     for (const id of ids) {
       const [r] =
-        await tx`SELECT id,content FROM memory_records WHERE id=${id} AND consent AND NOT sensitive AND scope='personal'`;
+        await tx`SELECT id,content FROM memory_records WHERE id=${id} AND consent AND NOT sensitive AND scope='personal' AND workflow_id IS NULL`;
       if (!r) return null;
       context.push({ id: r.id, content: r.content });
     }
@@ -31,17 +31,25 @@ export async function selectedMemory(db: SQL, who: OperationIdentity, ids: strin
 }
 
 /** Literal, case-insensitive match over nonsensitive memory. Call inside the tenant scope. */
-export async function searchMemory(tx: SQL, query: string) {
+/** Notes scoped to one automation are invisible to everything else that searches memory. */
+export async function searchMemory(tx: SQL, query: string, workflowId: string | null = null) {
   if (!query.trim()) return [] as string[];
   const rows = await tx`SELECT content FROM memory_records
-    WHERE consent AND NOT sensitive AND scope='personal' AND position(lower(${query.trim()}) in lower(content))>0
+    WHERE consent AND NOT sensitive AND scope='personal' AND workflow_id IS NOT DISTINCT FROM ${workflowId}
+    AND position(lower(${query.trim()}) in lower(content))>0
     ORDER BY created_at DESC LIMIT 5`;
   return rows.map((r: { content: string }) => r.content);
 }
 
 /** Keeps a note the owner wrote or saw. Saving the same text again changes nothing. */
-export async function remember(tx: SQL, who: OperationIdentity, content: string) {
-  await tx`INSERT INTO memory_records(customer_id,workspace_id,content,consent)
-    SELECT ${who.customer_id},${who.workspace_id},${content},true
-    WHERE NOT EXISTS(SELECT 1 FROM memory_records WHERE content=${content})`;
+export async function remember(
+  tx: SQL,
+  who: OperationIdentity,
+  content: string,
+  workflowId: string | null = null,
+) {
+  await tx`INSERT INTO memory_records(customer_id,workspace_id,content,consent,workflow_id)
+    SELECT ${who.customer_id},${who.workspace_id},${content},true,${workflowId}
+    WHERE NOT EXISTS(SELECT 1 FROM memory_records WHERE content=${content}
+      AND workflow_id IS NOT DISTINCT FROM ${workflowId})`;
 }

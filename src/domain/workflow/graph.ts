@@ -206,6 +206,7 @@ function nodeError(node: WorkflowNode): string | null {
       return isText(c["objective"]) ? null : "objective_required";
     case "recall":
       return isText(c["query"], 200) &&
+        [undefined, "automation"].includes(c["scope"] as string | undefined) &&
         [undefined, "memory", "tasks"].includes(c["source"] as string | undefined)
         ? null
         : "query_required";
@@ -228,7 +229,11 @@ function nodeError(node: WorkflowNode): string | null {
     case "ask":
       return isText(c["message"]) ? null : "message_required";
     case "remember":
-      return isText(c["content"]) ? null : "content_required";
+      // "automation" keeps the note private to this automation; otherwise it is shared memory.
+      return isText(c["content"]) &&
+        [undefined, "automation"].includes(c["scope"] as string | undefined)
+        ? null
+        : "content_required";
     case "format":
       return isText(c["template"]) ? null : "template_required";
     case "artifact":

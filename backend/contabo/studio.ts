@@ -1,5 +1,4 @@
-import { analyzeGap } from "../../src/domain/capabilities/registry";
-import { registry } from "./capabilities";
+import { generate, improve } from "./skill-factory";
 import type { SQL } from "bun";
 import {
   asksOwner,
@@ -9,7 +8,6 @@ import {
   type Definition,
   type States,
 } from "../../src/domain/workflow/graph";
-import { describeSkill, requestedSkill } from "../../src/domain/workflow/skill";
 import { TEMPLATES } from "../../src/domain/workflow/templates";
 import { hasFeature } from "../../src/domain/entitlements";
 import type { Tier } from "../../src/domain/types";
@@ -288,7 +286,7 @@ async function workflowCommand(
 
 async function runCommand(tx: SQL, who: OperationIdentity, id: string, verb: string, body: Input) {
   const [run] =
-    await tx`SELECT r.status,r.state,r.generation,r.version,v.definition,w.enabled,w.archived_at,
+    await tx`SELECT r.status,r.state,r.generation,r.version,r.workflow_id,v.definition,w.enabled,w.archived_at,
       r.lease_expires_at>now() AS busy FROM workflow_runs r
       JOIN workflow_versions v ON v.workflow_id=r.workflow_id AND v.version=r.version
       JOIN workflows w ON w.id=r.workflow_id WHERE r.id=${id} FOR UPDATE OF r`;
@@ -363,7 +361,13 @@ async function runCommand(tx: SQL, who: OperationIdentity, id: string, verb: str
       AND expires_at>now() RETURNING digest`;
     if (!approval) return json("approval_expired_or_unavailable", 409);
     // Exactly the text that was shown is what gets remembered.
-    if (verb === "approve" && step.type === "remember") await remember(tx, who, String(s.output));
+    if (verb === "approve" && step.type === "remember")
+      await remember(
+        tx,
+        who,
+        String(s.output),
+        step.config["scope"] === "automation" ? run.workflow_id : null,
+      );
     state[node as string] =
       verb === "reject"
         ? { ...s, status: "failed", error: "rejected" }
@@ -371,72 +375,6 @@ async function runCommand(tx: SQL, who: OperationIdentity, id: string, verb: str
     return set("queued");
   }
   return json("illegal_state", 409);
-}
-
-/** The model only proposes a draft; validation and publication stay with code and the customer. */
-async function generate(db: SQL, who: OperationIdentity, tier: Tier, body: Input, call: Complete) {
-  const objective = body["objective"];
-  if (typeof objective !== "string" || !objective.trim() || objective.length > 2000)
-    return json("invalid_request", 400);
-  const current = body["definition"];
-  if (current !== undefined && !small(current)) return json("invalid_request", 400);
-  // Steps the owner did or described by hand, to be turned into an automation.
-  const shown = body["demonstration"] === true;
-  if (current === undefined) {
-    // Asking for a saved skill by name needs no model: it becomes a draft to review and publish.
-    const saved: { id: string; name: string; version: number }[] = await scoped(
-      db,
-      who,
-      listSkills,
-    );
-    const skill = requestedSkill(objective, saved);
-    if (skill)
-      return scoped(db, who, async (tx) => {
-        const [row] = await tx`SELECT definition FROM workflow_skill_versions
-          WHERE skill_id=${skill.id} AND version=${skill.version}`;
-        const definition = fromJson<Definition>(row.definition);
-        return json("ok", 200, { name: skill.name, definition, skillId: skill.id });
-      });
-  }
-  const result = await call(db, who, tier, {
-    requestId: crypto.randomUUID(),
-    system: `Design a workflow. Reply with JSON only: {"name":string,"definition":{"schema":1,"trigger":{"type":"manual"|"webhook"|"schedule","schedule":{"at":"HH:MM","timezone":IANA,"days":[0-6]}},"nodes":[{"id":lowercase_id,"type":T,"label":string,"config":{}}],"edges":[{"from":id,"to":id,"when":"success"|"failure"|"true"|"false"}]}}.
-Types and config: recall{query}; condition{left:path,op:"eq"|"neq"|"gt"|"lt"|"contains"|"exists",right}; ai{instructions,data}; agent{objective}; approval{message}; ask{message} (a question whose typed answer is the output); remember{content}; verify{left,op,right} (fails the run when false); format{template}; notify{message}; wait{minutes}; action{tool:"browser.read",input:{url}}; each{items:"{{steps.id.output}}",workflowId} and workflow{workflowId} only when the request names an existing automation id.
-Use {{input.field}} and {{steps.id.output}} for data. No loops. No other node types or tools. Put an approval before anything that shares results.`,
-    message: shown
-      ? `The request lists steps a person performed. Add to your JSON "observed":[ids of nodes that correspond to a listed step]. Every other node is your own inference.\n\nSteps:\n${objective}`
-      : current
-        ? `Change this workflow:\n${JSON.stringify(current)}\n\nRequest: ${objective}`
-        : objective,
-    maxInputTokens: 12000,
-    maxOutputTokens: 2000,
-  });
-  if (!result.ok) return json(result.code, 503);
-  try {
-    const reply = result.text.slice(result.text.indexOf("{"), result.text.lastIndexOf("}") + 1);
-    const proposal = JSON.parse(reply);
-    const errors = validate(proposal.definition);
-    if (errors.length) return json("generation_invalid", 422, { errors });
-    const definition = proposal.definition as Definition;
-    const observed: unknown[] = Array.isArray(proposal.observed) ? proposal.observed : [];
-    const sample = simulate(definition, {});
-    // What the owner reviews before anything is saved or published.
-    const needs = await scoped(db, who, async (tx) => analyzeGap(objective, await registry(tx)));
-    return json("ok", 200, {
-      name: name(proposal.name) ?? objective.slice(0, 120),
-      definition,
-      review: {
-        manifest: describeSkill(definition),
-        needs,
-        dryRun: { outcome: sample.outcome, steps: sample.trace.length },
-        ...(shown
-          ? { inferred: definition.nodes.map((n) => n.id).filter((id) => !observed.includes(id)) }
-          : {}),
-      },
-    });
-  } catch {
-    return json("generation_invalid", 422);
-  }
 }
 
 export async function studio(
@@ -459,6 +397,13 @@ export async function studio(
     const w = await scoped(db, who, (tx) => lockWorkspace(tx, who));
     if (!canExecuteStudio(w)) return json("not_authorized", 403);
     return generate(db, who, w!.tier!, body, call);
+  }
+  const better =
+    req.method === "POST" && /^\/v1\/studio\/skills\/([0-9a-f-]{36})\/improve$/.exec(path);
+  if (better) {
+    const w = await scoped(db, who, (tx) => lockWorkspace(tx, who));
+    if (!canExecuteStudio(w)) return json("not_authorized", 403);
+    return improve(db, who, w!.tier!, better[1]!, body, call);
   }
   const fix = req.method === "POST" && /^\/v1\/studio\/runs\/([0-9a-f-]{36})\/repair$/.exec(path);
   if (fix) {

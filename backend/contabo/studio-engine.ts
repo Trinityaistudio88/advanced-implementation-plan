@@ -330,7 +330,11 @@ async function execute(
       const found = await scoped(db, who, (tx) =>
         config["source"] === "tasks"
           ? openTasks(tx)
-          : searchMemory(tx, interpolate(String(config["query"]), context)),
+          : searchMemory(
+              tx,
+              interpolate(String(config["query"]), context),
+              config["scope"] === "automation" ? run.workflow_id : null,
+            ),
       );
       return done(state, found.join("\n").slice(0, 4000));
     }
@@ -348,7 +352,7 @@ async function execute(
       if (asksOwner(node)) return ownerDecision(run, node, state, content);
       await scoped(db, who, async (tx) => {
         if (!(await ownsLease(tx, who, run))) throw new Error("workflow_stopped");
-        await remember(tx, who, content);
+        await remember(tx, who, content, config["scope"] === "automation" ? run.workflow_id : null);
       });
       return done(state, content);
     }

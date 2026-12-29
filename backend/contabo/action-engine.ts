@@ -80,6 +80,8 @@ export interface StoredConnection {
   url: string;
   nonce: string | null;
   ciphertext: string | null;
+  /** For imported APIs: the operation the permission was granted for. */
+  operation?: unknown;
 }
 
 /** Old evidence is removed automatically; the action and its history remain. */
@@ -195,6 +197,7 @@ async function claim(
         url: c.url,
         nonce: c.secret_nonce,
         ciphertext: c.secret_ciphertext,
+        ...(c.kind === "openapi" ? { operation: found.tool.inputSchema } : {}),
       };
     }
     if (digestOf(tool, input, definition) !== a.digest) return refuse("approval_mismatch");
@@ -219,7 +222,8 @@ export async function openSecret(
   c: StoredConnection,
   vaultKey: string | undefined,
 ): Promise<NonNullable<RuntimeContext["connection"]>> {
-  if (!c.ciphertext) return { url: c.url, kind: c.kind };
+  const operation = c.operation ? { operation: c.operation } : {};
+  if (!c.ciphertext) return { url: c.url, kind: c.kind, ...operation };
   if (!vaultKey) throw new ActionError("vault_unavailable", false);
   const secret = await unseal(
     vaultKey,
@@ -227,7 +231,7 @@ export async function openSecret(
     c.nonce!,
     c.ciphertext,
   );
-  return { url: c.url, kind: c.kind, secret };
+  return { url: c.url, kind: c.kind, secret, ...operation };
 }
 
 export interface EngineOptions {
@@ -289,11 +293,22 @@ export async function runActions(
       await tx`INSERT INTO action_evidence(action_id,customer_id,workspace_id,attempt,kind,content,sha256)
         VALUES(${job.id},${who.customer_id},${who.workspace_id},${job.attempt},${e.kind},${e.content},${sha256(e.content)})`;
     const reading = a.risk <= 1;
+    const expired = ["credential_rejected", "authorization_expired"].includes(failure?.code ?? "");
+    if (expired && job.connection) {
+      // Stop using it and say so; the owner reconnects with a new token.
+      const [c] = await tx`UPDATE mcp_connections SET status='error',updated_at=now()
+        WHERE id=${job.connection.id} AND status='ready' RETURNING name`;
+      if (c)
+        await tx`INSERT INTO workspace_notifications(customer_id,workspace_id,scope,source_key,title,body)
+          VALUES(${who.customer_id},${who.workspace_id},'personal',${`reconnect:${job.connection.id}:${job.id}`},
+          'A connection needs to be renewed',${c.name})
+          ON CONFLICT(workspace_id,source_key) DO NOTHING`;
+    }
     const next: ActionStatus = !failure
       ? "completed"
       : failure.effectsPossible && !reading
         ? "outcome_uncertain"
-        : reading && failure.code !== "stopped" && job.attempt <= tool.maxRetries
+        : reading && !expired && failure.code !== "stopped" && job.attempt <= tool.maxRetries
           ? "queued"
           : "failed";
     await move(tx, who, job.id, next, failure?.code ?? null);

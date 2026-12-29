@@ -7,6 +7,7 @@ import {
   db,
   fixture,
   getRun,
+  prompts,
   publish,
   runIt,
   says,
@@ -159,6 +160,89 @@ test("a draft from demonstrated steps says what was guessed and saves nothing", 
   expect((await api(who, "")).body.workflows).toEqual([]);
 });
 
+const note = (message: string, more: object[] = []) => ({
+  schema: 1,
+  trigger: { type: "manual" },
+  nodes: [{ id: "say", type: "notify", label: "Say", config: { message } }, ...more],
+  edges: more.length ? [{ from: "say", to: "page" }] : [],
+});
+
+test("an invalid draft is sent back once and only passing examples are offered", async () => {
+  const who = await fixture();
+  let asked = 0;
+  answer(() =>
+    says(
+      asked++ === 0
+        ? "not json"
+        : JSON.stringify({
+            name: "Hello",
+            definition: note("Hello {{input.name}}"),
+            examples: [
+              { name: "good", input: { name: "Ada" }, contains: "Ada" },
+              { name: "bad", input: {}, contains: "never written" },
+            ],
+          }),
+    )(),
+  );
+  const out = await api(who, "/generate", { objective: "greet" });
+  expect(out.body.review.corrected).toBe(true);
+  expect(out.body.review.examples.map((e: { name: string }) => e.name)).toEqual(["good"]);
+  expect(prompts[1]).toContain("was rejected");
+});
+
+test("an improvement must pass the saved examples and may not add tools", async () => {
+  const who = await fixture();
+  const saved = await api(who, "/skills", {
+    name: "Greet",
+    definition: note("Hello {{input.name}}"),
+    examples: [{ name: "Ada", input: { name: "Ada" }, contains: "Ada" }],
+  });
+  const improve = (definition: object) => {
+    answer(says(JSON.stringify({ definition })));
+    return api(who, `/skills/${saved.body.id}/improve`, { goal: "warmer" });
+  };
+  expect((await improve(note("Hi there"))).body.code).toBe("skill_tests_failed");
+  const reader = {
+    id: "page",
+    type: "action",
+    label: "Read",
+    config: { tool: "browser.read", input: { url: "https://example.com/" } },
+  };
+  expect((await improve(note("Hi {{input.name}}", [reader]))).body.code).toBe(
+    "new_permissions_required",
+  );
+  const good = await improve(note("Welcome {{input.name}}"));
+  expect(good.body).toMatchObject({ code: "ok", testsPassed: 1 });
+  // Proposing saved nothing.
+  expect((await api(who, "/skills")).body.skills[0].version).toBe(1);
+});
+
+test("a note private to one automation is invisible to every other search", async () => {
+  const who = await fixture();
+  const step = (id: string, type: string, config: object) => ({ id, type, label: id, config });
+  const flow = (nodes: ReturnType<typeof step>[]) =>
+    publish(who, { schema: 1, trigger: { type: "manual" }, nodes, edges: [] } as never);
+  const done = async (id: string) => {
+    const run = await runIt(who, id);
+    await tick(who);
+    return (await getRun(who, run.body.id)).run;
+  };
+  const writer = await flow([
+    step("keep", "remember", { content: "zebra preference", scope: "automation" }),
+  ]);
+  const approve = async () => {
+    const run = await runIt(who, writer.id);
+    await tick(who);
+    const state = (await getRun(who, run.body.id)).run.state;
+    await api(who, `/runs/${run.body.id}/approve`, { node: "keep", digest: state.keep.ref });
+  };
+  await approve();
+  const reader = await flow([step("find", "recall", { query: "zebra", scope: "automation" })]);
+  const shared = await flow([step("find", "recall", { query: "zebra" })]);
+  for (const other of [reader, shared])
+    expect(JSON.stringify((await done(other.id)).state)).not.toContain("zebra preference");
+});
+
 test("disabling a package cancels its pinned runs and refuses new runs", async () => {
   const who = await fixture();
   const installed = await call(plugins, who, "/v1/plugins", {
@@ -170,6 +254,8 @@ test("disabling a package cancels its pinned runs and refuses new runs", async (
     version: 1,
     definition: { schema: 1, trigger: { type: "manual" }, nodes: [], edges: [] },
   });
+  const byName = await api(who, "/generate", { objective: "Use the Pack skill" });
+  expect(byName.body.definition.skills).toEqual([{ id: packSkill.id, version: 1 }]);
   const flow = await publish(who, compiled.body.definition);
   const started = await runIt(who, flow.id);
   expect(started.status).toBe(201);

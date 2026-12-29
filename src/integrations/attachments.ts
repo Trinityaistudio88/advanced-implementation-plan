@@ -56,3 +56,58 @@ export async function readPdf(file: File) {
     await task.destroy();
   }
 }
+
+/** Numbers up to four screenshots into one picture, so a sequence fits in a single request. */
+export async function combineImages(frames: Blob[]): Promise<ImageInput> {
+  if (frames.length === 1) return readImage(new File([frames[0]!], "screen"));
+  const bitmaps = await Promise.all(frames.slice(0, 4).map((f) => createImageBitmap(f)));
+  try {
+    for (const cell of [640, 512, 384]) {
+      const canvas = document.createElement("canvas");
+      canvas.width = cell * 2;
+      canvas.height = cell * Math.ceil(bitmaps.length / 2);
+      const draw = canvas.getContext("2d")!;
+      draw.fillStyle = "#fff";
+      draw.fillRect(0, 0, canvas.width, canvas.height);
+      bitmaps.forEach((bitmap, i) => {
+        const x = (i % 2) * cell;
+        const y = Math.floor(i / 2) * cell;
+        const scale = Math.min(cell / bitmap.width, cell / bitmap.height);
+        draw.drawImage(bitmap, x, y, bitmap.width * scale, bitmap.height * scale);
+        draw.fillStyle = "#000";
+        draw.fillRect(x, y, 40, 40);
+        draw.fillStyle = "#fff";
+        draw.font = "28px sans-serif";
+        draw.fillText(String(i + 1), x + 12, y + 30);
+      });
+      try {
+        return jpeg(canvas);
+      } catch {
+        // Too detailed at this size; try smaller cells.
+      }
+    }
+    throw new Error("image_too_large");
+  } finally {
+    bitmaps.forEach((b) => b.close());
+  }
+}
+
+/** One still of a screen the owner picks in the browser's own dialog. Nothing is recorded. */
+export async function captureScreen(): Promise<Blob> {
+  const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+  try {
+    const video = document.createElement("video");
+    video.muted = true;
+    video.srcObject = stream;
+    await video.play();
+    const canvas = document.createElement("canvas");
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    canvas.getContext("2d")!.drawImage(video, 0, 0);
+    return await new Promise((done, fail) =>
+      canvas.toBlob((b) => (b ? done(b) : fail(new Error("capture_failed"))), "image/png"),
+    );
+  } finally {
+    stream.getTracks().forEach((track) => track.stop());
+  }
+}
