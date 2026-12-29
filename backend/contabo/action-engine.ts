@@ -84,6 +84,7 @@ export interface StoredConnection {
   oauth?: boolean;
   /** For imported APIs: the operation the permission was granted for. */
   operation?: unknown;
+  expectedToolHash?: string;
 }
 
 /** Old evidence is removed automatically; the action and its history remain. */
@@ -201,6 +202,7 @@ async function claim(
         ciphertext: c.secret_ciphertext,
         oauth: c.oauth,
         ...(c.kind === "openapi" ? { operation: found.tool.inputSchema } : {}),
+        ...(c.kind === "mcp" ? { expectedToolHash: definition } : {}),
       };
     }
     if (digestOf(tool, input, definition) !== a.digest) return refuse("approval_mismatch");
@@ -226,7 +228,10 @@ export async function openSecret(
   vaultKey: string | undefined,
   renew?: { db: SQL; send: OAuthSend },
 ): Promise<NonNullable<RuntimeContext["connection"]>> {
-  const operation = c.operation ? { operation: c.operation } : {};
+  const operation = {
+    ...(c.operation ? { operation: c.operation } : {}),
+    ...(c.expectedToolHash ? { expectedToolHash: c.expectedToolHash } : {}),
+  };
   if (!c.ciphertext) return { url: c.url, kind: c.kind, ...operation };
   if (!vaultKey) throw new ActionError("vault_unavailable", false);
   const secret = await unseal(
@@ -312,21 +317,30 @@ export async function runActions(
         VALUES(${job.id},${who.customer_id},${who.workspace_id},${job.attempt},${e.kind},${e.content},${sha256(e.content)})`;
     const reading = a.risk <= 1;
     const expired = ["credential_rejected", "authorization_expired"].includes(failure?.code ?? "");
-    if (expired && job.connection) {
+    const changed = failure?.code === "mcp_catalog_changed";
+    if ((expired || changed) && job.connection) {
       // Stop using it and say so; the owner reconnects with a new token.
-      const [c] = await tx`UPDATE mcp_connections SET status='error',updated_at=now()
-        WHERE id=${job.connection.id} AND status='ready' RETURNING name`;
+      const [c] =
+        await tx`UPDATE mcp_connections SET status=${changed ? "pending" : "error"},updated_at=now(),
+        tools=CASE WHEN ${changed} THEN COALESCE((SELECT jsonb_agg(jsonb_set(e,'{enabled}','false'::jsonb))
+          FROM jsonb_array_elements(tools) e),'[]'::jsonb) ELSE tools END
+        WHERE id=${job.connection.id} AND status='ready' AND secret_nonce IS NOT DISTINCT FROM ${job.connection.nonce}
+          AND secret_ciphertext IS NOT DISTINCT FROM ${job.connection.ciphertext} RETURNING name`;
       if (c)
         await tx`INSERT INTO workspace_notifications(customer_id,workspace_id,scope,source_key,title,body)
           VALUES(${who.customer_id},${who.workspace_id},'personal',${`reconnect:${job.connection.id}:${job.id}`},
-          'A connection needs to be renewed',${c.name})
+          ${changed ? "A connection changed; review its permissions again" : "A connection needs to be renewed"},${c.name})
           ON CONFLICT(workspace_id,source_key) DO NOTHING`;
     }
     const next: ActionStatus = !failure
       ? "completed"
       : failure.effectsPossible && !reading
         ? "outcome_uncertain"
-        : reading && !expired && failure.code !== "stopped" && job.attempt <= tool.maxRetries
+        : reading &&
+            !expired &&
+            !changed &&
+            failure.code !== "stopped" &&
+            job.attempt <= tool.maxRetries
           ? "queued"
           : "failed";
     await move(tx, who, job.id, next, failure?.code ?? null);

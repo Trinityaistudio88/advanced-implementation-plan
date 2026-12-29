@@ -6,6 +6,11 @@ import { describeSkill, parseBundle } from "./skill";
 
 export const PLUGIN_FORMAT = "trinity.plugin/1";
 export const CODE_PERMISSION = "code.run";
+export interface PluginDependency {
+  key: string;
+  version: string;
+  digest: string;
+}
 export interface PluginManifest {
   format: typeof PLUGIN_FORMAT;
   key: string;
@@ -15,6 +20,7 @@ export interface PluginManifest {
   description: string;
   permissions: string[];
   skills: unknown[];
+  dependencies?: PluginDependency[];
 }
 const FIELDS = [
   "format",
@@ -25,6 +31,7 @@ const FIELDS = [
   "description",
   "permissions",
   "skills",
+  "dependencies",
 ];
 const short = (v: unknown, max: number): v is string =>
   typeof v === "string" && !!v.trim() && v.length <= max;
@@ -52,6 +59,29 @@ export function parsePlugin(raw: unknown) {
     p.skills.length > 10
   )
     return fail("invalid_plugin");
+  if (p.dependencies !== undefined) {
+    if (!Array.isArray(p.dependencies) || p.dependencies.length > 10)
+      return fail("invalid_plugin_dependencies");
+    const keys = new Set<string>();
+    for (const d of p.dependencies) {
+      if (
+        !d ||
+        typeof d !== "object" ||
+        Array.isArray(d) ||
+        Object.keys(d).some((k) => !["key", "version", "digest"].includes(k)) ||
+        typeof d.key !== "string" ||
+        !/^[a-z][a-z0-9-]{1,39}$/.test(d.key) ||
+        d.key === p.key ||
+        keys.has(d.key) ||
+        typeof d.version !== "string" ||
+        !/^\d+\.\d+\.\d+$/.test(d.version) ||
+        typeof d.digest !== "string" ||
+        !/^[a-f0-9]{64}$/.test(d.digest)
+      )
+        return fail("invalid_plugin_dependencies");
+      keys.add(d.key);
+    }
+  }
   const skills = [];
   const names = new Set<string>();
   for (const item of p.skills) {

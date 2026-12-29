@@ -17,7 +17,7 @@ export async function syncConnections(
     db,
     who,
     async (tx) =>
-      tx`SELECT id,url,oauth,secret_nonce,secret_ciphertext,tools FROM mcp_connections WHERE status='pending' AND kind='mcp'`,
+      tx`SELECT id,url,oauth,secret_nonce,secret_ciphertext,tools,updated_at::text AS revision FROM mcp_connections WHERE status='pending' AND kind='mcp'`,
   );
   for (const c of pending) {
     let tools: StoredTool[] | null = null;
@@ -51,7 +51,9 @@ export async function syncConnections(
       async (tx) =>
         tx`UPDATE mcp_connections SET status=${tools ? "ready" : "error"},
           tools=COALESCE(${tools ? JSON.stringify(tools) : null}::text::jsonb,tools),updated_at=now()
-          WHERE id=${c.id} AND status='pending'`,
+          WHERE id=${c.id} AND status='pending' AND updated_at::text=${c.revision}
+            AND secret_nonce IS NOT DISTINCT FROM ${c.secret_nonce}
+            AND secret_ciphertext IS NOT DISTINCT FROM ${c.secret_ciphertext}`,
     );
   }
 }

@@ -5,7 +5,9 @@ import type { Tier } from "../../src/domain/types";
 import { canonical } from "../../src/domain/actions/registry";
 import { describeSkill } from "../../src/domain/workflow/skill";
 import type { Definition } from "../../src/domain/workflow/graph";
-import { parsePlugin } from "../../src/domain/workflow/plugin";
+import { dependencyIssues, dependentClosure } from "../../src/domain/workflow/plugin-dependencies";
+import { packageStates } from "./plugin-state";
+import { CODE_PERMISSION, parsePlugin } from "../../src/domain/workflow/plugin";
 import { sha256 } from "./action-engine";
 import { scoped } from "./gateway";
 import { canExecuteStudio, lockWorkspace } from "./studio-policy";
@@ -78,6 +80,7 @@ export async function plugins(
           ({ manifest, versions, ...p }: { manifest: unknown; versions: unknown }) => ({
             ...p,
             permissions: fromJson<{ permissions: string[] }>(manifest).permissions,
+            dependencies: fromJson<{ dependencies?: unknown[] }>(manifest).dependencies ?? [],
             versions: fromJson(versions),
           }),
         ),
@@ -90,11 +93,27 @@ export async function plugins(
     const parsed = parsePlugin(body["manifest"]);
     if (!parsed.ok) return json(parsed.error, 400);
     if (JSON.stringify(parsed.manifest).length > 64_000) return json("invalid_plugin", 400);
-    const w = await scoped(db, who, (tx) => lockWorkspace(tx, who));
+    const { w, installed } = await scoped(db, who, async (tx) => ({
+      w: await lockWorkspace(tx, who),
+      installed: await packageStates(tx),
+    }));
     if (!canExecuteStudio(w)) return json("not_authorized", 403);
     return json("review", 200, {
       reviewDigest: sha256(canonical([who.workspace_id, parsed.manifest])),
-      execution: "declarative_only",
+      execution: parsed.manifest.permissions.includes(CODE_PERMISSION)
+        ? "sandboxed_code"
+        : "declarative_only",
+      dependencyIssues: dependencyIssues(
+        {
+          id: "",
+          key: parsed.manifest.key,
+          version: parsed.manifest.version,
+          digest: sha256(canonical(parsed.manifest)),
+          enabled: true,
+          dependencies: parsed.manifest.dependencies ?? [],
+        },
+        installed,
+      ),
       skills: parsed.skills.map((bundle) => {
         const d = bundle.definition as Definition;
         return {
@@ -118,6 +137,7 @@ export async function plugins(
       if (!w || (match?.[2] !== "disable" && !canExecuteStudio(w)))
         return json("not_authorized", 403);
       const tier = (w.tier ?? "essential") as Tier;
+      const installed = await packageStates(tx);
       if (!match) {
         const parsed = parsePlugin(body["manifest"]);
         if (!parsed.ok) return json(parsed.error, 400);
@@ -133,6 +153,27 @@ export async function plugins(
         const serialized = JSON.stringify(m);
         if (serialized.length > 64_000) return json("invalid_plugin", 400);
         const digest = sha256(canonical(m));
+        const current = installed.find((p) => p.key === m.key);
+        if (
+          current &&
+          current.version !== m.version &&
+          dependentClosure(m.key, installed).some((p) => p.key !== m.key)
+        )
+          throw new Refused("plugin_dependency_in_use");
+        if (
+          dependencyIssues(
+            {
+              id: current?.id ?? "",
+              key: m.key,
+              version: m.version,
+              digest,
+              enabled: true,
+              dependencies: m.dependencies ?? [],
+            },
+            installed,
+          ).length
+        )
+          throw new Refused("plugin_dependency_unavailable");
         const [plugin] =
           await tx`INSERT INTO plugins(customer_id,workspace_id,key,name,publisher,version)
           VALUES(${who.customer_id},${who.workspace_id},${m.key},${m.name},${m.publisher},${m.version})
@@ -151,31 +192,59 @@ export async function plugins(
         return json("installed", 201, { id: plugin.id, digest });
       }
       const [, id, verb] = match;
-      const [plugin] = await tx`SELECT id,version FROM plugins WHERE id=${id!}`;
+      const [plugin] = await tx`SELECT id,version,key FROM plugins WHERE id=${id!}`;
       if (!plugin) return json("not_found", 404);
       if (verb === "disable") {
-        await tx`UPDATE workflow_skills SET archived_at=now() WHERE plugin_id=${id!} AND archived_at IS NULL`;
-        await tx`UPDATE plugins SET enabled=false,updated_at=now() WHERE id=${id!}`;
-        // Stop outstanding pinned executions and their delegated work in the same
-        // workspace-locked transaction. Re-enabling a package never resurrects these runs.
-        const stopped = await tx`UPDATE workflow_runs r SET status='cancelled',lease_owner=NULL,
+        const affected = [
+          ...new Set([id!, ...dependentClosure(plugin.key, installed).map((p) => p.id)]),
+        ];
+        let cancelledRuns = 0;
+        for (const affectedId of affected) {
+          await tx`UPDATE workflow_skills SET archived_at=now() WHERE plugin_id=${affectedId} AND archived_at IS NULL`;
+          await tx`UPDATE plugins SET enabled=false,updated_at=now() WHERE id=${affectedId}`;
+          // Stop outstanding pinned executions and their delegated work in the same
+          // workspace-locked transaction. Re-enabling a package never resurrects these runs.
+          const stopped = await tx`UPDATE workflow_runs r SET status='cancelled',lease_owner=NULL,
           lease_expires_at=NULL,updated_at=now()
           WHERE r.status IN ('queued','running','waiting','paused')
           AND EXISTS(SELECT 1 FROM workflow_versions v JOIN workflow_skills s
             ON v.definition @> jsonb_build_object('skills',jsonb_build_array(jsonb_build_object('id',s.id::text)))
-            WHERE v.workflow_id=r.workflow_id AND v.version=r.version AND s.plugin_id=${id!})
+            WHERE v.workflow_id=r.workflow_id AND v.version=r.version AND s.plugin_id=${affectedId})
           RETURNING r.id`;
-        for (const run of stopped) {
-          await event(tx, who, run.id, "plugin_skill_revoked");
-          await withdraw(tx, who, run.id);
-          await cascade(tx, who, run.id, "cancel");
+          for (const run of stopped) {
+            await event(tx, who, run.id, "plugin_skill_revoked");
+            await withdraw(tx, who, run.id);
+            await cascade(tx, who, run.id, "cancel");
+          }
+          cancelledRuns += stopped.length;
         }
-        return json("disabled", 200, { cancelledRuns: stopped.length });
+        return json("disabled", 200, { cancelledRuns, disabledPackages: affected.length });
       }
       const version = verb === "rollback" ? String(body["version"] ?? "") : plugin.version;
       const [row] =
-        await tx`SELECT manifest FROM plugin_versions WHERE plugin_id=${id!} AND version=${version}`;
+        await tx`SELECT manifest,digest FROM plugin_versions WHERE plugin_id=${id!} AND version=${version}`;
       if (!row) return json("not_found", 404);
+      const parsed = parsePlugin(fromJson(row.manifest));
+      if (!parsed.ok) throw new Refused(parsed.error);
+      if (
+        version !== plugin.version &&
+        dependentClosure(plugin.key, installed).some((p) => p.key !== plugin.key)
+      )
+        throw new Refused("plugin_dependency_in_use");
+      if (
+        dependencyIssues(
+          {
+            id: id!,
+            key: plugin.key,
+            version,
+            digest: row.digest,
+            enabled: true,
+            dependencies: parsed.manifest.dependencies ?? [],
+          },
+          installed,
+        ).length
+      )
+        throw new Refused("plugin_dependency_unavailable");
       await activate(tx, who, tier, id!, fromJson(row.manifest));
       await tx`UPDATE plugins SET version=${version},enabled=true,updated_at=now() WHERE id=${id!}`;
       return json(verb === "rollback" ? "rolled_back" : "enabled");

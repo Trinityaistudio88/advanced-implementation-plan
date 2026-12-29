@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { parsePlugin, type PluginManifest } from "@/domain/workflow/plugin";
+import { parsePlugin, type PluginDependency, type PluginManifest } from "@/domain/workflow/plugin";
 import { useI18n } from "@/i18n";
 import { callApi } from "./api";
 
@@ -12,6 +12,9 @@ interface Installed {
   enabled: boolean;
   permissions: string[];
   versions: string[];
+  key: string;
+  digest: string;
+  dependencies: PluginDependency[];
 }
 
 /** Skill packages: data only, and nothing is installed before the permissions are shown. */
@@ -30,7 +33,11 @@ export function LivePlugins({
   const [list, setList] = useState<Installed[] | null>(null);
   const [pending, setPending] = useState<PluginManifest | null>(null);
   const [error, setError] = useState("");
-  const [review, setReview] = useState<{ reviewDigest: string; skills: unknown[] } | null>(null);
+  const [review, setReview] = useState<{
+    reviewDigest: string;
+    skills: unknown[];
+    dependencyIssues: string[];
+  } | null>(null);
   const load = async () => setList((await callApi("plugins")).plugins);
   const act = (work: () => Promise<unknown>) =>
     void run(async () => {
@@ -84,7 +91,13 @@ export function LivePlugins({
                 tools: pending.permissions.join(", ") || t("none"),
               })}
             </p>
-            {!review && (
+            {!!pending.dependencies?.length && (
+              <p>
+                {t("Pinned dependencies")}:{" "}
+                {pending.dependencies.map((d) => `${d.key}@${d.version} (${d.digest})`).join(", ")}
+              </p>
+            )}
+            {(!review || review.dependencyIssues.length > 0) && (
               <Button
                 size="sm"
                 variant="outline"
@@ -98,6 +111,11 @@ export function LivePlugins({
                 {t("Inspect package execution and permissions")}
               </Button>
             )}
+            {!!review?.dependencyIssues.length && (
+              <p role="alert">
+                {t("Unresolved dependencies")}: {review.dependencyIssues.join(", ")}
+              </p>
+            )}
             {review && (
               <pre className="overflow-auto whitespace-pre-wrap break-all text-xs">
                 {JSON.stringify(review.skills, null, 2)}
@@ -105,7 +123,7 @@ export function LivePlugins({
             )}
             <Button
               size="sm"
-              disabled={busy || !canWrite || !review}
+              disabled={busy || !canWrite || !review || !!review.dependencyIssues.length}
               onClick={() =>
                 act(async () => {
                   await callApi("plugins", {
@@ -126,6 +144,15 @@ export function LivePlugins({
           <div key={p.id} className="flex flex-wrap items-center gap-2 rounded-md border p-2">
             <span>
               <strong>{p.name}</strong> {p.version} · {p.publisher}
+              <span className="block break-all text-xs">
+                {p.key} · SHA-256: {p.digest}
+              </span>
+              {!!p.dependencies.length && (
+                <span className="block text-xs">
+                  {t("Pinned dependencies")}:{" "}
+                  {p.dependencies.map((d) => `${d.key}@${d.version}`).join(", ")}
+                </span>
+              )}
             </span>
             <Button
               size="sm"

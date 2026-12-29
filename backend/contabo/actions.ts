@@ -483,10 +483,10 @@ async function connectionCommand(
   }
   if (verb === "refresh") {
     if (c.kind === "openapi" || c.kind === "hermes")
-      await tx`UPDATE mcp_connections SET status='ready' WHERE id=${id}`;
+      await tx`UPDATE mcp_connections SET status='ready',updated_at=now() WHERE id=${id}`;
     else if (isProvider(c.kind))
-      await tx`UPDATE mcp_connections SET status='ready',tools=${JSON.stringify(catalogueTools(c.kind, tools))}::text::jsonb WHERE id=${id}`;
-    else await tx`UPDATE mcp_connections SET status='pending' WHERE id=${id}`;
+      await tx`UPDATE mcp_connections SET status='ready',tools=${JSON.stringify(catalogueTools(c.kind, tools))}::text::jsonb,updated_at=now() WHERE id=${id}`;
+    else await tx`UPDATE mcp_connections SET status='pending',updated_at=now() WHERE id=${id}`;
     return json("pending");
   }
   const { tool, enabled, mode } = body;

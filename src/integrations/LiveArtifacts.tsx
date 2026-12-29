@@ -1,9 +1,11 @@
-import { useCallback, useState } from "react";
-import { DocumentPreview } from "./DocumentPreview";
+import { useCallback, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ARTIFACT_TYPES, artifactFileName, type ArtifactType } from "@/domain/artifacts";
 import { useI18n } from "@/i18n";
 import { callApi } from "./api";
+import { inspectInteractiveArtifact, INTERACTIVE_FORMAT } from "@/domain/interactive-artifact";
+import { InteractiveArtifactPreview } from "./InteractiveArtifactPreview";
+import { DocumentPreview } from "./DocumentPreview";
 
 interface Listed {
   id: string;
@@ -27,6 +29,13 @@ export function LiveArtifacts() {
   const [form, setForm] = useState(blank);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const preview = useMemo(
+    () =>
+      form.mime === "application/json"
+        ? inspectInteractiveArtifact(form.content)
+        : { status: "not_interactive" as const },
+    [form.mime, form.content],
+  );
 
   const run = useCallback(
     async (work: () => Promise<unknown>) => {
@@ -143,6 +152,39 @@ export function LiveArtifacts() {
           onChange={(e) => setForm({ ...form, content: e.target.value })}
         />
         <DocumentPreview mime={form.mime} content={form.content} />
+        {preview.status === "valid" && (
+          <InteractiveArtifactPreview key={form.content} artifact={preview.artifact} />
+        )}
+        {preview.status === "invalid" && (
+          <p role="alert">
+            {t("Invalid interactive artifact. Check its structure before saving.")}
+          </p>
+        )}
+        {!form.content && !opened && (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() =>
+              setForm({
+                ...form,
+                mime: "application/json",
+                content: JSON.stringify(
+                  {
+                    format: INTERACTIVE_FORMAT,
+                    title: "Example",
+                    kind: "table",
+                    columns: ["Item", "Quantity"],
+                    rows: [["Sample", 2]],
+                  },
+                  null,
+                  2,
+                ),
+              })
+            }
+          >
+            {t("Start with an interactive example")}
+          </Button>
+        )}
         {opened && opened.versions.length > 1 && (
           <select
             className={field}
@@ -168,6 +210,7 @@ export function LiveArtifacts() {
               busy ||
               !form.name.trim() ||
               !form.content ||
+              preview.status === "invalid" ||
               (opened?.artifact.readOnly && form.name === opened.artifact.name)
             }
             onClick={() =>

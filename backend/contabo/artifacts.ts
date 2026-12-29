@@ -1,6 +1,7 @@
 /** The one place documents are written: the API and the automation engine both use it. */
 import type { SQL } from "bun";
 import { ARTIFACT_LIMITS, isArtifactType } from "../../src/domain/artifacts";
+import { inspectInteractiveArtifact } from "../../src/domain/interactive-artifact";
 import { sha256 } from "./action-engine";
 import { scoped } from "./gateway";
 import { lockWorkspace } from "./studio-policy";
@@ -32,8 +33,16 @@ export async function saveArtifact(
     (typeof project !== "string" || project.length > ARTIFACT_LIMITS.project)
   )
     return "invalid_project";
-  let [found] = await tx`SELECT id FROM artifacts WHERE lower(name)=lower(${name})
+  let [found] = await tx`SELECT id,mime FROM artifacts WHERE lower(name)=lower(${name})
     AND archived_at IS NULL`;
+  const effectiveMime = mime ?? found?.mime ?? "text/markdown";
+  if (
+    effectiveMime === "application/json" &&
+    inspectInteractiveArtifact(content).status === "invalid"
+  )
+    return "invalid_interactive_artifact";
+  // A document keeps its format across versions; earlier versions share its MIME metadata.
+  if (found && mime !== undefined && mime !== found.mime) return "artifact_type_changed";
   if (!found) {
     const [count] = await tx`SELECT count(*)::int AS n FROM artifacts WHERE archived_at IS NULL`;
     if (count.n >= ARTIFACT_LIMITS.count) return "artifact_limit";

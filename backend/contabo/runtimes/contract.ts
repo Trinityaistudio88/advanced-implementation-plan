@@ -11,7 +11,13 @@ export interface RuntimeContext {
   actionId?: string;
   workspaceId?: string;
   /** Present only for connected calls; decrypted just in time and never persisted or logged. */
-  connection?: { url: string; kind: string; secret?: string; operation?: unknown };
+  connection?: {
+    url: string;
+    kind: string;
+    secret?: string;
+    operation?: unknown;
+    expectedToolHash?: string;
+  };
 }
 /** `effectsPossible` separates "definitely did nothing" from "we cannot know". */
 export class ActionError extends Error {
