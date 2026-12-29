@@ -12,8 +12,8 @@ Already present and kept as the only implementation of each job: workflow engine
 workforce, memory, model gateway with budgets.
 
 Gaps: no single view of capabilities, no gap detection, no workflow import, four templates, no
-documents outside missions, no skill packages, no per-skill results. No Hermes runtime exists in
-the code; it is mentioned in documents only.
+documents outside missions, no skill packages, no per-skill results. No Hermes runtime existed in
+the code; it was mentioned in documents only.
 
 ## Design review
 
@@ -27,7 +27,7 @@ screens -> /v1 -> capabilities.ts ---reads---> TOOLS, CONNECTORS, mcp_connection
 | Choice | Alternative | Why this one |
 | --- | --- | --- |
 | Registry derived on each read | A `capabilities` table kept in step by writers | A table is a second source of truth that can claim what no longer works. Cost: several queries per read, bounded by per-tenant limits. |
-| Packages are data (skills plus declared tools) | Executable plugins in a sandbox | Running third-party code needs process isolation this server does not have. |
+| Code steps in a QuickJS WebAssembly sandbox | Node `vm`, or a container per run | `vm` is not a security boundary; containers need host control the worker must not have. The guest gets one input string and returns one result. |
 | n8n converted into the existing engine | Embed or call an n8n runtime | One execution engine. Unsupported steps become explicit manual steps. A real n8n can still be connected through MCP. |
 
 Weaknesses that remain: capability search is lexical, not semantic; reliability counts cover
@@ -39,25 +39,25 @@ rebuilt per request (O(capabilities + 90 days of actions)).
 | Section | Status | Note |
 | --- | --- | --- |
 | 3 Capability registry | PARTIAL | Derived registry, honest statuses, search. No semantic embeddings, no declared fallbacks. |
-| 4 Skill architecture | VERIFIED | Existing versioned skills and `trinity.skill/1` files; no folder packages with scripts. |
+| 4 Skill architecture | VERIFIED | Existing versioned skills and `trinity.skill/1` files. A step can run sandboxed code; there are no folder packages with script files. |
 | 5 Skill factory | VERIFIED | Objective to reviewed draft (tools, approvals, dry run, gaps). An invalid draft is sent back once; only examples that pass are kept; saving is the owner's step. Tested with a stand-in model. |
-| 6 Teach by demonstration | PARTIAL | Typed or spoken steps and up to 4 screenshots or single screen captures; inferred steps listed. No continuous screen or click recording. Image reading not verified with a real model. |
+| 6 Teach by demonstration | PARTIAL | Typed or spoken steps, up to 4 screenshots, or a visible screen recording (desktop browsers) that keeps a still when the picture changes. A web page cannot see clicks or keys. Recording and image reading not tried with a real screen and model. |
 | 7 Gap analyzer | VERIFIED | Deterministic ability list; never installs anything. |
-| 8 MCP | PARTIAL | Remote Streamable HTTP with legacy SSE fallback, tools, resources, prompts, permissions, revocation, reconnect after a refused token, config file import. No stdio or MCP OAuth. The SSE fallback has no automated test. |
-| 9 Integration catalog | PARTIAL | 18 entries with real status. No per-integration detail page. |
-| 10 Plugin engine | PARTIAL | Install, permission confirmation, digest, update, rollback, switch off. No executable plugins, no publisher signatures. |
+| 8 MCP | IMPLEMENTED — NOT LIVE VERIFIED | Streamable HTTP, legacy SSE, programs declared by the operator (stdio), OAuth sign-in with PKCE, refresh and revocation, tools, resources, prompts, config import. Tested against local stand-in servers only. |
+| 9 Integration catalog | PARTIAL | 18 entries with real status and an expandable detail (category, purpose, how to connect, matching actions). No account or usage history per entry. |
+| 10 Plugin engine | PARTIAL | Install, permission confirmation (running code must be declared), digest, update, rollback, switch off. Code runs only inside the sandbox. No publisher signatures. |
 | 11 GitHub importer | PARTIAL | Public metadata, licence and risk report. It does not audit source or vulnerabilities, and imports nothing. |
-| 12 Hermes | NOT IMPLEMENTED | No Hermes runtime is installed or reachable. |
-| 13 Interoperability | PARTIAL | n8n import with report, signed webhooks, MCP, OpenAPI 3 import (JSON only; bearer or header key; up to 50 operations; skipped operations are not yet listed on screen). No YAML. |
+| 12 Hermes | IMPLEMENTED — NOT LIVE VERIFIED | Connect a Hermes API server: start (needs confirmation), check and stop a task. Built from its published API; no Hermes instance was available. |
+| 13 Interoperability | PARTIAL | n8n import with report, signed webhooks, MCP, OpenAPI 3 import in JSON or YAML (bearer or header key; up to 50 operations; skipped ones are listed). |
 | 14 Template library | VERIFIED | 12 publishable templates in 5 categories. They use built-in steps only. |
 | 15 Composition | VERIFIED | Existing sub-automation steps with depth limits and validation. |
 | 16 Artifacts | VERIFIED | Versions, search, projects, edit, download, device share. Text formats only, shown as text. |
 | 17 Skill memory scopes | PARTIAL | A remember or recall step can be private to its automation; other searches never see those notes. Scope is per automation, not per skill. |
 | 18 Optimization | VERIFIED | Results per version, rollback suggestion, and proposed improvements that must pass the saved examples and may not add tools or remove approvals. Tested with a stand-in model. |
 | 19 Router and cost | VERIFIED | Existing gateway, token limits and budgets; nothing buys credits. |
-| 20 Frontend | PARTIAL | Added to the Actions screen; no separate Studio or Center pages. |
+| 20 Frontend | PARTIAL | A Skills page plus the Actions screen; no separate Studio or Center pages. |
 | 21 Mobile | IMPLEMENTED — NOT LIVE VERIFIED | Simulated iPhone 13 and Pixel 7: no overflow, no axe violations. No real device. |
-| 22 Security | PARTIAL | Tenant isolation, data-only packages, fixed-host repository reads. No external review. |
+| 22 Security | PARTIAL | Tenant isolation, sealed tokens, outbound address checks, WebAssembly code sandbox with memory and time limits and no network or files. A declared local program is trusted and shares the worker container. No external review. |
 | 23 Persistence and APIs | VERIFIED | Four new tables with forced row security. Not applied to the live database. |
 | Image, video, voice and social providers | BLOCKED | Needs a provider account; connect its MCP server. |
 
@@ -66,7 +66,7 @@ rebuilt per request (O(capabilities + 90 days of actions)).
 | Scenario | Status |
 | --- | --- |
 | A Natural-language skill | IMPLEMENTED — NOT LIVE VERIFIED: tested with a stand-in model |
-| B Demonstration | PARTIAL: typed steps and screenshots, no recording |
+| B Demonstration | PARTIAL: typed steps, screenshots and change-based screen stills; no click capture |
 | C MCP installation | IMPLEMENTED — NOT LIVE VERIFIED |
 | D Credential expiry | VERIFIED for tool servers: refused token stops the action, flags the connection, notifies, and reconnects |
 | E Workflow import | PARTIAL: conversion tested; behaviour not compared with a running n8n |
@@ -74,7 +74,7 @@ rebuilt per request (O(capabilities + 90 days of actions)).
 | G Composition | VERIFIED |
 | H GitHub proposal | PARTIAL: tested with stand-in responses |
 | I Artifact and new version | VERIFIED |
-| J Malicious plugin | VERIFIED for data packages: code, unknown fields and undeclared tools are refused |
+| J Malicious plugin | VERIFIED: undeclared code, unknown fields and undeclared tools are refused; sandboxed code reaches nothing and is stopped at its limits |
 | K Skill optimization | IMPLEMENTED — NOT LIVE VERIFIED |
 | L Revocation | IMPLEMENTED — NOT LIVE VERIFIED |
 | M Cross-device | IMPLEMENTED — NOT LIVE VERIFIED |
@@ -86,11 +86,14 @@ rebuilt per request (O(capabilities + 90 days of actions)).
 
 ## Deploying
 
-Back up, apply `backend/contabo/studio-schema.sql` again (additive only: four tables and two
-nullable columns), rebuild and restart the API and workers, then publish the web app. Rollback is
-the previous build; the new tables can stay.
+Back up, apply `backend/contabo/actions-schema.sql` and `studio-schema.sql` again (additive only:
+four tables; new columns `mcp_connections.oauth`, `oauth_attempts.connection_id`, `nonce`,
+`ciphertext`, and the two studio columns), rebuild and restart the API and workers (the images now
+install the sandbox package), then publish the web app. Tool server sign-in needs
+`PUBLIC_APP_URL`. Local programs are off unless `TRINITY_STDIO_SERVERS` is set. Rollback is the
+previous build; the new tables and columns can stay.
 
 ## Checks
 
-250 frontend tests, 132 backend tests on 19 files (action and browser tests included), type check, lint (0 errors), production
+251 frontend tests, 138 backend tests on 19 files (action and browser tests included), type check, lint (0 errors), production
 build, upgrade rehearsal from the previous main, simulated phone walk-through.

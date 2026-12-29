@@ -1,7 +1,7 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
-import { captureScreen } from "./attachments";
+import { watchScreen } from "./attachments";
 
 /** Screenshots of steps the owner performed. They stay on the device until a draft is asked for. */
 export function DemonstrationFrames({
@@ -17,6 +17,26 @@ export function DemonstrationFrames({
   const previews = useMemo(() => frames.map((f) => URL.createObjectURL(f)), [frames]);
   useEffect(() => () => previews.forEach((url) => URL.revokeObjectURL(url)), [previews]);
   const full = busy || frames.length >= 4;
+  const [recording, setRecording] = useState<AbortController | null>(null);
+  // Frames arrive while recording, so they are appended to the latest list, not a stale one.
+  const latest = useRef(frames);
+  latest.current = frames;
+  useEffect(() => () => recording?.abort(), [recording]);
+  const record = () => {
+    const stop = new AbortController();
+    setRecording(stop);
+    void watchScreen({
+      limit: 4 - frames.length,
+      signal: stop.signal,
+      onFrame: (frame) => {
+        latest.current = [...latest.current, frame].slice(0, 4);
+        onChange(latest.current);
+      },
+    })
+      // Closing the browser's picker is a normal choice, not an error.
+      .catch(() => {})
+      .finally(() => setRecording(null));
+  };
   // Phones offer no screen capture to web pages; there the screenshots are picked as files.
   const canCapture = typeof navigator !== "undefined" && !!navigator.mediaDevices?.getDisplayMedia;
   return (
@@ -37,21 +57,19 @@ export function DemonstrationFrames({
           }}
         />
       </label>
-      {canCapture && (
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          disabled={full}
-          onClick={() =>
-            void captureScreen()
-              .then((frame) => onChange([...frames, frame].slice(0, 4)))
-              // Closing the browser's picker is a normal choice, not an error.
-              .catch(() => {})
-          }
-        >
-          {t("Capture my screen")}
+      {canCapture && !recording && (
+        <Button type="button" size="sm" variant="outline" disabled={full} onClick={record}>
+          {t("Record my steps")}
         </Button>
+      )}
+      {recording && (
+        <div role="status" className="flex flex-wrap items-center gap-2 text-destructive">
+          <span aria-hidden className="size-3 animate-pulse rounded-full bg-destructive" />
+          {t("Recording your screen: a still is kept when it changes.")}
+          <Button type="button" size="sm" variant="outline" onClick={() => recording.abort()}>
+            {t("Stop recording")}
+          </Button>
+        </div>
       )}
       <ul className="flex flex-wrap gap-2">
         {previews.map((url, i) => (

@@ -2277,4 +2277,17 @@ export const es: Record<string, string> = {
   "Not offered from this description: {list}": "No se ofrecen de esta descripción: {list}",
   "Run code": "Ejecutar código",
   code: "código",
+  "Record my steps": "Grabar mis pasos",
+  "Recording your screen: a still is kept when it changes.":
+    "Grabando tu pantalla: se guarda una imagen cuando cambia.",
+  "Stop recording": "Detener grabación",
+  "Open the Skills page": "Abrir la página de habilidades",
+  "Sign in on the Actions screen to see your own skills.":
+    "Inicia sesión en la pantalla Acciones para ver tus habilidades.",
+  "Your skills": "Tus habilidades",
+  "Reusable steps your assistant has learned, with their versions and tests.":
+    "Pasos reutilizables que tu asistente ha aprendido, con sus versiones y pruebas.",
+  Category: "Categoría",
+  "How to connect": "Cómo conectar",
+  "Your actions with it": "Tus acciones con ella",
 };

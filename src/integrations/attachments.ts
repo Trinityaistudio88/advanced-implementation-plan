@@ -92,22 +92,55 @@ export async function combineImages(frames: Blob[]): Promise<ImageInput> {
   }
 }
 
-/** One still of a screen the owner picks in the browser's own dialog. Nothing is recorded. */
-export async function captureScreen(): Promise<Blob> {
+/** Mean brightness difference of two tiny thumbnails; small changes such as a cursor score low. */
+export const screenChanged = (a: ArrayLike<number>, b: ArrayLike<number>) => {
+  let total = 0;
+  for (let i = 0; i < a.length; i++) total += Math.abs(a[i]! - b[i]!);
+  return total / a.length > 6;
+};
+
+async function frameOf(video: HTMLVideoElement): Promise<Blob> {
+  const canvas = document.createElement("canvas");
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+  canvas.getContext("2d")!.drawImage(video, 0, 0);
+  return new Promise((done, fail) =>
+    canvas.toBlob((b) => (b ? done(b) : fail(new Error("capture_failed"))), "image/png"),
+  );
+}
+
+/** Watches a screen the owner picks in the browser's own dialog. Video is never stored or sent:
+ * only still frames, taken when the picture changes, stay on the device for review. */
+export async function watchScreen(options: {
+  limit: number;
+  onFrame: (frame: Blob) => void;
+  signal: AbortSignal;
+  everyMs?: number;
+}) {
   const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
   try {
     const video = document.createElement("video");
     video.muted = true;
     video.srcObject = stream;
     await video.play();
-    const canvas = document.createElement("canvas");
-    canvas.width = video.videoWidth;
-    canvas.height = video.videoHeight;
-    canvas.getContext("2d")!.drawImage(video, 0, 0);
-    return await new Promise((done, fail) =>
-      canvas.toBlob((b) => (b ? done(b) : fail(new Error("capture_failed"))), "image/png"),
-    );
+    const small = document.createElement("canvas");
+    small.width = 32;
+    small.height = 18;
+    const draw = small.getContext("2d", { willReadFrequently: true })!;
+    let previous: Uint8ClampedArray | null = null;
+    let taken = 0;
+    const track = stream.getVideoTracks()[0]!;
+    while (!options.signal.aborted && track.readyState === "live" && taken < options.limit) {
+      draw.drawImage(video, 0, 0, small.width, small.height);
+      const now = draw.getImageData(0, 0, small.width, small.height).data;
+      if (!previous || screenChanged(previous, now)) {
+        previous = now;
+        options.onFrame(await frameOf(video));
+        taken++;
+      }
+      await new Promise((done) => setTimeout(done, options.everyMs ?? 1000));
+    }
   } finally {
-    stream.getTracks().forEach((track) => track.stop());
+    stream.getTracks().forEach((t) => t.stop());
   }
 }

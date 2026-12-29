@@ -52,7 +52,9 @@ export function LiveSkills({
   run,
   draft,
   onInsert,
+  open = false,
 }: {
+  open?: boolean;
   skills: SkillSummary[];
   runs: { id: string; name: string; status: string; created_at: string }[];
   canWrite: boolean;
@@ -147,7 +149,7 @@ export function LiveSkills({
     });
 
   return (
-    <details className="rounded-md border p-3 text-sm">
+    <details className="rounded-md border p-3 text-sm" open={open}>
       <summary className="cursor-pointer font-medium">{t("Reusable skill library")}</summary>
       <p className="mt-2 text-muted-foreground">
         {t("Skills copy a pinned version into your draft. Nothing runs until you publish.")}
