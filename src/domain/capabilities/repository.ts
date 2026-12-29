@@ -69,6 +69,19 @@ export function assessRepository(f: RepositoryFacts, at = new Date()) {
   };
 }
 
+/** Each runtime dependency at the lowest version its range accepts, which is what can be checked
+ * without installing anything. Ranges with no number (git, workspace, "*") are reported as skipped. */
+export function dependencyVersions(manifest: RepositoryFacts["manifest"], limit = 200) {
+  const checked: { name: string; version: string }[] = [];
+  let skipped = 0;
+  for (const [name, range] of Object.entries(manifest?.dependencies ?? {})) {
+    const version = /^[\s^~>=v]*(\d+\.\d+\.\d+(?:-[\w.]+)?)/.exec(String(range))?.[1];
+    if (version && checked.length < limit) checked.push({ name, version });
+    else skipped++;
+  }
+  return { checked, skipped };
+}
+
 export function repositorySlug(input: unknown) {
   if (typeof input !== "string") return null;
   const m =

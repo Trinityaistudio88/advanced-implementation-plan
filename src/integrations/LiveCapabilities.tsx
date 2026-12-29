@@ -16,6 +16,12 @@ interface Overview {
 interface Inspection {
   repository: { name: string; license: string | null; language: string | null };
   assessment: { license: string; risks: string[]; strategy: string; complexity: string };
+  vulnerabilities?: {
+    status: "checked" | "unavailable" | "nothing_to_check";
+    checked: number;
+    skipped: number;
+    affected: { name: string; version: string; count: number; ids: string[] }[];
+  };
 }
 
 const field = "rounded-md border bg-background p-2 text-sm";
@@ -62,6 +68,7 @@ export function LiveCapabilities() {
   const [objective, setObjective] = useState("");
   const [needs, setNeeds] = useState<Need[] | null>(null);
   const [repository, setRepository] = useState("");
+  const [audit, setAudit] = useState(false);
   const [inspection, setInspection] = useState<Inspection | null>(null);
   const [config, setConfig] = useState("");
   const [message, setMessage] = useState("");
@@ -249,7 +256,9 @@ export function LiveCapabilities() {
           onSubmit={(e) => {
             e.preventDefault();
             void run(async () =>
-              setInspection(await callApi("capabilities/repository", { repository })),
+              setInspection(
+                await callApi("capabilities/repository", { repository, vulnerabilities: audit }),
+              ),
             );
           }}
         >
@@ -260,6 +269,10 @@ export function LiveCapabilities() {
             value={repository}
             onChange={(e) => setRepository(e.target.value)}
           />
+          <label className="flex items-start gap-2">
+            <input type="checkbox" checked={audit} onChange={(e) => setAudit(e.target.checked)} />
+            {t("Also check known vulnerabilities (sends package names to osv.dev)")}
+          </label>
           <Button type="submit" variant="outline" disabled={busy || !repository.trim()}>
             {t("Inspect without running it")}
           </Button>
@@ -279,6 +292,28 @@ export function LiveCapabilities() {
             {inspection.assessment.risks.map((r) => (
               <li key={r}>{t(WORDS[r]!)}</li>
             ))}
+            {inspection.vulnerabilities && (
+              <>
+                <li>
+                  {inspection.vulnerabilities.status === "unavailable"
+                    ? t("The vulnerability database did not answer. Nothing was checked.")
+                    : t(
+                        "Direct packages checked: {checked}, skipped: {skipped}, with known problems: {affected}.",
+                        {
+                          checked: inspection.vulnerabilities.checked,
+                          skipped: inspection.vulnerabilities.skipped,
+                          affected: inspection.vulnerabilities.affected.length,
+                        },
+                      )}
+                </li>
+                {inspection.vulnerabilities.affected.map((a) => (
+                  <li key={a.name}>
+                    {a.name} {a.version}: {a.ids.join(", ")}
+                    {a.count > a.ids.length && " …"}
+                  </li>
+                ))}
+              </>
+            )}
           </ul>
         )}
       </details>

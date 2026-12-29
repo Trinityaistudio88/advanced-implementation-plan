@@ -15,20 +15,20 @@ No new database schema, production deployment, provider credentials or paid serv
 
 ## Remaining work
 
-| Package | Scope                                                                                               | Status                                                                            |
-| ------- | --------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| 09D.1   | First runtime and import hardening                                                                  | Merged in PR #28; post-merge CI green                                             |
-| 09D.1   | Reconcile open PR #16; additional dependency and provenance tests                                   | Pending                                                                           |
-| 09D.2   | Real Hermes runtime and governed execution adapter                                                  | Partial; guarded remote run API adapter, runtime commissioning required           |
-| 09D.3   | Typed skill contracts; PR #27 adds generated examples, one repair attempt and improvement proposals | Partial                                                                           |
-| 09D.4   | Per-skill memory; PR #27 adds private per-automation memory                                         | Partial                                                                           |
-| 09D.5   | MCP OAuth/stdio and SSE                                                                             | Built and tested against stand-ins; not live verified                             |
-| 09D.6   | Executable plugin isolation and deeper repository inspection                                        | Partial; code steps run in a WebAssembly sandbox, no deeper repository inspection |
-| 09D.7   | External n8n verification and semantic discovery; PR #27 adds JSON OpenAPI import                   | Partial                                                                           |
-| 09D.8   | Rich artifact formats                                                                               | Pending                                                                           |
-| 09D.9   | Continuous consent-based visual demonstrations                                                      | Partial; change-based screen stills, no click capture, not tried on a real screen |
-| 09D.10  | Dedicated UX, accessibility and device verification                                                 | Partial; Skills page, simulated phones only                                       |
-| 09E     | Security, load and live production certification                                                    | Pending                                                                           |
+| Package | Scope                                                                                               | Status                                                                                       |
+| ------- | --------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| 09D.1   | First runtime and import hardening                                                                  | Merged in PR #28; post-merge CI green                                                        |
+| 09D.1   | Reconcile open PR #16; additional dependency and provenance tests                                   | Pending                                                                                      |
+| 09D.2   | Real Hermes runtime and governed execution adapter                                                  | Partial; guarded remote run API adapter, runtime commissioning required                      |
+| 09D.3   | Typed skill contracts; PR #27 adds generated examples, one repair attempt and improvement proposals | Partial                                                                                      |
+| 09D.4   | Per-skill memory; PR #27 adds private per-automation memory                                         | Partial                                                                                      |
+| 09D.5   | MCP OAuth/stdio and SSE                                                                             | Built and tested against stand-ins; not live verified                                        |
+| 09D.6   | Executable plugin isolation and deeper repository inspection                                        | Partial; sandboxed code steps, known-vulnerability check of direct packages, no source audit |
+| 09D.7   | External n8n verification and semantic discovery; PR #27 adds JSON OpenAPI import                   | Partial                                                                                      |
+| 09D.8   | Rich artifact formats                                                                               | Partial; Markdown and CSV preview, no binary formats                                         |
+| 09D.9   | Continuous consent-based visual demonstrations                                                      | Partial; change-based screen stills, no click capture, not tried on a real screen            |
+| 09D.10  | Dedicated UX, accessibility and device verification                                                 | Partial; Skills page, simulated phones only                                                  |
+| 09E     | Security, load and live production certification                                                    | Pending                                                                                      |
 
 Retain the existing entitlement architecture and PostgreSQL execution engine. Do not install unreviewed code, bypass authorization or claim live integration without evidence.
 
