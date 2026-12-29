@@ -1,6 +1,15 @@
 import { HERMES, buildHermesRequest, hermesOrigin } from "../../src/domain/actions/hermes";
 import { canStartHermes } from "./hermes";
 import {
+  finishSignIn,
+  guardedSend,
+  revokeTokens,
+  startSignIn,
+  type Attempt,
+  type OAuthSend,
+} from "./mcp-oauth";
+import { localServersFor, localUrl } from "./local-servers";
+import {
   buildApiRequest,
   importOpenApi,
   type ApiOperation,
@@ -32,7 +41,7 @@ import type { Tier } from "../../src/domain/types";
 import { digestOf, mcpTool, move, note, sha256, toolHash, type StoredTool } from "./action-engine";
 import { authorizationUrl, exchangeCode, googleApp, randomSecret } from "./google-oauth";
 import { authorized, grant, listAuthorizations, revoke } from "./authorizations";
-import { seal, vaultConfig } from "./connections";
+import { seal, unseal, vaultConfig } from "./connections";
 import { scoped } from "./gateway";
 import type { OperationIdentity } from "./operations";
 
@@ -240,6 +249,7 @@ async function storeConnection(
     url: string;
     secret: string;
     tools?: StoredTool[];
+    skipped?: string[];
   },
 ) {
   const [count] = await tx`SELECT count(*)::int AS n FROM mcp_connections`;
@@ -255,7 +265,7 @@ async function storeConnection(
   await tx`INSERT INTO mcp_connections(id,customer_id,workspace_id,kind,name,url,secret_nonce,secret_ciphertext,status,tools)
     VALUES(${id},${who.customer_id},${who.workspace_id},${c.kind},${c.name},${c.url},${sealed?.nonce ?? null},${sealed?.ciphertext ?? null},
     ${app ? "ready" : "pending"},${JSON.stringify(app ?? [])}::text::jsonb)`;
-  return json(app ? "ready" : "pending", 201, { id });
+  return json(app ? "ready" : "pending", 201, { id, skipped: c.skipped ?? [] });
 }
 
 async function saveConnection(tx: SQL, who: OperationIdentity, tier: Tier, body: Input) {
@@ -290,7 +300,8 @@ async function saveConnection(tx: SQL, who: OperationIdentity, tier: Tier, body:
     });
   }
   if (provider === "openapi") {
-    const spec = typeof body["spec"] === "string" ? importOpenApi(body["spec"]) : null;
+    const spec =
+      typeof body["spec"] === "string" ? importOpenApi(body["spec"], Bun.YAML.parse) : null;
     if (!spec) return json("invalid_connection", 400);
     if (!spec.ok) return json(spec.error, 400);
     const tools = spec.operations.map((o) => {
@@ -308,6 +319,18 @@ async function saveConnection(tx: SQL, who: OperationIdentity, tier: Tier, body:
       url: spec.base,
       secret: token,
       tools,
+      skipped: spec.skipped,
+    });
+  }
+  if (provider === "local") {
+    const server = body["server"];
+    if (typeof server !== "string" || !(await localServersFor(tx, who)).includes(server))
+      return json("local_server_unavailable", 404);
+    return storeConnection(tx, who, tier, {
+      kind: "mcp",
+      name: name.trim(),
+      url: localUrl(server),
+      secret: "",
     });
   }
   if (provider === "mcp") {
@@ -345,11 +368,18 @@ async function startGoogle(tx: SQL, who: OperationIdentity) {
 }
 
 /** The provider call happens between two short transactions, never while holding a lock. */
-async function finishGoogle(db: SQL, who: OperationIdentity, body: Input, send: Send) {
+/** One return address serves Google and tool servers; the stored attempt says which it was. */
+async function finishOAuth(
+  db: SQL,
+  who: OperationIdentity,
+  body: Input,
+  send: Send,
+  oauthSend: OAuthSend,
+) {
   const app = googleApp();
   const appUrl = Bun.env["PUBLIC_APP_URL"];
   const { code, state } = body;
-  if (!app || !appUrl) return json("google_not_configured", 503);
+  if (!appUrl) return json("google_not_configured", 503);
   if (typeof code !== "string" || !code || typeof state !== "string" || !state)
     return json("invalid_request", 400);
   // Deleting on read makes the state single use; RLS limits it to the customer who began.
@@ -357,9 +387,20 @@ async function finishGoogle(db: SQL, who: OperationIdentity, body: Input, send: 
     db,
     who,
     async (tx) =>
-      tx`DELETE FROM oauth_attempts WHERE state_hash=${sha256(state)} AND expires_at>now() RETURNING verifier`,
+      tx`DELETE FROM oauth_attempts WHERE state_hash=${sha256(state)} AND expires_at>now() RETURNING verifier,connection_id,nonce,ciphertext`,
   );
   if (!attempt) return json("authorization_expired", 409);
+  if (attempt.connection_id) {
+    const vault = vaultConfig();
+    if (!vault) return json("vault_not_configured", 503);
+    const done = await finishSignIn(db, who, attempt as Attempt, code, {
+      appUrl,
+      vaultKey: vault.raw,
+      send: oauthSend,
+    });
+    return done ? json("connected", 201) : json("authorization_failed", 502);
+  }
+  if (!app) return json("google_not_configured", 503);
   const refresh = await exchangeCode(app, appUrl, code, attempt.verifier, send).catch(() => null);
   if (!refresh) return json("authorization_failed", 502);
   return scoped(db, who, async (tx) => {
@@ -371,6 +412,46 @@ async function finishGoogle(db: SQL, who: OperationIdentity, body: Input, send: 
       secret: refresh,
     });
   });
+}
+
+async function signInToServer(db: SQL, who: OperationIdentity, id: string, oauthSend: OAuthSend) {
+  const appUrl = Bun.env["PUBLIC_APP_URL"];
+  const vault = vaultConfig();
+  if (!appUrl || !vault) return json("oauth_not_configured", 503);
+  const found = await scoped(db, who, async (tx) => {
+    const [w] = await tx`SELECT tier,paused FROM workspaces WHERE id=${who.workspace_id}`;
+    if (!w?.tier || w.paused || !hasFeature(w.tier as Tier, "actions.read")) return null;
+    const [c] =
+      await tx`SELECT id,url FROM mcp_connections WHERE id=${id} AND kind='mcp' AND url LIKE 'https://%'`;
+    return c ?? null;
+  });
+  if (!found) return json("not_found", 404);
+  const started = await startSignIn(db, who, found, {
+    appUrl,
+    vaultKey: vault.raw,
+    send: oauthSend,
+  });
+  return "url" in started ? json("redirect", 200, { url: started.url }) : json(started.error!, 409);
+}
+
+/** Tells the provider to forget the tokens before they are deleted here. */
+async function revokeAtProvider(db: SQL, who: OperationIdentity, id: string, oauthSend: OAuthSend) {
+  const vault = vaultConfig();
+  if (!vault) return;
+  const [c] = await scoped(
+    db,
+    who,
+    async (tx) =>
+      tx`SELECT id,url,secret_nonce,secret_ciphertext FROM mcp_connections WHERE id=${id} AND oauth`,
+  );
+  if (!c) return;
+  const stored = await unseal(
+    vault.raw,
+    { ...who, provider: "mcp:" + c.url, version: c.id },
+    c.secret_nonce,
+    c.secret_ciphertext,
+  );
+  await revokeTokens(stored, oauthSend);
 }
 
 async function connectionCommand(
@@ -397,7 +478,7 @@ async function connectionCommand(
     if (!vault) return json("vault_not_configured", 503);
     const sealed = await seal(vault.raw, { ...who, provider: "mcp:" + c.url, version: id }, token);
     await tx`UPDATE mcp_connections SET secret_nonce=${sealed.nonce},secret_ciphertext=${sealed.ciphertext},
-      status=${c.kind === "mcp" ? "pending" : "ready"},updated_at=now() WHERE id=${id}`;
+      oauth=false,status=${c.kind === "mcp" ? "pending" : "ready"},updated_at=now() WHERE id=${id}`;
     return json("saved");
   }
   if (verb === "refresh") {
@@ -467,6 +548,7 @@ async function overview(tx: SQL, who: OperationIdentity, tier: Tier) {
       },
     ],
     googleAvailable: !!googleApp(),
+    localServers: await localServersFor(tx, who),
     actions: actions.map((a: { input: unknown }) => ({
       ...a,
       input: fromJson(a.input),
@@ -526,6 +608,7 @@ export async function actions(
   who: OperationIdentity,
   path: string,
   send: Send = (url, init) => fetch(url, { ...init, redirect: "error" }),
+  oauthSend: OAuthSend = guardedSend,
 ): Promise<Response | null> {
   if (path !== "/v1/actions" && !path.startsWith("/v1/actions/")) return null;
   let body: Input = {};
@@ -536,7 +619,14 @@ export async function actions(
     body = parsed as Input;
   } else if (req.method !== "GET") return json("method_not_allowed", 405);
   if (path === "/v1/actions/oauth/finish" && req.method === "POST")
-    return finishGoogle(db, who, body, send);
+    return finishOAuth(db, who, body, send, oauthSend);
+  if (req.method === "POST") {
+    let found: RegExpExecArray | null;
+    if ((found = route(path, "/connections/:id/signin")))
+      return signInToServer(db, who, found[1]!, oauthSend);
+    if ((found = route(path, "/connections/:id/disconnect")))
+      await revokeAtProvider(db, who, found[1]!, oauthSend);
+  }
   return scoped(db, who, async (tx) => {
     const [w] =
       await tx`SELECT tier,paused FROM workspaces WHERE id=${who.workspace_id} AND customer_id=${who.customer_id} FOR UPDATE`;

@@ -5,6 +5,8 @@ COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
 WORKDIR /app
 COPY backend/contabo/runtimes/package.json backend/contabo/runtimes/bun.lock backend/contabo/runtimes/bunfig.toml ./backend/contabo/runtimes/
 RUN cd backend/contabo/runtimes && bun install --frozen-lockfile
+COPY backend/contabo/sandbox/package.json backend/contabo/sandbox/bun.lock backend/contabo/sandbox/bunfig.toml ./backend/contabo/sandbox/
+RUN cd backend/contabo/sandbox && bun install --frozen-lockfile
 COPY src/domain/ ./src/domain/
 COPY src/server/ ./src/server/
 COPY backend/contabo/ ./backend/contabo/
