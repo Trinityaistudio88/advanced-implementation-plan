@@ -19,6 +19,9 @@ jobs:
       - run: bun install --frozen-lockfile
         working-directory: backend/contabo/runtimes
         if: always()
+      - run: bun install --frozen-lockfile
+        working-directory: backend/contabo/sandbox
+        if: always()
       - run: bunx tsc -p backend/contabo/tsconfig.json
         if: always()
       - run: bun run build

@@ -23,6 +23,7 @@ import { pollMissions } from "./studio-missions";
 import type { OperationIdentity } from "./operations";
 import { workforce } from "./workforce";
 import { remember, searchMemory } from "./memory";
+import { runCode } from "./sandbox/run";
 import { AUTOMATIC, cascade, event, startRun, suspend } from "./studio-lifecycle";
 import { pollWatches } from "./studio-watch";
 import { canExecuteStudio, lockWorkspace, overQuota } from "./studio-policy";
@@ -344,6 +345,13 @@ async function execute(
         : failed(state, "verification_failed");
     case "format":
       return done(state, interpolate(String(config["template"]), context));
+    case "code": {
+      const result = await runCode(
+        String(config["code"]),
+        interpolate(String(config["input"] ?? ""), context),
+      );
+      return result.ok ? done(state, result.output) : failed(state, result.error);
+    }
     case "approval":
     case "ask":
       return ownerDecision(run, node, state, interpolate(String(config["message"]), context));

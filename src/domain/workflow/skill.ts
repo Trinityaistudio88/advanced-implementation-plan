@@ -22,6 +22,7 @@ export function describeSkill(d: Definition) {
   return {
     steps: d.nodes.length,
     tools: [...new Set(actions.map((a) => a.tool))],
+    runsCode: d.nodes.some((n) => n.type === "code"),
     /** Base level; a connected app's own operation can be rated higher when it runs. */
     risk: actions.reduce((top, a) => Math.max(top, TOOLS[a.tool]?.risk ?? 5), 0),
     actions,

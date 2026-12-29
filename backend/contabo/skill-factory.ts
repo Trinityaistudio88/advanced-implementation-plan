@@ -173,7 +173,11 @@ export async function improve(
   const definition: Definition = { ...made.proposal.definition, trigger: { type: "manual" } };
   const before = describeSkill(found.definition);
   const after = describeSkill(definition);
-  if (after.tools.some((t) => !before.tools.includes(t)) || after.approvals < before.approvals)
+  if (
+    after.tools.some((t) => !before.tools.includes(t)) ||
+    (after.runsCode && !before.runsCode) ||
+    after.approvals < before.approvals
+  )
     return json("new_permissions_required", 409);
   const failed = failedExamples(definition, found.examples);
   if (failed.length) return json("skill_tests_failed", 409, { failed });

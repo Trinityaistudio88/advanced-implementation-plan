@@ -2275,4 +2275,6 @@ export const es: Record<string, string> = {
   "Program on your server": "Programa en tu servidor",
   "OpenAPI description (JSON or YAML)": "Descripción OpenAPI (JSON o YAML)",
   "Not offered from this description: {list}": "No se ofrecen de esta descripción: {list}",
+  "Run code": "Ejecutar código",
+  code: "código",
 };

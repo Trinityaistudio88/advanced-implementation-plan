@@ -20,6 +20,7 @@ export const NODE_TYPES = [
   "verify",
   "format",
   "artifact",
+  "code",
 ] as const;
 export type NodeType = (typeof NODE_TYPES)[number];
 export type Branch = "success" | "failure" | "true" | "false";
@@ -234,6 +235,11 @@ function nodeError(node: WorkflowNode): string | null {
         [undefined, "automation"].includes(c["scope"] as string | undefined)
         ? null
         : "content_required";
+    case "code":
+      // The program is fixed by its author; only the input is filled in from the run.
+      return isText(c["code"]) && (c["input"] === undefined || typeof c["input"] === "string")
+        ? null
+        : "code_required";
     case "format":
       return isText(c["template"]) ? null : "template_required";
     case "artifact":

@@ -1,9 +1,11 @@
-/** A plugin is data: a set of saved skills and the tools they may use. It cannot carry code. */
+/** A plugin is data: saved skills and the permissions they need. Any code in it runs only as a
+ * sandboxed step, and only when the package declares "code.run". */
 import { TOOLS } from "../actions/registry";
 import { validate, type Definition } from "./graph";
 import { describeSkill, parseBundle } from "./skill";
 
 export const PLUGIN_FORMAT = "trinity.plugin/1";
+export const CODE_PERMISSION = "code.run";
 export interface PluginManifest {
   format: typeof PLUGIN_FORMAT;
   key: string;
@@ -41,7 +43,7 @@ export function parsePlugin(raw: unknown) {
     typeof p.description !== "string" ||
     p.description.length > 500 ||
     !Array.isArray(p.permissions) ||
-    p.permissions.some((x) => !Object.hasOwn(TOOLS, x)) ||
+    p.permissions.some((x) => x !== CODE_PERMISSION && !Object.hasOwn(TOOLS, x)) ||
     !Array.isArray(p.skills) ||
     !p.skills.length ||
     p.skills.length > 10
@@ -53,7 +55,8 @@ export function parsePlugin(raw: unknown) {
     if (!bundle || !short(bundle.name, 60) || validate(bundle.definition).length)
       return fail("invalid_plugin_skill");
     // A package can never use a tool it did not declare and the owner did not see.
-    const used = describeSkill(bundle.definition as Definition).tools;
+    const manifest = describeSkill(bundle.definition as Definition);
+    const used = [...manifest.tools, ...(manifest.runsCode ? [CODE_PERMISSION] : [])];
     if (used.some((t: string) => !p.permissions.includes(t))) return fail("undeclared_permission");
     skills.push(bundle);
   }

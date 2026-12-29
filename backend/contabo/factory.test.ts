@@ -242,3 +242,52 @@ test("a note private to one automation is invisible to every other search", asyn
   for (const other of [reader, shared])
     expect(JSON.stringify((await done(other.id)).state)).not.toContain("zebra preference");
 });
+
+test("code steps compute from their input and can reach nothing else", async () => {
+  const who = await fixture();
+  const flow = (code: string) =>
+    publish(who, {
+      schema: 1,
+      trigger: { type: "manual" },
+      nodes: [{ id: "calc", type: "code", label: "Calc", config: { code, input: "{{input.n}}" } }],
+      edges: [],
+    });
+  const output = async (code: string, n = "21") => {
+    const { id } = await flow(code);
+    const run = await runIt(who, id, { n });
+    await tick(who);
+    return (await getRun(who, run.body.id)).run.state.calc;
+  };
+  expect((await output("return Number(input) * 2")).output).toBe("42");
+  // Input that looks like code stays text.
+  expect((await output("return input", '");return 1;//')).output).toBe('");return 1;//');
+  for (const [code, error] of [
+    ["while (true) {}", "code_failed"],
+    ["return process.env", "code_failed"],
+    ["return fetch('https://example.com')", "code_failed"],
+  ])
+    expect((await output(code!)).error).toBe(error);
+  const hog = await output("const a=[];for(;;)a.push('x'.repeat(100000))");
+  expect(hog.status).toBe("failed");
+  expect((await output("return require('fs')")).status).toBe("failed");
+});
+
+test("a package that runs code must declare it", async () => {
+  const who = await fixture();
+  const coded = {
+    ...skill("Calc", "x"),
+    definition: {
+      schema: 1,
+      trigger: { type: "manual" },
+      nodes: [{ id: "c", type: "code", label: "C", config: { code: "return 1" } }],
+      edges: [],
+    },
+  };
+  const install = (permissions: string[]) =>
+    call(plugins, who, "/v1/plugins", {
+      manifest: { ...manifest("1.0.0", [coded]), permissions },
+      permissions,
+    });
+  expect((await install([])).body.code).toBe("undeclared_permission");
+  expect((await install(["code.run"])).status).toBe(201);
+});
