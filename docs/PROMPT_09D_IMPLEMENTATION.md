@@ -82,7 +82,7 @@ rebuilt per request (O(capabilities + 90 days of actions)).
 | O Background execution     | VERIFIED: workers run without any screen open                                                                                           |
 | P Budget protection        | VERIFIED                                                                                                                                |
 | Q Plugin rollback          | VERIFIED                                                                                                                                |
-| R Gap recovery             | PARTIAL: finds the gap and checks again after you connect; it does not resume by itself                                                 |
+| R Gap recovery             | IMPLEMENTED — NOT LIVE VERIFIED: the request is kept and announced once when it can be built; drafting stays your step                  |
 
 ## Deploying
 

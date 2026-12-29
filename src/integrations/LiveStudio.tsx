@@ -108,6 +108,7 @@ interface Snapshot {
     definition: Definition;
   }[];
   skills?: SkillSummary[];
+  gaps?: { id: string; objective: string; ready: boolean }[];
   workflows: Workflow[];
   runs: Run[];
 }
@@ -412,6 +413,31 @@ export function LiveStudio() {
                 <li key={i}>
                   <strong>{r.name}</strong>: {t(CONVERSION[r.status])}
                   {r.note && <span className="text-muted-foreground"> · {t(r.note)}</span>}
+                </li>
+              ))}
+            </ul>
+          )}
+          {!!data.gaps?.length && (
+            <ul className="grid gap-2 text-sm" aria-label={t("Waiting for a connection")}>
+              {data.gaps.map((g) => (
+                <li key={g.id} className="grid gap-1 rounded-md border p-2">
+                  <span className="line-clamp-2 break-words">{g.objective}</span>
+                  <span className="flex flex-wrap items-center gap-2">
+                    <span className="text-muted-foreground">
+                      {g.ready ? t("Ready to build") : t("Waiting for a connection")}
+                    </span>
+                    <Button size="sm" variant="outline" onClick={() => setObjective(g.objective)}>
+                      {t("Use this request")}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={busy}
+                      onClick={() => void run(() => callApi(`studio/gaps/${g.id}/delete`, {}))}
+                    >
+                      {t("Forget")}
+                    </Button>
+                  </span>
                 </li>
               ))}
             </ul>

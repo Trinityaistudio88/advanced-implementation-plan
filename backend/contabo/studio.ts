@@ -1,4 +1,5 @@
 import { benchmark } from "./skill-benchmarks";
+import { forgetGap, listGaps } from "./gaps";
 import { generate, improve } from "./skill-factory";
 import type { SQL } from "bun";
 import {
@@ -82,6 +83,7 @@ async function overview(tx: SQL, canWrite: boolean) {
     stats,
     templates: TEMPLATES,
     skills: await listSkills(tx),
+    gaps: await listGaps(tx),
     workflows: workflows.map((w: { draft: unknown }) => ({
       ...w,
       draft: fromJson(w.draft),
@@ -471,6 +473,9 @@ export async function studio(
         simulate(definition, body["input"] ?? {}, samples as Record<string, unknown>, failures),
       );
     }
+    const gap = /^\/v1\/studio\/gaps\/([0-9a-f-]{36})\/delete$/.exec(path);
+    if (gap && req.method === "POST")
+      return (await forgetGap(tx, gap[1]!)) ? json("ok") : json("not_found", 404);
     const skillResponse = await studioSkills(tx, who, tier, req.method, path, body);
     if (skillResponse) return skillResponse;
     const lesson = await lessonRoutes(tx, who, req.method, path, body);

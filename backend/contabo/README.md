@@ -21,9 +21,9 @@ secret. Replacing the keys means every device has to turn notifications on again
 
 ## Upgrading to device-bound sessions
 
-Apply `guardian-schema.sql` once, after the other schema files, on an existing database:
+Apply `studio-schema.sql` again and then `guardian-schema.sql` once, after the other schema files, on an existing database:
 
-`docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f /opt/trinity-one/guardian-schema.sql'`
+`docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f /opt/trinity-one/studio-schema.sql -f /opt/trinity-one/guardian-schema.sql'`
 
-It only adds columns and indexes. Push devices registered before the upgrade stay quiet until their
+Both only add tables, columns and indexes. Push devices registered before the upgrade stay quiet until their
 owner opens the app while signed in. Lock-screen messages show a count, never titles.

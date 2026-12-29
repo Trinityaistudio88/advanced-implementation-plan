@@ -2349,4 +2349,7 @@ export const es: Record<string, string> = {
   Expires: "Vence",
   "Revoke session": "Revocar sesión",
   "Sign out the selected sessions?": "¿Cerrar las sesiones seleccionadas?",
+  "Waiting for a connection": "Esperando una conexión",
+  "Ready to build": "Listo para crear",
+  "Use this request": "Usar esta solicitud",
 };
