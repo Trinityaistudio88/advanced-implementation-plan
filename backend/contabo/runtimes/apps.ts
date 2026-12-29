@@ -4,6 +4,7 @@ import {
   type Connector,
   type Provider,
 } from "../../../src/domain/actions/connectors";
+import { buildApiRequest, type ApiOperation } from "../../../src/domain/actions/openapi";
 import type { ActionInput } from "../../../src/domain/actions/registry";
 import { googleAccessToken, type GoogleApp } from "../google-oauth";
 import { COMPOSITES, type Call } from "./composite";
@@ -30,6 +31,42 @@ export function appRuntime(options: AppsOptions): RuntimeAdapter {
     },
     async execute(_tool, input: ActionInput, { signal, connection }) {
       const call = input as { tool: string; arguments: Record<string, unknown> };
+      if (connection?.kind === "openapi") {
+        const request = buildApiRequest(
+          connection.url,
+          connection.operation as ApiOperation,
+          call.arguments,
+        );
+        if (!request) throw new ActionError("invalid_arguments", false);
+        const header = (connection.operation as ApiOperation).keyHeader;
+        const secret = connection.secret;
+        let status: number;
+        let text: string;
+        try {
+          const reply = await send(request.url, {
+            method: request.method,
+            signal,
+            headers: {
+              accept: "application/json",
+              ...(request.body ? { "content-type": "application/json" } : {}),
+              ...(secret
+                ? header
+                  ? { [header]: secret }
+                  : { authorization: "Bearer " + secret }
+                : {}),
+            },
+            ...(request.body ? { body: request.body } : {}),
+          });
+          status = reply.status;
+          text = (await reply.text()).slice(0, MAX_RESULT);
+        } catch {
+          throw new ActionError(signal.aborted ? "stopped" : "provider_unreachable", true);
+        }
+        const evidence = [{ kind: "result" as const, content: text || `HTTP ${status}` }];
+        if (status === 401) throw new ActionError("credential_rejected", false, evidence);
+        if (status >= 300) throw new ActionError("provider_refused", status >= 500, evidence);
+        return evidence;
+      }
       if (!connection?.secret) throw new ActionError("connection_unavailable", false);
       const provider = connection.kind as Provider;
       const connector: Connector = CONNECTORS[provider];
@@ -103,6 +140,7 @@ export function appRuntime(options: AppsOptions): RuntimeAdapter {
       }
       const evidence = [{ kind: "result" as const, content: text || `HTTP ${response.status}` }];
       // 4xx is a definite refusal; 5xx may have taken effect. Some providers report errors in 200.
+      if (response.status === 401) throw new ActionError("credential_rejected", false, evidence);
       if (!response.ok) throw new ActionError("provider_refused", response.status >= 500, evidence);
       if (/^\s*\{\s*"ok"\s*:\s*false/.test(text))
         throw new ActionError("provider_refused", false, evidence);

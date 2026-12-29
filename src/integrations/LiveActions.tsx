@@ -60,6 +60,8 @@ export function LiveActions() {
   const [expect, setExpect] = useState("");
   const [server, setServer] = useState({ name: "", url: "", token: "" });
   const [provider, setProvider] = useState("mcp");
+  const [spec, setSpec] = useState("");
+  const [tokens, setTokens] = useState<Record<string, string>>({});
   const [call, setCall] = useState({ target: "", args: "{}" });
 
   const refresh = useCallback(async () => setData(await callApi("actions")), []);
@@ -370,6 +372,28 @@ export function LiveActions() {
                   </select>
                 </div>
               ))}
+              {c.status === "error" && c.kind !== "google" && (
+                <div className="mt-2 flex gap-2">
+                  <Input
+                    type="password"
+                    autoComplete="off"
+                    aria-label={t("New access token for {name}", { name: c.name })}
+                    placeholder={t("New access token")}
+                    value={tokens[c.id] ?? ""}
+                    onChange={(e) => setTokens({ ...tokens, [c.id]: e.target.value })}
+                  />
+                  <Button
+                    size="sm"
+                    disabled={busy || !tokens[c.id]}
+                    onClick={() => {
+                      void post(`/connections/${c.id}/reconnect`, { token: tokens[c.id] });
+                      setTokens({ ...tokens, [c.id]: "" });
+                    }}
+                  >
+                    {t("Reconnect")}
+                  </Button>
+                </div>
+              )}
               <div className="mt-2 flex gap-2">
                 <Button
                   size="sm"
@@ -409,6 +433,7 @@ export function LiveActions() {
             onChange={(e) => setProvider(e.target.value)}
           >
             <option value="mcp">{t("Tool server (MCP)")}</option>
+            <option value="openapi">{t("API description (OpenAPI)")}</option>
             {data.providers
               .filter((p) => p.id !== "google")
               .map((p) => (
@@ -417,7 +442,18 @@ export function LiveActions() {
                 </option>
               ))}
           </select>
-          {provider !== "mcp" && (
+          {provider === "openapi" && (
+            <textarea
+              className="rounded-md border bg-background p-2 font-mono text-xs"
+              rows={5}
+              spellCheck={false}
+              aria-label={t("OpenAPI description (JSON)")}
+              placeholder={t("OpenAPI description (JSON)")}
+              value={spec}
+              onChange={(e) => setSpec(e.target.value)}
+            />
+          )}
+          {provider !== "mcp" && provider !== "openapi" && (
             <p className="text-xs text-muted-foreground">
               {t(data.providers.find((p) => p.id === provider)?.setup ?? "")}
             </p>
@@ -445,14 +481,22 @@ export function LiveActions() {
               busy ||
               (provider === "mcp"
                 ? !server.name.trim() || !server.url.trim()
-                : !server.token.trim())
+                : provider === "openapi"
+                  ? !server.name.trim() || !spec.trim()
+                  : !server.token.trim())
             }
             onClick={() =>
               void run(async () => {
                 // An app's own name is a good enough default.
                 const name =
                   server.name.trim() || data.providers.find((p) => p.id === provider)?.label;
-                await callApi("actions/connections", { ...server, name, provider });
+                await callApi("actions/connections", {
+                  ...server,
+                  name,
+                  provider,
+                  ...(provider === "openapi" ? { spec } : {}),
+                });
+                setSpec("");
                 setServer({ name: "", url: "", token: "" });
               })
             }

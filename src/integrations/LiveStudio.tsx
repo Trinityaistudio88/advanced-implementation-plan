@@ -34,6 +34,9 @@ import { LiveSkills, type SkillSummary } from "./LiveSkills";
 import { LiveLessons } from "./LiveLessons";
 import { LivePlaybooks } from "./LivePlaybooks";
 import { LiveComposerTools } from "./LiveComposerTools";
+import { DemonstrationFrames } from "./DemonstrationFrames";
+import { combineImages } from "./attachments";
+import { SKILL_LIMITS, type SkillExample } from "@/domain/workflow/skill";
 
 // The graph library loads only when the canvas is opened.
 const StudioCanvas = lazy(() => import("./StudioCanvas"));
@@ -43,6 +46,10 @@ interface Review {
   needs: { ability: string; status: string }[];
   dryRun: { outcome: string };
   inferred?: string[];
+  corrected?: boolean;
+  examples?: SkillExample[];
+  /** What was asked for, kept so the gaps can be checked again after connecting something. */
+  objective: string;
 }
 const CONVERSION: Record<ImportReport["status"], string> = {
   converted: "Converted",
@@ -125,6 +132,7 @@ export function LiveStudio() {
   const [objective, setObjective] = useState("");
   const [demonstration, setDemonstration] = useState(false);
   const [review, setReview] = useState<Review | null>(null);
+  const [frames, setFrames] = useState<Blob[]>([]);
   const [imported, setImported] = useState<ImportReport[]>([]);
   const [attached, setAttached] = useState<{ name: string; text: string } | null>(null);
   const [input, setInput] = useState("{}");
@@ -257,6 +265,9 @@ export function LiveStudio() {
             />
             {t("These are steps I did myself")}
           </label>
+          {demonstration && (
+            <DemonstrationFrames frames={frames} onChange={setFrames} busy={busy} />
+          )}
           <LiveComposerTools
             busy={busy}
             document={attached}
@@ -275,8 +286,12 @@ export function LiveStudio() {
                       .slice(0, 2000),
                     ...(editing && definition?.nodes.length ? { definition } : {}),
                     demonstration,
+                    ...(demonstration && frames.length
+                      ? { image: await combineImages(frames) }
+                      : {}),
                   });
-                  setReview(result.review ?? null);
+                  setFrames([]);
+                  setReview(result.review ? { ...result.review, objective } : null);
                   setImported([]);
                   if (editing) change(result.definition);
                   else openEditor(null, result.name, result.definition);
@@ -343,6 +358,51 @@ export function LiveStudio() {
                     {t("Cannot do yet: {ability}", { ability: t(n.ability) })}
                   </li>
                 ))}
+              {review.needs.some((n) => n.status !== "covered") && (
+                <li>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() =>
+                      void run(async () => {
+                        const found = await callApi("capabilities/analyze", {
+                          objective: review.objective,
+                        });
+                        setReview({ ...review, needs: found.needs });
+                      })
+                    }
+                  >
+                    {t("I connected it, check again")}
+                  </Button>
+                </li>
+              )}
+              {review.corrected && <li>{t("The first draft was invalid and was corrected.")}</li>}
+              {definition && editing && (
+                <li>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy || problems.length > 0}
+                    onClick={() =>
+                      void run(async () => {
+                        await callApi("studio/skills", {
+                          name: editing.name.slice(0, SKILL_LIMITS.name),
+                          description: "",
+                          definition,
+                          examples: review.examples ?? [],
+                        });
+                        setReview(null);
+                        setNotice(t("Saved to your skill library."));
+                      })
+                    }
+                  >
+                    {t("Save as skill")}
+                  </Button>
+                  {!!review.examples?.length &&
+                    ` ${t("Tested examples")}: ${review.examples.length}`}
+                </li>
+              )}
               <li>{t("Check it, then publish. Nothing runs before that.")}</li>
             </ul>
           )}
@@ -1340,6 +1400,16 @@ function Inspector({
           />
         </label>
       ))}
+      {(node.type === "recall" || node.type === "remember") && (
+        <label className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            checked={node.config["scope"] === "automation"}
+            onChange={(e) => set("scope", e.target.checked ? "automation" : undefined)}
+          />
+          {t("Private to this automation")}
+        </label>
+      )}
       {(node.type === "workflow" || node.type === "each") && (
         <select
           className={select}

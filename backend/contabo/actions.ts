@@ -1,3 +1,8 @@
+import {
+  buildApiRequest,
+  importOpenApi,
+  type ApiOperation,
+} from "../../src/domain/actions/openapi";
 import type { SQL } from "bun";
 import { allowChild, allowInvocation } from "./studio-policy";
 import {
@@ -82,8 +87,15 @@ async function request(tx: SQL, who: OperationIdentity, tier: Tier, body: Input)
     const kind: string = found?.connection.kind ?? "";
     if (!found || (id === "mcp.call") !== (kind === "mcp")) return json("tool_unavailable", 404);
     // Invalid arguments are refused now, so nothing unusable is ever shown for approval.
-    if (isProvider(kind) && !buildRequest(kind, call.tool, call.arguments))
-      return json("invalid_input", 400);
+    const unusable =
+      kind === "openapi"
+        ? !buildApiRequest(
+            found.connection.url,
+            found.tool.inputSchema as ApiOperation,
+            call.arguments,
+          )
+        : isProvider(kind) && !buildRequest(kind, call.tool, call.arguments);
+    if (unusable) return json("invalid_input", 400);
     risk = mcpRisk(found.tool);
     definition = found.tool.hash;
   }
@@ -212,7 +224,13 @@ async function storeConnection(
   tx: SQL,
   who: OperationIdentity,
   tier: Tier,
-  c: { kind: "mcp" | Provider; name: string; url: string; secret: string },
+  c: {
+    kind: "mcp" | "openapi" | Provider;
+    name: string;
+    url: string;
+    secret: string;
+    tools?: StoredTool[];
+  },
 ) {
   const [count] = await tx`SELECT count(*)::int AS n FROM mcp_connections`;
   if (count.n >= actionLimits(tier).connections) return json("connection_limit", 409);
@@ -223,7 +241,7 @@ async function storeConnection(
     if (!vault) return json("vault_not_configured", 503);
     sealed = await seal(vault.raw, { ...who, provider: "mcp:" + c.url, version: id }, c.secret);
   }
-  const app = c.kind === "mcp" ? null : catalogueTools(c.kind);
+  const app = c.tools ?? (isProvider(c.kind) ? catalogueTools(c.kind) : null);
   await tx`INSERT INTO mcp_connections(id,customer_id,workspace_id,kind,name,url,secret_nonce,secret_ciphertext,status,tools)
     VALUES(${id},${who.customer_id},${who.workspace_id},${c.kind},${c.name},${c.url},${sealed?.nonce ?? null},${sealed?.ciphertext ?? null},
     ${app ? "ready" : "pending"},${JSON.stringify(app ?? [])}::text::jsonb)`;
@@ -241,6 +259,27 @@ async function saveConnection(tx: SQL, who: OperationIdentity, tier: Tier, body:
     /[\r\n]/.test(token)
   )
     return json("invalid_connection", 400);
+  if (provider === "openapi") {
+    const spec = typeof body["spec"] === "string" ? importOpenApi(body["spec"]) : null;
+    if (!spec) return json("invalid_connection", 400);
+    if (!spec.ok) return json(spec.error, 400);
+    const tools = spec.operations.map((o) => {
+      const tool = {
+        name: o.name,
+        description: o.description,
+        inputSchema: o.operation,
+        destructiveHint: o.destructive,
+      };
+      return { ...tool, hash: toolHash(tool), mode: o.effect, enabled: false };
+    });
+    return storeConnection(tx, who, tier, {
+      kind: "openapi",
+      name: name.trim(),
+      url: spec.base,
+      secret: token,
+      tools,
+    });
+  }
   if (provider === "mcp") {
     const target = publicUrl(url, ["https:"]);
     if (!target) return json("invalid_connection", 400);
@@ -304,17 +343,37 @@ async function finishGoogle(db: SQL, who: OperationIdentity, body: Input, send: 
   });
 }
 
-async function connectionCommand(tx: SQL, id: string, verb: string, body: Input) {
-  const [c] = await tx`SELECT kind,tools FROM mcp_connections WHERE id=${id} FOR UPDATE`;
+async function connectionCommand(
+  tx: SQL,
+  who: OperationIdentity,
+  id: string,
+  verb: string,
+  body: Input,
+) {
+  const [c] = await tx`SELECT kind,url,tools FROM mcp_connections WHERE id=${id} FOR UPDATE`;
   if (!c) return json("not_found", 404);
   if (verb === "disconnect") {
     await tx`DELETE FROM mcp_connections WHERE id=${id}`;
     return json("disconnected");
   }
   const tools = fromJson<StoredTool[]>(c.tools);
+  if (verb === "reconnect") {
+    const { token } = body;
+    if (typeof token !== "string" || !token || token.length > 4000 || /[\r\n]/.test(token))
+      return json("invalid_connection", 400);
+    // Google renews through its own consent screen.
+    if (c.kind === "google") return json("use_google_sign_in", 409);
+    const vault = vaultConfig();
+    if (!vault) return json("vault_not_configured", 503);
+    const sealed = await seal(vault.raw, { ...who, provider: "mcp:" + c.url, version: id }, token);
+    await tx`UPDATE mcp_connections SET secret_nonce=${sealed.nonce},secret_ciphertext=${sealed.ciphertext},
+      status=${c.kind === "mcp" ? "pending" : "ready"},updated_at=now() WHERE id=${id}`;
+    return json("saved");
+  }
   if (verb === "refresh") {
-    if (isProvider(c.kind))
-      await tx`UPDATE mcp_connections SET tools=${JSON.stringify(catalogueTools(c.kind, tools))}::text::jsonb WHERE id=${id}`;
+    if (c.kind === "openapi") await tx`UPDATE mcp_connections SET status='ready' WHERE id=${id}`;
+    else if (isProvider(c.kind))
+      await tx`UPDATE mcp_connections SET status='ready',tools=${JSON.stringify(catalogueTools(c.kind, tools))}::text::jsonb WHERE id=${id}`;
     else await tx`UPDATE mcp_connections SET status='pending' WHERE id=${id}`;
     return json("pending");
   }
@@ -472,7 +531,7 @@ export async function actions(
       return (await revoke(tx, m[1]!)).length ? json("revoked") : json("not_found", 404);
     if ((m = route(path, "/:id/delete"))) return command(tx, who, m[1]!, "delete", body);
     if ((m = route(path, "/connections/:id/disconnect")))
-      return connectionCommand(tx, m[1]!, "disconnect", body);
+      return connectionCommand(tx, who, m[1]!, "disconnect", body);
     if (w.paused) return json("not_authorized", 403);
     if (path === "/v1/actions") return request(tx, who, tier, body);
     if ((m = route(path, "/:id/authorize"))) {
@@ -490,8 +549,8 @@ export async function actions(
       return json("saved");
     }
     if (path === "/v1/actions/connections") return saveConnection(tx, who, tier, body);
-    if ((m = route(path, "/connections/:id/(tools|refresh)")))
-      return connectionCommand(tx, m[1]!, m[2]!.toLowerCase(), body);
+    if ((m = route(path, "/connections/:id/(tools|refresh|reconnect)")))
+      return connectionCommand(tx, who, m[1]!, m[2]!.toLowerCase(), body);
     if ((m = route(path, "/:id/(approve|reconcile)")))
       return command(tx, who, m[1]!, m[2]!.toLowerCase(), body);
     return json("not_found", 404);
