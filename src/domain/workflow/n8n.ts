@@ -145,8 +145,33 @@ export function importN8n(raw: unknown) {
   const nodes = source.nodes.filter(
     (n) => typeof n?.name === "string" && typeof n.type === "string",
   );
-  if (nodes.length !== source.nodes.length) return null;
+  if (
+    nodes.length !== source.nodes.length ||
+    nodes.some((n) => !n.name.trim() || !n.type.trim()) ||
+    new Set(nodes.map((n) => n.name)).size !== nodes.length
+  )
+    return null;
   const links: Links = source.connections ?? {};
+  const object = (value: unknown): value is Record<string, unknown> =>
+    !!value && typeof value === "object" && !Array.isArray(value);
+  const names = new Set(nodes.map((n) => n.name));
+  if (!object(links)) return null;
+  for (const [name, outputs] of Object.entries(links)) {
+    if (!names.has(name) || !object(outputs)) return null;
+    for (const groups of Object.values(outputs)) {
+      if (!Array.isArray(groups) || groups.length > 40) return null;
+      for (const group of groups) {
+        if (group === null) continue;
+        if (!Array.isArray(group) || group.length > 40) return null;
+        if (
+          group.some(
+            (link) => !object(link) || typeof link["node"] !== "string" || !names.has(link["node"]),
+          )
+        )
+          return null;
+      }
+    }
+  }
   const report: ImportReport[] = [];
   const triggers = nodes.filter((n) => TRIGGERS.test(n.type) && !n.disabled);
   const first = triggers[0];
@@ -205,7 +230,15 @@ export function importN8n(raw: unknown) {
     const parent = parents(n.name).map(([p]) => p)[0];
     const fromTrigger = !parent || parent === first?.name;
     const previous = fromTrigger ? "input" : `steps.${ids.get(parent!)}.output`;
-    const step = convert(n, previous, previous) ?? {
+    // Malformed provider-specific parameters must not crash the importer, nor
+    // be represented as a successfully converted action.
+    let converted: Made | null = null;
+    try {
+      converted = convert(n, previous, previous);
+    } catch {
+      // The manual placeholder below carries no source code or credentials.
+    }
+    const step = converted ?? {
       type: "ask" as const,
       config: {
         message: `Do this step yourself: "${n.name.slice(0, 80)}" (n8n ${n.type.split(".").pop()}). Type the result.`,

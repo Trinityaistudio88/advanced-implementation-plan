@@ -8,6 +8,7 @@ import { scoped } from "./gateway";
 import { canExecuteStudio, lockWorkspace } from "./studio-policy";
 import type { OperationIdentity } from "./operations";
 import { studioSkills } from "./studio-skills";
+import { cascade, event, withdraw } from "./studio-lifecycle";
 
 const json = (code: string, status = 200, extra: object = {}) =>
   Response.json(
@@ -124,7 +125,21 @@ export async function plugins(
       if (verb === "disable") {
         await tx`UPDATE workflow_skills SET archived_at=now() WHERE plugin_id=${id!} AND archived_at IS NULL`;
         await tx`UPDATE plugins SET enabled=false,updated_at=now() WHERE id=${id!}`;
-        return json("disabled");
+        // Stop outstanding pinned executions and their delegated work in the same
+        // workspace-locked transaction. Re-enabling a package never resurrects these runs.
+        const stopped = await tx`UPDATE workflow_runs r SET status='cancelled',lease_owner=NULL,
+          lease_expires_at=NULL,updated_at=now()
+          WHERE r.status IN ('queued','running','waiting','paused')
+          AND EXISTS(SELECT 1 FROM workflow_versions v JOIN workflow_skills s
+            ON v.definition @> jsonb_build_object('skills',jsonb_build_array(jsonb_build_object('id',s.id::text)))
+            WHERE v.workflow_id=r.workflow_id AND v.version=r.version AND s.plugin_id=${id!})
+          RETURNING r.id`;
+        for (const run of stopped) {
+          await event(tx, who, run.id, "plugin_skill_revoked");
+          await withdraw(tx, who, run.id);
+          await cascade(tx, who, run.id, "cancel");
+        }
+        return json("disabled", 200, { cancelledRuns: stopped.length });
       }
       const version = verb === "rollback" ? String(body["version"] ?? "") : plugin.version;
       const [row] =

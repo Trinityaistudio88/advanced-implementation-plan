@@ -23,9 +23,9 @@ import { pollMissions } from "./studio-missions";
 import type { OperationIdentity } from "./operations";
 import { workforce } from "./workforce";
 import { remember, searchMemory } from "./memory";
-import { AUTOMATIC, cascade, event, startRun, suspend } from "./studio-lifecycle";
+import { AUTOMATIC, cascade, event, startRun, suspend, withdraw } from "./studio-lifecycle";
 import { pollWatches } from "./studio-watch";
-import { canExecuteStudio, lockWorkspace, overQuota } from "./studio-policy";
+import { canExecuteStudio, lockWorkspace, overQuota, pluginSkillRevoked } from "./studio-policy";
 
 const AI_ATTEMPTS = 3;
 const WAIT_LIMIT_MS = 7 * 86_400_000;
@@ -450,12 +450,14 @@ async function claim(db: SQL, who: OperationIdentity, worker: string, at: Date) 
     await schedule(tx, who, w!.tier!, at);
     await pollMissions(tx, who, w!.tier!, at);
     const now = at.toISOString();
+    // Older rows may have PostgreSQL microsecond precision; compare at the worker clock precision.
+    const due = new Date(at.getTime() + 1).toISOString();
     const [run] =
       await tx`UPDATE workflow_runs r SET status='running',lease_owner=${worker + ":" + crypto.randomUUID()},
         lease_expires_at=${new Date(at.getTime() + 120_000).toISOString()},updated_at=now()
       WHERE r.id=(SELECT q.id FROM workflow_runs q WHERE q.status IN ('queued','running','waiting')
         AND EXISTS(SELECT 1 FROM workflows f WHERE f.id=q.workflow_id AND f.enabled AND f.archived_at IS NULL)
-        AND q.wake_at<=${now} AND (q.lease_expires_at IS NULL OR q.lease_expires_at<${now})
+        AND q.wake_at<${due} AND (q.lease_expires_at IS NULL OR q.lease_expires_at<${now})
         -- A queued scheduled run waits for the earlier runs of its workflow.
         AND NOT (q.trigger_key LIKE 'schedule:%' AND EXISTS(SELECT 1 FROM workflow_runs p
           WHERE p.workflow_id=q.workflow_id AND p.created_at<q.created_at
@@ -464,6 +466,14 @@ async function claim(db: SQL, who: OperationIdentity, worker: string, at: Date) 
     if (!run) return null;
     const [v] =
       await tx`SELECT definition FROM workflow_versions WHERE workflow_id=${run.workflow_id} AND version=${run.version}`;
+    if (await pluginSkillRevoked(tx, v.definition)) {
+      await tx`UPDATE workflow_runs SET status='cancelled',lease_owner=NULL,
+        lease_expires_at=NULL,updated_at=now() WHERE id=${run.id}`;
+      await event(tx, who, run.id, "plugin_skill_revoked");
+      await withdraw(tx, who, run.id);
+      await cascade(tx, who, run.id, "cancel");
+      return null;
+    }
     const [flow] = await tx`SELECT name FROM workflows WHERE id=${run.workflow_id}`;
     return {
       ...run,
@@ -483,7 +493,7 @@ async function ownsLease(tx: SQL, who: OperationIdentity, run: Run) {
   const [row] = await tx`SELECT 1 FROM workflow_runs r JOIN workflows f ON f.id=r.workflow_id
     WHERE r.id=${run.id} AND r.status='running' AND r.lease_owner=${run.lease_owner}
     AND r.lease_expires_at>now() AND f.enabled AND f.archived_at IS NULL FOR UPDATE OF r`;
-  return !!row;
+  return !!row && !(await pluginSkillRevoked(tx, run.definition));
 }
 
 function aiPrompt(run: Run, node: WorkflowNode) {

@@ -12,7 +12,13 @@ import { TEMPLATES } from "../../src/domain/workflow/templates";
 import { hasFeature } from "../../src/domain/entitlements";
 import type { Tier } from "../../src/domain/types";
 import { sha256 } from "./action-engine";
-import { canExecuteStudio, lockWorkspace, overQuota, studioLimits } from "./studio-policy";
+import {
+  canExecuteStudio,
+  lockWorkspace,
+  overQuota,
+  pluginSkillRevoked,
+  studioLimits,
+} from "./studio-policy";
 import { seal, unseal, vaultConfig } from "./connections";
 import { complete, scoped, type Complete } from "./gateway";
 import { randomSecret } from "./google-oauth";
@@ -164,6 +170,7 @@ async function workflowCommand(
     const draft = fromJson<Definition>(w.draft);
     const errors = validate(draft);
     if (errors.length) return json("invalid_workflow", 400, { errors });
+    if (await pluginSkillRevoked(tx, draft)) return json("plugin_skill_revoked", 409);
     // Nested targets must exist in this workspace; a workflow can never call itself.
     const references = [
       ...draft.nodes
@@ -199,6 +206,7 @@ async function workflowCommand(
       await tx`SELECT definition FROM workflow_versions WHERE workflow_id=${id} AND version=${Number(body["version"]) || 0}`;
     if (!v) return json("not_found", 404);
     const definition = fromJson<Definition>(v.definition);
+    if (await pluginSkillRevoked(tx, definition)) return json("plugin_skill_revoked", 409);
     await tx`UPDATE workflows SET draft=${JSON.stringify(definition)}::text::jsonb WHERE id=${id}`;
     return json(
       "rolled_back",
@@ -269,6 +277,10 @@ async function workflowCommand(
       !small(body["input"])
     )
       return json("invalid_request", 400);
+    const [published] = await tx`SELECT definition FROM workflow_versions
+      WHERE workflow_id=${id} AND version=${w.active_version}`;
+    if (published && (await pluginSkillRevoked(tx, published.definition)))
+      return json("plugin_skill_revoked", 409);
     const missing = await missingInputs(tx, w as never, body["input"]);
     if (missing.length) return json("invalid_input", 400, { missing });
     if (await overQuota(tx, tier)) return json("daily_run_limit", 429);
@@ -285,6 +297,11 @@ async function runCommand(tx: SQL, who: OperationIdentity, id: string, verb: str
       JOIN workflow_versions v ON v.workflow_id=r.workflow_id AND v.version=r.version
       JOIN workflows w ON w.id=r.workflow_id WHERE r.id=${id} FOR UPDATE OF r`;
   if (!run) return json("not_found", 404);
+  if (
+    ["resume", "retry", "approve", "answer"].includes(verb) &&
+    (await pluginSkillRevoked(tx, run.definition))
+  )
+    return json("plugin_skill_revoked", 409);
   const state = fromJson<States>(run.state);
   const set = async (status: string) => {
     await tx`UPDATE workflow_runs SET status=${status},state=${JSON.stringify(state)}::text::jsonb,

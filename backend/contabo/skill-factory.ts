@@ -104,7 +104,17 @@ export async function generate(
         const [row] = await tx`SELECT definition FROM workflow_skill_versions
           WHERE skill_id=${skill.id} AND version=${skill.version}`;
         const definition = fromJson<Definition>(row.definition);
-        return json("ok", 200, { name: skill.name, definition, skillId: skill.id });
+        return json("ok", 200, {
+          name: skill.name,
+          definition: {
+            ...definition,
+            skills: [
+              ...(definition.skills ?? []).filter((ref) => ref.id !== skill.id),
+              { id: skill.id, version: skill.version },
+            ],
+          },
+          skillId: skill.id,
+        });
       });
   }
   const message = shown
