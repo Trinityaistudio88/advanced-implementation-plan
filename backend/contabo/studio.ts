@@ -1,3 +1,4 @@
+import { benchmark } from "./skill-benchmarks";
 import { generate, improve } from "./skill-factory";
 import type { SQL } from "bun";
 import {
@@ -415,6 +416,14 @@ export async function studio(
     const w = await scoped(db, who, (tx) => lockWorkspace(tx, who));
     if (!canExecuteStudio(w)) return json("not_authorized", 403);
     return generate(db, who, w!.tier!, body, call);
+  }
+  const bench =
+    req.method === "POST" &&
+    /^\/v1\/studio\/skills\/([0-9a-f-]{36})\/(benchmark-preview|benchmark-run)$/.exec(path);
+  if (bench) {
+    const w = await scoped(db, who, (tx) => lockWorkspace(tx, who));
+    if (!canExecuteStudio(w)) return json("not_authorized", 403);
+    return benchmark(db, who, w!.tier!, bench[1]!, body, bench[2] === "benchmark-run", call);
   }
   const better =
     req.method === "POST" && /^\/v1\/studio\/skills\/([0-9a-f-]{36})\/improve$/.exec(path);

@@ -2,6 +2,9 @@
  * path, so a package gets the same validation and versioning as a skill saved by hand. */
 import type { SQL } from "bun";
 import type { Tier } from "../../src/domain/types";
+import { canonical } from "../../src/domain/actions/registry";
+import { describeSkill } from "../../src/domain/workflow/skill";
+import type { Definition } from "../../src/domain/workflow/graph";
 import { parsePlugin } from "../../src/domain/workflow/plugin";
 import { sha256 } from "./action-engine";
 import { scoped } from "./gateway";
@@ -83,6 +86,29 @@ export async function plugins(
   if (req.method !== "POST") return json("method_not_allowed", 405);
   const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body) return json("invalid_request", 400);
+  if (path === "/v1/plugins/inspect") {
+    const parsed = parsePlugin(body["manifest"]);
+    if (!parsed.ok) return json(parsed.error, 400);
+    if (JSON.stringify(parsed.manifest).length > 64_000) return json("invalid_plugin", 400);
+    const w = await scoped(db, who, (tx) => lockWorkspace(tx, who));
+    if (!canExecuteStudio(w)) return json("not_authorized", 403);
+    return json("review", 200, {
+      reviewDigest: sha256(canonical([who.workspace_id, parsed.manifest])),
+      execution: "declarative_only",
+      skills: parsed.skills.map((bundle) => {
+        const d = bundle.definition as Definition;
+        return {
+          name: bundle.name,
+          manifest: describeSkill(d),
+          steps: d.nodes.map((n) => ({ id: n.id, type: n.type, config: n.config })),
+          edges: d.edges,
+          inputs: d.inputs ?? [],
+          onFailure: d.onFailure ?? null,
+          dependencies: d.skills ?? [],
+        };
+      }),
+    });
+  }
   const match = route.exec(path);
   if (!match && path !== "/v1/plugins") return json("not_found", 404);
   try {
@@ -98,20 +124,25 @@ export async function plugins(
         const m = parsed.manifest;
         // The owner confirms the permissions they were shown, not whatever the file says now.
         const agreed = body["permissions"];
-        if (!Array.isArray(agreed) || m.permissions.some((p) => !agreed.includes(p)))
+        if (
+          !Array.isArray(agreed) ||
+          canonical([...agreed].sort()) !== canonical([...m.permissions].sort()) ||
+          body["reviewDigest"] !== sha256(canonical([who.workspace_id, m]))
+        )
           return json("permissions_not_confirmed", 409, { permissions: m.permissions });
         const serialized = JSON.stringify(m);
         if (serialized.length > 64_000) return json("invalid_plugin", 400);
-        const digest = sha256(serialized);
+        const digest = sha256(canonical(m));
         const [plugin] =
           await tx`INSERT INTO plugins(customer_id,workspace_id,key,name,publisher,version)
           VALUES(${who.customer_id},${who.workspace_id},${m.key},${m.name},${m.publisher},${m.version})
           ON CONFLICT(workspace_id,key) DO UPDATE SET name=${m.name},updated_at=now() RETURNING id,publisher`;
         if (plugin.publisher !== m.publisher) throw new Refused("publisher_changed");
-        const [seen] = await tx`SELECT digest FROM plugin_versions
+        const [seen] = await tx`SELECT digest,manifest FROM plugin_versions
           WHERE plugin_id=${plugin.id} AND version=${m.version}`;
         // A published version never changes; new content needs a new number.
-        if (seen && seen.digest !== digest) throw new Refused("version_content_changed");
+        if (seen && canonical(fromJson(seen.manifest)) !== canonical(m))
+          throw new Refused("version_content_changed");
         if (!seen)
           await tx`INSERT INTO plugin_versions(plugin_id,customer_id,workspace_id,version,manifest,digest)
             VALUES(${plugin.id},${who.customer_id},${who.workspace_id},${m.version},${serialized}::text::jsonb,${digest})`;

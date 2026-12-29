@@ -93,8 +93,14 @@ const names = async (who: Who) =>
 
 test("packages install, update, roll back, switch off and never overwrite the owner's skills", async () => {
   const who = await fixture();
-  const install = (m: object) =>
-    call(plugins, who, "/v1/plugins", { manifest: m, permissions: [] });
+  const install = async (m: object) => {
+    const review = await call(plugins, who, "/v1/plugins/inspect", { manifest: m });
+    return call(plugins, who, "/v1/plugins", {
+      manifest: m,
+      permissions: [],
+      reviewDigest: review.body.reviewDigest,
+    });
+  };
   const first = await install(manifest("1.0.0", [skill("Alpha", "a")]));
   expect(first.status).toBe(201);
   expect((await install(manifest("1.0.0", [skill("Alpha", "changed")]))).body.code).toBe(
@@ -245,9 +251,12 @@ test("a note private to one automation is invisible to every other search", asyn
 
 test("disabling a package cancels its pinned runs and refuses new runs", async () => {
   const who = await fixture();
+  const pkg = manifest("1.0.0", [skill("Pack skill", "hi")]);
+  const reviewed = await call(plugins, who, "/v1/plugins/inspect", { manifest: pkg });
   const installed = await call(plugins, who, "/v1/plugins", {
-    manifest: manifest("1.0.0", [skill("Pack skill", "hi")]),
+    manifest: pkg,
     permissions: [],
+    reviewDigest: reviewed.body.reviewDigest,
   });
   const [packSkill] = (await api(who, "/skills")).body.skills;
   const compiled = await api(who, `/skills/${packSkill.id}/compile`, {
@@ -362,4 +371,99 @@ test("three identical published successful runs become a reviewable skill sugges
   expect(result.body.suggestions[0]).toMatchObject({ workflow_id: flow.id, completed: 3 });
   expect(result.body.automatic).toBe(false);
   expect((await api(who, "/skills")).body.skills).toEqual([]);
+});
+
+test("controlled model benchmark requires a priced preview and exact confirmation, persists evidence", async () => {
+  const who = await fixture();
+  const previous = Bun.env["TRINITY_MODEL_PRICES_JSON"];
+  try {
+    Bun.env["TRINITY_MODEL_PRICES_JSON"] = JSON.stringify({ m: { input: 1, output: 2 } });
+    const prepared = await api(who, "/skills", {
+      name: "Bench",
+      definition: {
+        schema: 1,
+        trigger: { type: "manual" },
+        nodes: [
+          { id: "ai", type: "ai", label: "Answer", config: { instructions: "Answer exactly" } },
+        ],
+        edges: [],
+      },
+    });
+    const id = prepared.body.id;
+    const request = {
+      benchmarkId: crypto.randomUUID(),
+      version: 1,
+      nodeId: "ai",
+      models: ["m"],
+      cases: [{ input: { text: "a" }, expected: "correct" }],
+      maxCostMicros: 10000,
+    };
+    const path = "/skills/" + id;
+    expect(
+      (await api(who, path + "/benchmark-preview", { ...request, maxCostMicros: 0 })).body.code,
+    ).toBe("benchmark_budget_exceeded");
+    const preview = await api(who, path + "/benchmark-preview", request);
+    expect(preview.body).toMatchObject({ code: "preview", calls: 1, externalTools: false });
+    expect(prompts).toHaveLength(0);
+    expect(
+      (await api(who, path + "/benchmark-run", { ...request, confirm: true, digest: "changed" }))
+        .body.code,
+    ).toBe("benchmark_confirmation_required");
+    answer(says("correct"));
+    const result = await api(who, path + "/benchmark-run", {
+      ...request,
+      confirm: true,
+      digest: preview.body.digest,
+    });
+    expect(result.body.status).toBe("completed");
+    expect(result.body.models[0]).toMatchObject({
+      model: "m",
+      correct: 1,
+      accuracy: 1,
+      measuredCostMicros: 11,
+    });
+    expect(
+      (
+        await api(who, path + "/benchmark-run", {
+          ...request,
+          confirm: true,
+          digest: preview.body.digest,
+        })
+      ).body.code,
+    ).toBe("benchmark_duplicate_or_limited");
+    expect(prompts).toHaveLength(1);
+    expect((await api(who, path + "/benchmarks")).body.reports).toHaveLength(1);
+    const other = await fixture();
+    expect((await api(other, path + "/benchmarks")).status).toBe(404);
+  } finally {
+    if (previous === undefined) delete Bun.env["TRINITY_MODEL_PRICES_JSON"];
+    else Bun.env["TRINITY_MODEL_PRICES_JSON"] = previous;
+  }
+});
+
+test("package confirmation is bound to the inspected definition, not merely tool names", async () => {
+  const who = await fixture();
+  const original = manifest("1.0.0", [skill("Reviewed", "hello")]);
+  const review = await call(plugins, who, "/v1/plugins/inspect", { manifest: original });
+  expect(review.body).toMatchObject({ code: "review", execution: "declarative_only" });
+  const changed = manifest("1.0.0", [skill("Reviewed", "changed")]);
+  expect(
+    (
+      await call(plugins, who, "/v1/plugins", {
+        manifest: changed,
+        permissions: [],
+        reviewDigest: review.body.reviewDigest,
+      })
+    ).body.code,
+  ).toBe("permissions_not_confirmed");
+  expect(await names(who)).toEqual([]);
+  expect(
+    (
+      await call(plugins, who, "/v1/plugins", {
+        manifest: original,
+        permissions: [],
+        reviewDigest: review.body.reviewDigest,
+      })
+    ).status,
+  ).toBe(201);
 });

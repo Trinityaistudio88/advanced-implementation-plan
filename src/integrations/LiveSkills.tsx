@@ -43,6 +43,7 @@ interface Proposal {
 interface Metrics {
   versions: VersionRuns[];
   rollbackTo: number | null;
+  exampleBenchmarks?: { version: number; evaluated: number; passed: number }[];
   models?: {
     model: string;
     calls: number;
@@ -85,6 +86,19 @@ export function LiveSkills({
   const [metrics, setMetrics] = useState<Metrics | null>(null);
   const [proposal, setProposal] = useState<Proposal | null>(null);
   const [goal, setGoal] = useState("");
+  const [benchOpen, setBenchOpen] = useState(false);
+  const [benchNode, setBenchNode] = useState("");
+  const [benchNodes, setBenchNodes] = useState<string[]>([]);
+  const [benchModels, setBenchModels] = useState("");
+  const [benchCases, setBenchCases] = useState('[{"input":{},"expected":"example"}]');
+  const [benchBudget, setBenchBudget] = useState("0");
+  const [benchPreview, setBenchPreview] = useState<{
+    body: Record<string, unknown>;
+    digest: string;
+    upperBound: number;
+    calls: number;
+  } | null>(null);
+  const [benchReport, setBenchReport] = useState<unknown>(null);
   const [report, setReport] = useState<{
     version: number;
     contract: unknown;
@@ -105,6 +119,9 @@ export function LiveSkills({
     setReport(null);
     setMemory(null);
     setMemoryText("");
+    setBenchOpen(false);
+    setBenchPreview(null);
+    setBenchReport(null);
     setSkillId(id);
     setVersion(list.find((s) => s.id === id)?.version ?? 0);
   };
@@ -464,6 +481,11 @@ export function LiveSkills({
             )}
             {metrics && (
               <ul>
+                {metrics.exampleBenchmarks?.map((m) => (
+                  <li key={"examples-" + m.version}>
+                    v{m.version}: {m.passed}/{m.evaluated} {t("owner examples passed")}
+                  </li>
+                ))}
                 {metrics.versions.length === 0 && <li>{t("No automation has run this yet.")}</li>}
                 {metrics.versions.map((m) => (
                   <li key={m.version}>
@@ -490,6 +512,150 @@ export function LiveSkills({
                   </li>
                 )}
               </ul>
+            )}
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() =>
+                void run(async () => {
+                  const data = await callApi(`studio/skills/${skill.id}/versions`);
+                  const chosen = data.versions.find(
+                    (v: { version: number }) => v.version === version,
+                  );
+                  const nodes =
+                    (chosen?.definition as Definition | undefined)?.nodes
+                      .filter((n) => n.type === "ai")
+                      .map((n) => n.id) ?? [];
+                  setBenchNodes(nodes);
+                  setBenchNode(nodes[0] ?? "");
+                  setBenchPreview(null);
+                  setBenchOpen(true);
+                  const existing = await callApi(`studio/skills/${skill.id}/benchmarks`);
+                  setBenchReport(existing.reports);
+                })
+              }
+            >
+              {t("Open controlled model benchmark")}
+            </Button>
+            {benchOpen && (
+              <fieldset className="grid gap-2 rounded-md border p-2">
+                <legend>{t("Exact-answer benchmark")}</legend>
+                <p className="text-muted-foreground">
+                  {t(
+                    "Only the selected AI step is tested. Real model calls require a cost preview and confirmation.",
+                  )}
+                </p>
+                <select
+                  className={field}
+                  value={benchNode}
+                  aria-label={t("AI step")}
+                  onChange={(e) => {
+                    setBenchNode(e.target.value);
+                    setBenchPreview(null);
+                  }}
+                >
+                  {benchNodes.map((n) => (
+                    <option key={n}>{n}</option>
+                  ))}
+                </select>
+                <input
+                  className={field}
+                  value={benchModels}
+                  placeholder={t("Model IDs, comma separated")}
+                  aria-label={t("Model IDs, comma separated")}
+                  onChange={(e) => {
+                    setBenchModels(e.target.value);
+                    setBenchPreview(null);
+                  }}
+                />
+                <textarea
+                  className={field + " font-mono"}
+                  value={benchCases}
+                  aria-label={t("Benchmark cases (JSON)")}
+                  onChange={(e) => {
+                    setBenchCases(e.target.value);
+                    setBenchPreview(null);
+                  }}
+                />
+                <label>
+                  {t("Maximum total cost (USD)")}
+                  <input
+                    className={field + " w-full"}
+                    type="number"
+                    min="0"
+                    max="1"
+                    step="0.001"
+                    value={benchBudget}
+                    onChange={(e) => {
+                      setBenchBudget(e.target.value);
+                      setBenchPreview(null);
+                    }}
+                  />
+                </label>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={off || !benchNode || !benchModels.trim()}
+                  onClick={() =>
+                    void run(async () => {
+                      const body = {
+                        benchmarkId: crypto.randomUUID(),
+                        version,
+                        nodeId: benchNode,
+                        models: benchModels
+                          .split(",")
+                          .map((x) => x.trim())
+                          .filter(Boolean),
+                        cases: JSON.parse(benchCases),
+                        maxCostMicros: Math.floor(Number(benchBudget) * 1_000_000),
+                      };
+                      const preview = await callApi(
+                        `studio/skills/${skill.id}/benchmark-preview`,
+                        body,
+                      );
+                      setBenchPreview({
+                        body,
+                        digest: preview.digest,
+                        upperBound: preview.upperBound,
+                        calls: preview.calls,
+                      });
+                    })
+                  }
+                >
+                  {t("Preview benchmark cost")}
+                </Button>
+                {benchPreview && Number(benchPreview.body["version"]) === version && (
+                  <div className="grid gap-2">
+                    <p>
+                      {benchPreview.calls} {t("model calls")} · ≤{" "}
+                      {(benchPreview.upperBound / 1_000_000).toFixed(6)} USD
+                    </p>
+                    <Button
+                      size="sm"
+                      disabled={off}
+                      onClick={() =>
+                        void run(async () => {
+                          const result = await callApi(`studio/skills/${skill.id}/benchmark-run`, {
+                            ...benchPreview.body,
+                            digest: benchPreview.digest,
+                            confirm: true,
+                          });
+                          setBenchReport(result);
+                          setBenchPreview(null);
+                        })
+                      }
+                    >
+                      {t("Confirm benchmark and run")}
+                    </Button>
+                  </div>
+                )}
+                {benchReport !== null && (
+                  <pre className="overflow-auto whitespace-pre-wrap break-all text-xs">
+                    {JSON.stringify(benchReport, null, 2)}
+                  </pre>
+                )}
+              </fieldset>
             )}
             <div className="grid gap-2">
               <input
