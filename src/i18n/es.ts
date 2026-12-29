@@ -2272,4 +2272,6 @@ export const es: Record<string, string> = {
   "Suggest an improvement": "Sugerir una mejora",
   "Saved examples passed: {n}": "Ejemplos guardados superados: {n}",
   "I connected it, check again": "Ya lo conecté, revisar otra vez",
+  "Connect an isolated Hermes HTTPS profile. Starting runs requires operator commissioning and explicit approval.":
+    "Conecta un perfil HTTPS aislado de Hermes. Iniciar ejecuciones exige configuración del operador y aprobación explícita.",
 };

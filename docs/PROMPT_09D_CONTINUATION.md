@@ -17,9 +17,9 @@ No new database schema, production deployment, provider credentials or paid serv
 
 | Package | Scope | Status |
 | --- | --- | --- |
-| 09D.1 | First runtime and import hardening | Proposed; CI required |
+| 09D.1 | First runtime and import hardening | Merged in PR #28; post-merge CI green |
 | 09D.1 | Reconcile open PR #16; additional dependency and provenance tests | Pending |
-| 09D.2 | Real Hermes runtime and governed execution adapter | Pending; runtime commissioning required |
+| 09D.2 | Real Hermes runtime and governed execution adapter | Partial; guarded remote run API adapter, runtime commissioning required |
 | 09D.3 | Typed skill contracts; PR #27 adds generated examples, one repair attempt and improvement proposals | Partial |
 | 09D.4 | Per-skill memory; PR #27 adds private per-automation memory | Partial |
 | 09D.5 | MCP OAuth/stdio and SSE verification; PR #27 adds resources/prompts and reconnect | Partial |
@@ -31,3 +31,9 @@ No new database schema, production deployment, provider credentials or paid serv
 | 09E | Security, load and live production certification | Pending |
 
 Retain the existing entitlement architecture and PostgreSQL execution engine. Do not install unreviewed code, bypass authorization or claim live integration without evidence.
+
+## 09D.2 — Hermes remote profile
+
+The existing actions queue and encrypted connection vault now support a dedicated Hermes HTTPS origin with fixed capabilities, start, status, stop and cancel operations. All are disabled until enabled by the owner. Writes are destructive-risk actions requiring exact approval. Start is blocked unless the server operator sets both TRINITY_HERMES_WORKSPACE_ID and TRINITY_HERMES_START_ENDPOINT and matches the configured destination. The operator must commission a dedicated isolated Hermes profile with limited tools and a hard provider budget before enabling it.
+
+A submitted action stores a remote run ID and admission evidence, not proof of remote completion. Status and control are separate actions. Local cancellation/stop cannot guarantee cancellation of a remote run already admitted; use remote stop or cancel and verify status. No automatic cross-provider spending, background polling, remote quota settlement or live provider provisioning is included. No new database schema is needed.

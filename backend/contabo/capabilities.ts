@@ -1,5 +1,6 @@
 /** Read-only composition of the capability registry, plus two analyses that change nothing. */
 import type { SQL } from "bun";
+import { canStartHermes } from "./hermes";
 import { CONNECTORS, isProvider, type Connector } from "../../src/domain/actions/connectors";
 import { mcpRisk, TOOLS } from "../../src/domain/actions/registry";
 import { CATALOG } from "../../src/domain/capabilities/catalog";
@@ -46,7 +47,7 @@ const base = {
   fallbacks: [] as string[],
 };
 
-export async function registry(tx: SQL): Promise<Capability[]> {
+export async function registry(tx: SQL, workspaceId?: string): Promise<Capability[]> {
   const alive = Object.fromEntries(
     (await workerHealth(tx)).map((w: { name: string; alive: boolean }) => [w.name, w.alive]),
   );
@@ -115,7 +116,7 @@ export async function registry(tx: SQL): Promise<Capability[]> {
   ];
 
   const connections =
-    await tx`SELECT id,kind,name,status,tools FROM mcp_connections ORDER BY created_at`;
+    await tx`SELECT id,kind,name,url,status,tools FROM mcp_connections ORDER BY created_at`;
   for (const c of connections) {
     for (const t of fromJson<StoredTool[]>(c.tools)) {
       list.push({
@@ -127,14 +128,18 @@ export async function registry(tx: SQL): Promise<Capability[]> {
         category: c.kind === "mcp" ? "mcp" : "app",
         provider: isProvider(c.kind)
           ? (CONNECTORS as unknown as Record<string, Connector>)[c.kind]!.label
-          : c.name,
+          : c.kind === "hermes"
+            ? "Hermes Agent"
+            : c.name,
         auth: c.kind === "google" ? "oauth" : "token",
         permissions: t.mode === "read" ? "Read only" : "Can change data; approval rules apply",
         cost: "provider_billed",
         risk: mcpRisk(t),
         connected: c.status === "ready",
         authorized: t.enabled,
-        operational: !!alive["action"],
+        operational:
+          !!alive["action"] &&
+          (c.kind !== "hermes" || t.name !== "start" || canStartHermes(workspaceId, c.url)),
       });
     }
   }
@@ -308,7 +313,7 @@ export async function capabilities(
   if (path === "/v1/capabilities" && req.method === "GET") {
     const q = (new URL(req.url).searchParams.get("q") ?? "").slice(0, 200);
     return scoped(db, who, async (tx) => {
-      const all = await registry(tx);
+      const all = await registry(tx, who.workspace_id);
       return json("ok", 200, {
         total: all.length,
         capabilities: discover(all, q, 100).map(view),
@@ -316,8 +321,11 @@ export async function capabilities(
           const mine = all.filter((c) =>
             i.how === "app"
               ? c.category === "app" &&
-                isProvider(i.id) &&
-                c.provider === (CONNECTORS as unknown as Record<string, Connector>)[i.id]!.label
+                (i.id === "hermes"
+                  ? c.provider === "Hermes Agent"
+                  : isProvider(i.id) &&
+                    c.provider ===
+                      (CONNECTORS as unknown as Record<string, Connector>)[i.id]!.label)
               : c.category === "mcp" && c.provider.toLowerCase().includes(i.id),
           );
           const states = mine.map(statusOf);
@@ -344,7 +352,7 @@ export async function capabilities(
     if (typeof objective !== "string" || !objective.trim() || objective.length > 2000)
       return json("invalid_request", 400);
     return scoped(db, who, async (tx) => {
-      const all = await registry(tx);
+      const all = await registry(tx, who.workspace_id);
       const needs = analyzeGap(objective, all);
       const named = new Set(needs.flatMap((n) => n.by));
       return json("ok", 200, {
