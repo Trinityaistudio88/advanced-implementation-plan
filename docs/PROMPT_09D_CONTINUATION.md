@@ -25,7 +25,7 @@ No new database schema, production deployment, provider credentials or paid serv
 | 09D.5   | MCP OAuth/stdio and SSE                                                                             | Built and tested against stand-ins; not live verified                                        |
 | 09D.6   | Executable plugin isolation and deeper repository inspection                                        | Partial; sandboxed code steps, known-vulnerability check of direct packages, no source audit |
 | 09D.7   | External n8n verification and semantic discovery; PR #27 adds JSON OpenAPI import                   | Partial                                                                                      |
-| 09D.8   | Rich artifact formats                                                                               | Partial; Markdown and CSV preview, no binary formats                                         |
+| 09D.8   | Rich artifact formats                                                                               | Partial; Markdown and CSV preview, Word and Excel export; no PDF or slides, no import        |
 | 09D.9   | Continuous consent-based visual demonstrations                                                      | Partial; change-based screen stills, no click capture, not tried on a real screen            |
 | 09D.10  | Dedicated UX, accessibility and device verification                                                 | Partial; Skills page, simulated phones only                                                  |
 | 09E     | Security, load and live production certification                                                    | Pending                                                                                      |

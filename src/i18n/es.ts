@@ -2352,4 +2352,6 @@ export const es: Record<string, string> = {
   "Waiting for a connection": "Esperando una conexión",
   "Ready to build": "Listo para crear",
   "Use this request": "Usar esta solicitud",
+  "Download as Word": "Descargar como Word",
+  "Download as Excel": "Descargar como Excel",
 };

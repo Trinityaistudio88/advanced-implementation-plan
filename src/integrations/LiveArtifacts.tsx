@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { ARTIFACT_TYPES, artifactFileName, type ArtifactType } from "@/domain/artifacts";
+import { ARTIFACT_TYPES, artifactFileName, parseCsv, type ArtifactType } from "@/domain/artifacts";
 import { useI18n } from "@/i18n";
 import { callApi } from "./api";
 import { inspectInteractiveArtifact, INTERACTIVE_FORMAT } from "@/domain/interactive-artifact";
@@ -59,13 +59,29 @@ export function LiveArtifacts() {
       const { name, project, mime } = found.artifact;
       setForm({ name, project, mime, content: found.versions[0]?.content ?? "" });
     });
-  const download = () => {
+  const save = (data: BlobPart, type: string, fileName: string) => {
     const link = document.createElement("a");
-    link.href = URL.createObjectURL(new Blob([form.content], { type: form.mime }));
-    link.download = artifactFileName(form.name, form.mime);
+    link.href = URL.createObjectURL(new Blob([data], { type }));
+    link.download = fileName;
     link.click();
     URL.revokeObjectURL(link.href);
   };
+  const download = () => save(form.content, form.mime, artifactFileName(form.name, form.mime));
+  const exportAs = form.mime === "text/csv" ? "xlsx" : form.mime === "text/html" ? null : "docx";
+  const downloadOffice = (kind: "docx" | "xlsx") =>
+    void run(async () => {
+      // Loaded on demand: most visits never export.
+      const { OFFICE_TYPES, toDocx, toXlsx } = await import("@/domain/office");
+      const data =
+        kind === "xlsx"
+          ? toXlsx(parseCsv(form.content))
+          : toDocx(form.content, form.mime !== "text/markdown");
+      save(
+        data as Uint8Array<ArrayBuffer>,
+        OFFICE_TYPES[kind],
+        artifactFileName(form.name, form.mime).replace(/\.\w+$/, "." + kind),
+      );
+    });
   const share = () =>
     void run(async () => {
       // The device's own share sheet; nothing is published on a public address.
@@ -226,6 +242,16 @@ export function LiveArtifacts() {
           <Button size="sm" variant="outline" disabled={!form.content} onClick={download}>
             {t("Download")}
           </Button>
+          {exportAs && form.mime !== "application/json" && (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy || !form.content}
+              onClick={() => downloadOffice(exportAs)}
+            >
+              {exportAs === "docx" ? t("Download as Word") : t("Download as Excel")}
+            </Button>
+          )}
           <Button size="sm" variant="outline" disabled={!form.content} onClick={share}>
             {t("Share")}
           </Button>

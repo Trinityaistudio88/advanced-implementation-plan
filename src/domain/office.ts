@@ -1,0 +1,285 @@
+/** Word and Excel files from the text documents the assistant already stores. An office file is a
+ * zip of XML parts; only the parts needed to open one are written. */
+import { strToU8, zipSync } from "fflate";
+import type { PhrasingContent, RootContent, Table } from "mdast";
+import remarkGfm from "remark-gfm";
+import remarkParse from "remark-parse";
+import { unified } from "unified";
+
+export const OFFICE_TYPES = {
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+} as const;
+
+/** Excel refuses a longer cell. */
+const CELL_LIMIT = 32_767;
+
+// XML 1.0 forbids most control characters; one of them would make the whole file unreadable.
+const esc = (v: string) =>
+  v
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ud800-\udfff\ufffe\uffff]/gu, "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+
+const HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+const REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+const rels = (list: [type: string, target: string][]) =>
+  `${HEAD}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${list
+    .map(
+      ([type, target], i) =>
+        `<Relationship Id="rId${i + 1}" Type="${REL}/${type}" Target="${target}"/>`,
+    )
+    .join("")}</Relationships>`;
+
+function pack(main: string, parts: Record<string, [xml: string, type: string]>, own: string) {
+  const types = `${HEAD}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>${Object.entries(
+    parts,
+  )
+    .map(
+      ([path, [, type]]) =>
+        `<Override PartName="/${path}" ContentType="application/vnd.openxmlformats-officedocument.${type}+xml"/>`,
+    )
+    .join("")}</Types>`;
+  const [folder, file] = main.split("/") as [string, string];
+  return zipSync({
+    "[Content_Types].xml": strToU8(types),
+    "_rels/.rels": strToU8(rels([["officeDocument", main]])),
+    [`${folder}/_rels/${file}.rels`]: strToU8(own),
+    ...Object.fromEntries(Object.entries(parts).map(([path, [xml]]) => [path, strToU8(xml)])),
+  });
+}
+
+/* Word */
+
+const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+
+interface Style {
+  bold?: boolean;
+  italic?: boolean;
+  strike?: boolean;
+  code?: boolean;
+}
+
+function run(text: string, s: Style) {
+  const props =
+    (s.code ? '<w:rFonts w:ascii="Consolas" w:hAnsi="Consolas"/>' : "") +
+    (s.bold ? "<w:b/>" : "") +
+    (s.italic ? "<w:i/>" : "") +
+    (s.strike ? "<w:strike/>" : "");
+  const body = text
+    .split("\n")
+    .map((line) => `<w:t xml:space="preserve">${esc(line)}</w:t>`)
+    .join("<w:br/>");
+  return `<w:r>${props ? `<w:rPr>${props}</w:rPr>` : ""}${body}</w:r>`;
+}
+
+function inline(nodes: PhrasingContent[], s: Style = {}): string {
+  return nodes
+    .map((n) => {
+      switch (n.type) {
+        case "text":
+          // A soft line break in Markdown reads as a space.
+          return run(n.value.replace(/\n/g, " "), s);
+        case "strong":
+          return inline(n.children, { ...s, bold: true });
+        case "emphasis":
+          return inline(n.children, { ...s, italic: true });
+        case "delete":
+          return inline(n.children, { ...s, strike: true });
+        case "inlineCode":
+          return run(n.value, { ...s, code: true });
+        case "break":
+          return "<w:r><w:br/></w:r>";
+        case "link": {
+          // The address is written out, so nothing hides behind the words.
+          const shown = JSON.stringify(n.children).includes(JSON.stringify(n.url));
+          return inline(n.children, s) + (shown ? "" : run(` (${n.url})`, s));
+        }
+        case "image":
+          return run(`[${n.alt ?? ""}]`, s);
+        case "html":
+          return run(n.value, s);
+        default:
+          return "";
+      }
+    })
+    .join("");
+}
+
+const paragraph = (runs: string, props = "") =>
+  `<w:p>${props ? `<w:pPr>${props}</w:pPr>` : ""}${runs}</w:p>`;
+const styled = (name: string) => `<w:pStyle w:val="${name}"/>`;
+
+function table(node: Table) {
+  const columns = Math.max(1, ...node.children.map((r) => r.children.length));
+  const border = (side: string) => `<w:${side} w:val="single" w:sz="4" w:color="999999"/>`;
+  return `<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/><w:tblBorders>${[
+    "top",
+    "left",
+    "bottom",
+    "right",
+    "insideH",
+    "insideV",
+  ]
+    .map(border)
+    .join(
+      "",
+    )}</w:tblBorders></w:tblPr><w:tblGrid>${"<w:gridCol/>".repeat(columns)}</w:tblGrid>${node.children
+    .map(
+      (row, i) =>
+        `<w:tr>${Array.from({ length: columns }, (_, c) => `<w:tc>${paragraph(inline(row.children[c]?.children ?? [], { bold: i === 0 }))}</w:tc>`).join("")}</w:tr>`,
+    )
+    .join("")}</w:tbl>${paragraph("")}`;
+}
+
+/** Word numbers each list by an instance id; a new ordered list needs its own to start again. */
+function blocks(nodes: RootContent[], lists: number[], depth = 0, quote = false): string {
+  return nodes
+    .map((n) => {
+      switch (n.type) {
+        case "heading":
+          return paragraph(inline(n.children), styled(`Heading${Math.min(n.depth, 3)}`));
+        case "paragraph":
+          return paragraph(inline(n.children), quote ? styled("Quote") : "");
+        case "blockquote":
+          return blocks(n.children, lists, depth, true);
+        case "code":
+          return paragraph(run(n.value, { code: true }), styled("Code"));
+        case "thematicBreak":
+          return paragraph(
+            "",
+            '<w:pBdr><w:bottom w:val="single" w:sz="6" w:color="999999"/></w:pBdr>',
+          );
+        case "table":
+          return table(n);
+        case "html":
+          return paragraph(run(n.value, {}));
+        case "list": {
+          const id = n.ordered ? lists.push(n.start ?? 1) + 1 : 1;
+          const level = Math.min(depth, 8);
+          return n.children
+            .map((item) => {
+              const [first, ...rest] = item.children;
+              const box = item.checked == null ? "" : run(item.checked ? "☒ " : "☐ ", {});
+              const lead =
+                first?.type === "paragraph"
+                  ? paragraph(
+                      box + inline(first.children),
+                      `<w:numPr><w:ilvl w:val="${level}"/><w:numId w:val="${id}"/></w:numPr>`,
+                    )
+                  : "";
+              return lead + blocks(lead ? rest : item.children, lists, depth + 1, quote);
+            })
+            .join("");
+        }
+        default:
+          return "";
+      }
+    })
+    .join("");
+}
+
+function numbering(starts: number[]) {
+  const levels = (format: "bullet" | "decimal") =>
+    Array.from(
+      { length: 9 },
+      (_, i) =>
+        `<w:lvl w:ilvl="${i}"><w:start w:val="1"/><w:numFmt w:val="${format}"/><w:lvlText w:val="${format === "bullet" ? "•" : `%${i + 1}.`}"/><w:pPr><w:ind w:left="${720 * (i + 1)}" w:hanging="360"/></w:pPr></w:lvl>`,
+    ).join("");
+  return `${HEAD}<w:numbering ${W}><w:abstractNum w:abstractNumId="0">${levels("bullet")}</w:abstractNum><w:abstractNum w:abstractNumId="1">${levels("decimal")}</w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>${starts
+    .map(
+      (start, i) =>
+        `<w:num w:numId="${i + 2}"><w:abstractNumId w:val="1"/>${Array.from({ length: 9 }, (_, l) => `<w:lvlOverride w:ilvl="${l}"><w:startOverride w:val="${l ? 1 : start}"/></w:lvlOverride>`).join("")}</w:num>`,
+    )
+    .join("")}</w:numbering>`;
+}
+
+function styles() {
+  const style = (id: string, name: string, run: string, para = "") =>
+    `<w:style w:type="paragraph" w:styleId="${id}"><w:name w:val="${name}"/><w:basedOn w:val="Normal"/><w:pPr>${para}</w:pPr><w:rPr>${run}</w:rPr></w:style>`;
+  const heading = (level: number, size: number) =>
+    style(
+      `Heading${level}`,
+      `heading ${level}`,
+      `<w:b/><w:sz w:val="${size}"/>`,
+      `<w:keepNext/><w:spacing w:before="240" w:after="120"/><w:outlineLvl w:val="${level - 1}"/>`,
+    );
+  return `${HEAD}<w:styles ${W}><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:pPr><w:spacing w:after="120"/></w:pPr><w:rPr><w:sz w:val="22"/></w:rPr></w:style>${heading(1, 32)}${heading(2, 28)}${heading(3, 24)}${style("Quote", "Quote", "<w:i/>", '<w:ind w:left="720"/>')}${style("Code", "Code", '<w:rFonts w:ascii="Consolas" w:hAnsi="Consolas"/><w:sz w:val="20"/>')}</w:styles>`;
+}
+
+/** Markdown (or plain text) as a Word document. */
+export function toDocx(content: string, plain = false): Uint8Array {
+  const lists: number[] = [];
+  const body = plain
+    ? content
+        .split(/\r?\n/)
+        .map((line) => paragraph(run(line, {})))
+        .join("")
+    : blocks(unified().use(remarkParse).use(remarkGfm).parse(content).children, lists);
+  return pack(
+    "word/document.xml",
+    {
+      "word/document.xml": [
+        `${HEAD}<w:document ${W}><w:body>${body || paragraph("")}</w:body></w:document>`,
+        "wordprocessingml.document.main",
+      ],
+      "word/styles.xml": [styles(), "wordprocessingml.styles"],
+      "word/numbering.xml": [numbering(lists), "wordprocessingml.numbering"],
+    },
+    rels([
+      ["styles", "styles.xml"],
+      ["numbering", "numbering.xml"],
+    ]),
+  );
+}
+
+/* Excel */
+
+const column = (i: number): string =>
+  (i >= 26 ? column(Math.floor(i / 26) - 1) : "") + String.fromCharCode(65 + (i % 26));
+
+/** Only values that survive a round trip become numbers: "007" and long ids stay text. */
+const isNumber = (v: string) => /^-?(0|[1-9]\d*)(\.\d+)?$/.test(v) && String(Number(v)) === v;
+
+/** Rows as a one-sheet workbook. Text is stored as text, so a cell starting with "=" is never
+ * run as a formula. The first row is shown in bold. */
+export function toXlsx(rows: string[][]): Uint8Array {
+  const S = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"';
+  const data = rows
+    .map(
+      (row, r) =>
+        `<row r="${r + 1}">${row
+          .map((value, c) => {
+            const at = `r="${column(c)}${r + 1}"${r === 0 ? ' s="1"' : ""}`;
+            return isNumber(value)
+              ? `<c ${at}><v>${value}</v></c>`
+              : `<c ${at} t="inlineStr"><is><t xml:space="preserve">${esc(value.slice(0, CELL_LIMIT))}</t></is></c>`;
+          })
+          .join("")}</row>`,
+    )
+    .join("");
+  return pack(
+    "xl/workbook.xml",
+    {
+      "xl/workbook.xml": [
+        `${HEAD}<workbook ${S} xmlns:r="${REL}"><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+        "spreadsheetml.sheet.main",
+      ],
+      "xl/worksheets/sheet1.xml": [
+        `${HEAD}<worksheet ${S}><sheetData>${data}</sheetData></worksheet>`,
+        "spreadsheetml.worksheet",
+      ],
+      "xl/styles.xml": [
+        `${HEAD}<styleSheet ${S}><fonts count="2"><font/><font><b/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="2"><xf/><xf fontId="1" applyFont="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`,
+        "spreadsheetml.styles",
+      ],
+    },
+    rels([
+      ["worksheet", "worksheets/sheet1.xml"],
+      ["styles", "styles.xml"],
+    ]),
+  );
+}
