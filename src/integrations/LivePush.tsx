@@ -38,7 +38,7 @@ export function LivePush({ publicKey }: { publicKey: string | null }) {
         {on ? t("Turn off notifications on this device") : t("Notify me on this device")}
       </Button>
       <p className="text-xs text-muted-foreground">
-        {t("Only the title is shown, and it may appear on your lock screen.")}
+        {t("Your lock screen shows only how many notifications are new.")}
       </p>
       {problem && <p role="status">{problem}</p>}
     </div>

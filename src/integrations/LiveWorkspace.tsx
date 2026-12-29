@@ -17,6 +17,8 @@ import { LiveArtifacts } from "./LiveArtifacts";
 import { LiveBudget } from "./LiveBudget";
 import { LiveObjectives } from "./LiveObjectives";
 import { LiveWorkforce } from "./LiveWorkforce";
+import { renewPush } from "./push";
+import { LiveSessions } from "./LiveSessions";
 import { disablePush } from "./push";
 import { callApi } from "./api";
 import { connectLive } from "./live/adapter";
@@ -92,6 +94,10 @@ export function LiveWorkspace() {
       );
     }
   }
+  useEffect(() => {
+    if (state === "ready") void renewPush();
+  }, [state]);
+
   useEffect(() => {
     void refresh();
   }, []);
@@ -178,6 +184,7 @@ export function LiveWorkspace() {
         </div>
       )}
       {(state === "ready" || state === "inactive") && <LiveSupport />}
+      {(state === "ready" || state === "inactive") && <LiveSessions />}
       {state === "signedout" && (
         <div className="grid gap-2 sm:grid-cols-2">
           <Input

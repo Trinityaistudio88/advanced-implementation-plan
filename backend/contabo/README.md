@@ -18,3 +18,12 @@ This is a new GHL-sold digital-product service. It does not reuse any prior Trin
 Run `docker compose run --rm api bun backend/contabo/push-keys.ts` once, copy the three lines into
 `.env`, set `TRINITY_PUSH_SUBJECT` to a contact address you read, and restart. Keep the private key
 secret. Replacing the keys means every device has to turn notifications on again.
+
+## Upgrading to device-bound sessions
+
+Apply `guardian-schema.sql` once, after the other schema files, on an existing database:
+
+`docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f /opt/trinity-one/guardian-schema.sql'`
+
+It only adds columns and indexes. Push devices registered before the upgrade stay quiet until their
+owner opens the app while signed in. Lock-screen messages show a count, never titles.

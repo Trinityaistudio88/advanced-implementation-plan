@@ -1940,8 +1940,8 @@ export const es: Record<string, string> = {
   "Notifications could not be turned on.": "No se pudieron activar las notificaciones.",
   "Turn off notifications on this device": "Desactivar notificaciones en este dispositivo",
   "Notify me on this device": "Notificarme en este dispositivo",
-  "Only the title is shown, and it may appear on your lock screen.":
-    "Solo se muestra el título, y puede aparecer en tu pantalla de bloqueo.",
+  "Your lock screen shows only how many notifications are new.":
+    "La pantalla de bloqueo muestra solo cuántas notificaciones nuevas hay.",
   "Skill name": "Nombre de la habilidad",
   "Skill description": "Descripción de la habilidad",
   "Successful run to save": "Ejecución correcta para guardar",
@@ -2339,4 +2339,14 @@ export const es: Record<string, string> = {
   "Direct packages checked: {checked}, skipped: {skipped}, with known problems: {affected}.":
     "Paquetes directos revisados: {checked}, omitidos: {skipped}, con problemas conocidos: {affected}.",
   "Only the first {n} rows are shown.": "Solo se muestran las primeras {n} filas.",
+  "Active sessions": "Sesiones activas",
+  "Sign out other sessions": "Cerrar otras sesiones",
+  "Manage signed-in devices. Revocation blocks new requests and disables their push notifications.":
+    "Administra dispositivos conectados. Revocar bloquea nuevas solicitudes y desactiva sus notificaciones push.",
+  "Current session": "Sesión actual",
+  "Other session": "Otra sesión",
+  "Signed in": "Inicio de sesión",
+  Expires: "Vence",
+  "Revoke session": "Revocar sesión",
+  "Sign out the selected sessions?": "¿Cerrar las sesiones seleccionadas?",
 };

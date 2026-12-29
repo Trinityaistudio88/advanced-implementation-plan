@@ -37,6 +37,18 @@ export async function enablePush(publicKey: string) {
   }
 }
 
+/** Re-binds an already subscribed device to the current sign-in. The server delivers only to
+ * devices with a live session, so without this a device goes quiet after signing in again. */
+export async function renewPush() {
+  try {
+    const subscription = await current();
+    if (subscription)
+      await callApi("automation/push/subscribe", { ...subscription.toJSON(), renew: true });
+  } catch {
+    // Best effort: the next visit tries again.
+  }
+}
+
 /** Also used before signing out, so a shared device stops receiving this account's notices.
  * The browser side is removed even when the server cannot be told. */
 export async function disablePush() {
