@@ -9,6 +9,8 @@ Baseline: PR #26, reconciled with concurrent merged PR #27 at b9862a33f3896cd373
 - n8n import rejects malformed topology, duplicate names, unknown endpoints and malformed connection shapes. Invalid conversion parameters fall back to a manual step rather than throwing.
 - Regression cases cover plugin cancellation/reenable, unrelated workflows, model configuration and malformed imports.
 
+PR #6's microsecond claim boundary is reconciled with current timestamp normalization and an explicit legacy-row regression. PR #16 still requires a separate selective review because its Guardian and checkout changes overlap subsequent main work.
+
 No new database schema, production deployment, provider credentials or paid service activated. CI is required before merge. Local tests were not executed in this environment.
 
 ## Remaining work
@@ -16,7 +18,7 @@ No new database schema, production deployment, provider credentials or paid serv
 | Package | Scope | Status |
 | --- | --- | --- |
 | 09D.1 | First runtime and import hardening | Proposed; CI required |
-| 09D.1 | Reconcile open PRs #6 and #16; additional dependency and provenance tests | Pending |
+| 09D.1 | Reconcile open PR #16; additional dependency and provenance tests | Pending |
 | 09D.2 | Real Hermes runtime and governed execution adapter | Pending; runtime commissioning required |
 | 09D.3 | Typed skill contracts; PR #27 adds generated examples, one repair attempt and improvement proposals | Partial |
 | 09D.4 | Per-skill memory; PR #27 adds private per-automation memory | Partial |

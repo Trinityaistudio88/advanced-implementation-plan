@@ -33,7 +33,9 @@ test("the registry shows each tenant only its own capabilities and honest status
   try {
     delete Bun.env["TRINITY_INFERENCE_URL"];
     const unconfigured = await call(who, "/v1/capabilities");
-    expect(unconfigured.body.capabilities.find((c: { id: string }) => c.id === "native:ai").status).toBe("not_connected");
+    expect(
+      unconfigured.body.capabilities.find((c: { id: string }) => c.id === "native:ai").status,
+    ).toBe("not_connected");
   } finally {
     if (old !== undefined) Bun.env["TRINITY_INFERENCE_URL"] = old;
   }

@@ -450,12 +450,14 @@ async function claim(db: SQL, who: OperationIdentity, worker: string, at: Date) 
     await schedule(tx, who, w!.tier!, at);
     await pollMissions(tx, who, w!.tier!, at);
     const now = at.toISOString();
+    // Older rows may have PostgreSQL microsecond precision; compare at the worker clock precision.
+    const due = new Date(at.getTime() + 1).toISOString();
     const [run] =
       await tx`UPDATE workflow_runs r SET status='running',lease_owner=${worker + ":" + crypto.randomUUID()},
         lease_expires_at=${new Date(at.getTime() + 120_000).toISOString()},updated_at=now()
       WHERE r.id=(SELECT q.id FROM workflow_runs q WHERE q.status IN ('queued','running','waiting')
         AND EXISTS(SELECT 1 FROM workflows f WHERE f.id=q.workflow_id AND f.enabled AND f.archived_at IS NULL)
-        AND q.wake_at<=${now} AND (q.lease_expires_at IS NULL OR q.lease_expires_at<${now})
+        AND q.wake_at<${due} AND (q.lease_expires_at IS NULL OR q.lease_expires_at<${now})
         -- A queued scheduled run waits for the earlier runs of its workflow.
         AND NOT (q.trigger_key LIKE 'schedule:%' AND EXISTS(SELECT 1 FROM workflow_runs p
           WHERE p.workflow_id=q.workflow_id AND p.created_at<q.created_at

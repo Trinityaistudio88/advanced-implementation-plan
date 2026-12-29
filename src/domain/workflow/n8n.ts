@@ -149,7 +149,8 @@ export function importN8n(raw: unknown) {
     nodes.length !== source.nodes.length ||
     nodes.some((n) => !n.name.trim() || !n.type.trim()) ||
     new Set(nodes.map((n) => n.name)).size !== nodes.length
-  ) return null;
+  )
+    return null;
   const links: Links = source.connections ?? {};
   const object = (value: unknown): value is Record<string, unknown> =>
     !!value && typeof value === "object" && !Array.isArray(value);
@@ -162,7 +163,11 @@ export function importN8n(raw: unknown) {
       for (const group of groups) {
         if (group === null) continue;
         if (!Array.isArray(group) || group.length > 40) return null;
-        if (group.some((link) => !object(link) || typeof link["node"] !== "string" || !names.has(link["node"])))
+        if (
+          group.some(
+            (link) => !object(link) || typeof link["node"] !== "string" || !names.has(link["node"]),
+          )
+        )
           return null;
       }
     }

@@ -108,7 +108,10 @@ export async function generate(
           name: skill.name,
           definition: {
             ...definition,
-            skills: [...(definition.skills ?? []).filter((ref) => ref.id !== skill.id), { id: skill.id, version: skill.version }],
+            skills: [
+              ...(definition.skills ?? []).filter((ref) => ref.id !== skill.id),
+              { id: skill.id, version: skill.version },
+            ],
           },
           skillId: skill.id,
         });

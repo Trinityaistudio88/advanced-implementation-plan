@@ -60,7 +60,9 @@ describe("n8n import", () => {
     expect(importN8n({ nodes: "x" })).toBeNull();
     expect(importN8n({ ...source, nodes: [...source.nodes, source.nodes[0]] })).toBeNull();
     expect(importN8n({ ...source, connections: { Hook: { main: "invalid" } } })).toBeNull();
-    expect(importN8n({ ...source, connections: { Hook: { main: [[{ node: "missing" }]] } } })).toBeNull();
+    expect(
+      importN8n({ ...source, connections: { Hook: { main: [[{ node: "missing" }]] } } }),
+    ).toBeNull();
     expect(importN8n({ ...source, connections: { Hook: null } })).toBeNull();
   });
 });
