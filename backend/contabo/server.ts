@@ -17,6 +17,7 @@ import { capabilities } from "./capabilities";
 import { artifacts } from "./artifacts";
 import { plugins } from "./plugins";
 import { metrics, workerHealth } from "./health";
+import { failureRecord, hasUsableBody, sameSecret } from "./request-guard";
 import { hashActivationToken } from "../../src/server/activation.server";
 
 const env = Bun.env;
@@ -133,7 +134,7 @@ async function handle(req: Request) {
   }
   if (path === "/metrics") {
     const token = env["TRINITY_METRICS_TOKEN"] ?? "";
-    if (token.length < 32 || req.headers.get("authorization") !== "Bearer " + token)
+    if (token.length < 32 || !sameSecret(req.headers.get("authorization") ?? "", "Bearer " + token))
       return json("not_found", 404);
     return new Response(measured.render(await workerHealth(db)), {
       headers: { "content-type": "text/plain; version=0.0.4", "cache-control": "no-store" },
@@ -146,6 +147,7 @@ async function handle(req: Request) {
   // This API is designed for a same-origin HTTPS reverse proxy, not cross-origin browser calls.
   if (req.method !== "GET" && (!appUrl || req.headers.get("origin") !== new URL(appUrl).origin))
     return json("origin_denied", 403);
+  if (!(await hasUsableBody(req))) return json("invalid_request", 400);
   if (path === "/v1/auth/request" && req.method === "POST") {
     if (!env["AUTH_DELIVERY_URL"]?.startsWith("https://") || !env["AUTH_DELIVERY_TOKEN"])
       return json("delivery_not_configured", 503);
@@ -284,7 +286,11 @@ Bun.serve({
   maxRequestBodySize: 256 * 1024,
   fetch: async (req) => {
     const started = performance.now();
-    const response = await handle(req).catch(() => json("request_failed", 503));
+    const response = await handle(req).catch((error) => {
+      const id = crypto.randomUUID();
+      console.error(failureRecord(error, req, id));
+      return json("request_failed", 503, { requestId: id });
+    });
     measured.record(response.status, performance.now() - started);
     return response;
   },

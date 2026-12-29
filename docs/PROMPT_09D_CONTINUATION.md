@@ -28,7 +28,7 @@ No new database schema, production deployment, provider credentials or paid serv
 | 09D.8   | Rich artifact formats                                                                               | Partial; Markdown and CSV preview, Word and Excel export; no PDF or slides, no import                                               |
 | 09D.9   | Continuous consent-based visual demonstrations                                                      | Partial; change-based screen stills, no click capture, not tried on a real screen                                                   |
 | 09D.10  | Dedicated UX, accessibility and device verification                                                 | Partial; Skills page, simulated phones only                                                                                         |
-| 09E     | Security, load and live production certification                                                    | Pending                                                                                                                             |
+| 09E     | Security, load and live production certification                                                    | Local checks only: load and bad-input probe; live certification pending                                                             |
 
 Retain the existing entitlement architecture and PostgreSQL execution engine. Do not install unreviewed code, bypass authorization or claim live integration without evidence.
 
@@ -51,3 +51,10 @@ A submitted action stores a remote run ID and admission evidence, not proof of r
 The pinned AI-step benchmark takes at most three models and three exact-answer fixtures; a preview binds model prices, token bounds, version and request identifier to the owner's explicit confirmation. Each admitted call goes through the existing budgeted gateway; no tool, memory search, provider fallback or automatic purchase. The durable journal prevents automatic resubmission after uncertainty. Costs are calculated from configured prices and returned verified usage, not an invoice. Accuracy means exact-answer agreement on the supplied dataset, not general model quality.
 
 The package inspector presents exact steps, destinations, dependencies, approvals, memory and model limits before installation; confirmation is bound to the reviewed package and workspace, not just tool names. Packages are data. The one executable part is a `code` step: it is shown in the inspection, must be declared as `code.run`, and runs only in the WebAssembly sandbox (no network or files; memory and time limits). Native device control and rich interactive artifact execution remain pending.
+
+## Local security and load check, 2026-12-29
+
+- Read load on a local copy with one tenant and little data: 500 requests per route, 20 at a time, no failures, 95th percentile 6 to 83 ms. This says nothing about the production server.
+- 936 malformed requests over 79 routes. Bad bodies were reported as server faults and unexpected failures left no log; both are fixed. The remaining 503 answers are services that are not configured.
+- Known and left: a denial-of-service advisory in `parse5`, used only by the test environment.
+- Not covered: per-address limits on sign-in mail, penetration testing, the deployed proxy.
