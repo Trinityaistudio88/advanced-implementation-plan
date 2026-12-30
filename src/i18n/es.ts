@@ -2369,4 +2369,27 @@ export const es: Record<string, string> = {
     "Es una búsqueda de patrones, no una auditoría. No puede demostrar que el código sea seguro.",
   "Download as slides": "Descargar como diapositivas",
   "Print or save as PDF": "Imprimir o guardar como PDF",
+  "Secure customer access": "Acceso seguro de clientes",
+  "I already have an access code": "Ya tengo un código de acceso",
+  "If your email is eligible, check your inbox and spam for the access code.":
+    "Si tu correo cumple los requisitos, revisa tu bandeja de entrada y correo no deseado para encontrar el código.",
+  "Use a different email": "Usar otro correo",
+  "Access could not be completed. Check your details or request a new code.":
+    "No se pudo completar el acceso. Revisa tus datos o solicita otro código.",
+  Overview: "Resumen",
+  "Tasks and approvals": "Tareas y aprobaciones",
+  "Apps and providers": "Aplicaciones y proveedores",
+  Automations: "Automatizaciones",
+  "Memory and artifacts": "Memoria y artefactos",
+  "Safety and budget": "Seguridad y presupuesto",
+  "Workspace sections": "Secciones del espacio de trabajo",
+  "Pending plans": "Planes pendientes",
+  "Choose memories": "Elegir recuerdos",
+  "Activate or sign in": "Activar o iniciar sesión",
+  "Explore the demonstration": "Explorar la demostración",
+  "Already purchased? Activate your secure workspace. The optional demonstration uses simulated data.":
+    "¿Ya compraste? Activa tu espacio seguro. La demostración opcional usa datos simulados.",
+  "Manage your authorized actions and connected intelligence.":
+    "Administra tus acciones autorizadas y la inteligencia conectada.",
+  "Open your workspace to review live status.": "Abre tu espacio para consultar su estado en vivo.",
 };

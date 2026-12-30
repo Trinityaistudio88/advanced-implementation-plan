@@ -134,14 +134,20 @@ function Home() {
           {paused ? t("Paused") : t(PULSE_LABELS[pulse])}
         </span>
       </Pill>
-      <Link to="/connections" className="rounded-full">
-        <Pill tone={primary?.state === "connected" ? "success" : "neutral"}>
-          <StatusDot level={primary?.state === "connected" ? "ok" : "off"} />
-          {primary
-            ? `${primary.name} · ${t(STATE_LABEL[primary.state])}`
-            : t("No AI provider connected")}
-        </Pill>
-      </Link>
+      {live ? (
+        <Link to="/actions" search={{ view: "apps" }} className="rounded-full">
+          <Pill>{t("Apps and providers")}</Pill>
+        </Link>
+      ) : (
+        <Link to="/connections" className="rounded-full">
+          <Pill tone={primary?.state === "connected" ? "success" : "neutral"}>
+            <StatusDot level={primary?.state === "connected" ? "ok" : "off"} />
+            {primary
+              ? `${primary.name} · ${t(STATE_LABEL[primary.state])}`
+              : t("No AI provider connected")}
+          </Pill>
+        </Link>
+      )}
       <Pill>{business ? business.name : t("Personal")}</Pill>
     </div>
   );
@@ -220,9 +226,11 @@ function Home() {
         <TrinityPulse className="w-60 max-w-[68vw] sm:w-72" />
         <h1 className="font-display -mt-3 text-3xl sm:text-[2.75rem]">{greeting}</h1>
         <p className="font-editorial mt-3 text-xl text-foreground/85 sm:text-2xl">
-          {pending > 0
-            ? t("{n} decisions are waiting for you.", { n: pending })
-            : t("Everything is in order.")}
+          {live
+            ? t("Open your workspace to review live status.")
+            : pending > 0
+              ? t("{n} decisions are waiting for you.", { n: pending })
+              : t("Everything is in order.")}
         </p>
         <div className="mt-5">{statusLine}</div>
       </section>
@@ -231,86 +239,114 @@ function Home() {
         <Composer busy={busy} onSend={(text, files) => void send(text, files)} onStop={stop} />
       </div>
 
-      <section
-        aria-label={t("Suggested actions")}
-        className="mt-5 flex flex-wrap justify-center gap-2"
-      >
-        {suggestions.map((c) => (
-          <button
-            key={c.id}
-            type="button"
-            onClick={() => openCommand(c.id)}
-            disabled={busy}
-            className="min-h-10 cursor-pointer rounded-full border border-border px-4 text-sm text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground disabled:opacity-50"
-          >
-            {t(c.label)}
-          </button>
-        ))}
-        <Link
-          to="/commands"
-          className="inline-flex min-h-10 items-center rounded-full px-4 text-sm text-primary-text"
+      {live ? (
+        <section
+          className="mt-8 grid grid-cols-2 gap-3 sm:grid-cols-3"
+          aria-label={t("Workspace sections")}
         >
-          {t("All commands")}
-        </Link>
-      </section>
-
-      <section className="mt-12 grid gap-3">
-        <div className="flex items-center justify-between">
-          <h2 className="eyebrow">{t("Needs your attention")}</h2>
-          <DemoTag>{t("Sample data")}</DemoTag>
-        </div>
-        {pending > 0 ? (
-          <Link
-            to="/actions"
-            search={{ tab: "approvals" }}
-            className="surface grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 p-5 transition-colors hover:border-primary/50"
+          {(
+            [
+              ["overview", "Command Center"],
+              ["tasks", "Tasks and approvals"],
+              ["apps", "Apps and providers"],
+              ["automations", "Automations"],
+              ["library", "Memory and artifacts"],
+              ["control", "Safety and budget"],
+            ] as const
+          ).map(([view, label]) => (
+            <Link
+              key={view}
+              to="/actions"
+              search={{ view }}
+              className="surface flex min-h-16 items-center justify-between gap-2 p-4 text-sm font-medium hover:border-primary/50"
+            >
+              {t(label)} <ArrowRight className="size-4 shrink-0 text-primary-text" aria-hidden />
+            </Link>
+          ))}
+        </section>
+      ) : (
+        <>
+          <section
+            aria-label={t("Suggested actions")}
+            className="mt-5 flex flex-wrap justify-center gap-2"
           >
-            <div className="min-w-0">
-              <p className="text-sm font-semibold">
-                {t("{n} actions are waiting for your approval", { n: pending })}
-              </p>
-              <p className="mt-1 text-sm text-muted-foreground">
-                {t("Nothing runs until you decide.")}
-              </p>
+            {suggestions.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => openCommand(c.id)}
+                disabled={busy}
+                className="min-h-10 cursor-pointer rounded-full border border-border px-4 text-sm text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground disabled:opacity-50"
+              >
+                {t(c.label)}
+              </button>
+            ))}
+            <Link
+              to="/commands"
+              className="inline-flex min-h-10 items-center rounded-full px-4 text-sm text-primary-text"
+            >
+              {t("All commands")}
+            </Link>
+          </section>
+
+          <section className="mt-12 grid gap-3">
+            <div className="flex items-center justify-between">
+              <h2 className="eyebrow">{t("Needs your attention")}</h2>
+              <DemoTag>{t("Sample data")}</DemoTag>
             </div>
-            <ArrowRight className="size-4 text-primary-text" aria-hidden />
-          </Link>
-        ) : null}
-        {topInsights.map((i) => (
-          <Link
-            key={i.id}
-            to="/today"
-            className="surface grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 p-5 transition-colors hover:border-primary/50"
-          >
-            <div className="min-w-0">
-              <p className="text-sm font-semibold">{tx(i.noticed)}</p>
-              <p className="mt-1 text-sm text-muted-foreground">{tx(i.action)}</p>
+            {pending > 0 ? (
+              <Link
+                to="/actions"
+                search={{ tab: "approvals" }}
+                className="surface grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 p-5 transition-colors hover:border-primary/50"
+              >
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold">
+                    {t("{n} actions are waiting for your approval", { n: pending })}
+                  </p>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    {t("Nothing runs until you decide.")}
+                  </p>
+                </div>
+                <ArrowRight className="size-4 text-primary-text" aria-hidden />
+              </Link>
+            ) : null}
+            {topInsights.map((i) => (
+              <Link
+                key={i.id}
+                to="/today"
+                className="surface grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 p-5 transition-colors hover:border-primary/50"
+              >
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold">{tx(i.noticed)}</p>
+                  <p className="mt-1 text-sm text-muted-foreground">{tx(i.action)}</p>
+                </div>
+                <ArrowRight className="size-4 text-primary-text" aria-hidden />
+              </Link>
+            ))}
+            {pending === 0 && topInsights.length === 0 ? (
+              <StateView
+                kind="empty"
+                title={t("Nothing needs your attention")}
+                description={t("New suggestions and approvals for this context will appear here.")}
+              />
+            ) : null}
+          </section>
+
+          <section className="mt-12 grid gap-3">
+            <div className="flex items-center justify-between">
+              <h2 className="eyebrow">{t("Make Trinity more useful")}</h2>
+              <Link
+                to="/journey"
+                className="inline-flex min-h-6 items-center text-sm text-primary-text"
+              >
+                {t("Your journey")}
+              </Link>
             </div>
-            <ArrowRight className="size-4 text-primary-text" aria-hidden />
-          </Link>
-        ))}
-        {pending === 0 && topInsights.length === 0 ? (
-          <StateView
-            kind="empty"
-            title={t("Nothing needs your attention")}
-            description={t("New suggestions and approvals for this context will appear here.")}
-          />
-        ) : null}
-      </section>
-
-      <section className="mt-12 grid gap-3">
-        <div className="flex items-center justify-between">
-          <h2 className="eyebrow">{t("Make Trinity more useful")}</h2>
-          <Link
-            to="/journey"
-            className="inline-flex min-h-6 items-center text-sm text-primary-text"
-          >
-            {t("Your journey")}
-          </Link>
-        </div>
-        <NextSteps limit={2} />
-      </section>
-
+            <NextSteps limit={2} />
+          </section>
+        </>
+      )}
       <section className="mt-12">
         <div className="mb-3 flex items-center justify-between">
           <h2 className="eyebrow">{t("Recent conversations")}</h2>

@@ -29,7 +29,8 @@ import { Gate, UpgradeHint } from "@/licensing/Gate";
 import { ConfirmationCard } from "@/privacy/ConfirmationCard";
 import { services } from "@/services";
 import { AUTOMATION_TEMPLATES } from "@/store/seed";
-import { useApp } from "@/store/store";
+import { useApp, useLive } from "@/store/store";
+import { workspaceView, type WorkspaceView } from "@/domain/customer-workspace";
 
 const TABS = [
   "approvals",
@@ -47,10 +48,14 @@ const TABS = [
 type Tab = (typeof TABS)[number];
 
 export const Route = createFileRoute("/actions")({
-  validateSearch: (search: Record<string, unknown>): { tab?: Tab; prompt?: string } => {
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { tab?: Tab; prompt?: string; view?: WorkspaceView } => {
     const tab = search["tab"];
     const prompt = search["prompt"];
+    const view = workspaceView(search["view"]);
     return {
+      ...(view ? { view } : {}),
       ...(TABS.includes(tab as Tab) ? { tab: tab as Tab } : {}),
       ...(typeof prompt === "string" && prompt.trim() ? { prompt: prompt.slice(0, 500) } : {}),
     };
@@ -347,8 +352,16 @@ function Builder({ initialPrompt, onSaved }: { initialPrompt: string; onSaved: (
 
 function Actions() {
   const { t, tx } = useI18n();
-  const { tab = "approvals", prompt = "" } = Route.useSearch();
+  const {
+    tab = "approvals",
+    prompt = "",
+    view = tab === "builder" || tab === "routines" || tab === "templates"
+      ? "automations"
+      : "overview",
+  } = Route.useSearch();
+  const live = useLive();
   const navigate = Route.useNavigate();
+  const select = (next: WorkspaceView) => void navigate({ to: ".", search: { view: next } });
   const go = (id: Tab, p?: string) =>
     void navigate({ to: ".", search: { tab: id, ...(p ? { prompt: p } : {}) } });
   const scope = useApp((s) => activeScope(s.context));
@@ -381,183 +394,196 @@ function Actions() {
       <PageHeader
         eyebrow={t("Actions")}
         title={t("Everything in motion")}
-        demo
-        description={t(
-          "Nothing here contacts a real service. Runs are samples or simulations, and every sensitive action waits for you.",
-        )}
+        demo={!live}
+        description={
+          live
+            ? t("Manage your authorized actions and connected intelligence.")
+            : t(
+                "Nothing here contacts a real service. Runs are samples or simulations, and every sensitive action waits for you.",
+              )
+        }
         actions={
           <>
             <Button asChild variant="outline">
               <Link to="/skills">{t("Open the Skills page")}</Link>
             </Button>
-            <Button onClick={() => go("builder")}>
+            <Button onClick={() => (live ? select("automations") : go("builder"))}>
               <Wand2 aria-hidden />
               {t("New automation")}
             </Button>
           </>
         }
       />
-      <LiveWorkspace />
-      <TabStrip
-        label={t("Action sections")}
-        value={tab}
-        onChange={(id) => go(id)}
-        tabs={[
-          { id: "approvals", label: t("Pending approvals"), count: pending.length },
-          {
-            id: "timeline",
-            label: t("Timeline"),
-            count: timeline.filter((a) => a.status === "awaiting_approval" || a.status === "failed")
-              .length,
-          },
-          { id: "active", label: t("Active"), count: count("active") },
-          { id: "scheduled", label: t("Scheduled") },
-          { id: "completed", label: t("Completed") },
-          { id: "failed", label: t("Failed"), count: count("failed") },
-          { id: "paused", label: t("Paused") },
-          { id: "routines", label: t("Routines") },
-          { id: "templates", label: t("Templates") },
-          { id: "builder", label: t("Builder") },
-          { id: "history", label: t("History") },
-        ]}
-      />
-
-      {tab === "approvals" ? (
+      <LiveWorkspace view={view} onSelect={select} />
+      {!live && (
         <>
-          {pending.length === 0 ? (
-            <StateView
-              kind="empty"
-              title={t("Nothing is waiting for you")}
-              description={t(
-                "When an action needs your decision, it appears here with its destination, what is shared and whether it can be undone.",
+          <TabStrip
+            label={t("Action sections")}
+            value={tab}
+            onChange={(id) => go(id)}
+            tabs={[
+              { id: "approvals", label: t("Pending approvals"), count: pending.length },
+              {
+                id: "timeline",
+                label: t("Timeline"),
+                count: timeline.filter(
+                  (a) => a.status === "awaiting_approval" || a.status === "failed",
+                ).length,
+              },
+              { id: "active", label: t("Active"), count: count("active") },
+              { id: "scheduled", label: t("Scheduled") },
+              { id: "completed", label: t("Completed") },
+              { id: "failed", label: t("Failed"), count: count("failed") },
+              { id: "paused", label: t("Paused") },
+              { id: "routines", label: t("Routines") },
+              { id: "templates", label: t("Templates") },
+              { id: "builder", label: t("Builder") },
+              { id: "history", label: t("History") },
+            ]}
+          />
+
+          {tab === "approvals" ? (
+            <>
+              {pending.length === 0 ? (
+                <StateView
+                  kind="empty"
+                  title={t("Nothing is waiting for you")}
+                  description={t(
+                    "When an action needs your decision, it appears here with its destination, what is shared and whether it can be undone.",
+                  )}
+                />
+              ) : (
+                <div className="grid gap-3 lg:grid-cols-2">
+                  {pending.map((a) => (
+                    <ConfirmationCard key={a.id} approval={a} />
+                  ))}
+                </div>
               )}
-            />
-          ) : (
-            <div className="grid gap-3 lg:grid-cols-2">
-              {pending.map((a) => (
-                <ConfirmationCard key={a.id} approval={a} />
-              ))}
-            </div>
-          )}
-          {decided.length > 0 ? (
-            <Section title={t("Decided")} className="mt-10">
-              <div className="grid gap-3 lg:grid-cols-2">
-                {decided.map((a) => (
-                  <ConfirmationCard key={a.id} approval={a} />
+              {decided.length > 0 ? (
+                <Section title={t("Decided")} className="mt-10">
+                  <div className="grid gap-3 lg:grid-cols-2">
+                    {decided.map((a) => (
+                      <ConfirmationCard key={a.id} approval={a} />
+                    ))}
+                  </div>
+                </Section>
+              ) : null}
+            </>
+          ) : null}
+
+          {tab === "timeline" ? (
+            timeline.length === 0 ? (
+              <StateView
+                kind="empty"
+                title={t("Nothing has run yet")}
+                description={t(
+                  "Run a command and every step appears here: what Trinity intends, what needs you, what finished and what failed.",
+                )}
+                action={
+                  <Button asChild variant="secondary">
+                    <Link to="/commands">{t("Open commands")}</Link>
+                  </Button>
+                }
+              />
+            ) : (
+              <ul className="grid gap-3">
+                {timeline.map((a) => (
+                  <ActionCard key={a.id} action={a} />
                 ))}
-              </div>
+              </ul>
+            )
+          ) : null}
+
+          {statusTab ? (
+            count(statusTab) === 0 ? (
+              <StateView
+                kind="empty"
+                title={t(EMPTY[statusTab][0])}
+                description={t(EMPTY[statusTab][1])}
+              />
+            ) : (
+              <ul className="grid gap-3">
+                {executions
+                  .filter((e) => e.status === statusTab)
+                  .map((e) => (
+                    <ExecutionRow key={e.id} execution={e} />
+                  ))}
+              </ul>
+            )
+          ) : null}
+
+          {tab === "routines" ? (
+            <>
+              {!hasFeature(tier, "routines.advanced") ? (
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
+                  <span>
+                    {t("ESSENTIAL keeps up to {n} routines enabled at once.", {
+                      n: ESSENTIAL_ROUTINE_LIMIT,
+                    })}
+                  </span>
+                  <UpgradeHint feature="routines.advanced" compact />
+                </div>
+              ) : null}
+              {automations.length === 0 ? (
+                <StateView
+                  kind="empty"
+                  title={t("No routines in this context")}
+                  description={t("Start from a template or describe one in your own words.")}
+                  action={<Button onClick={() => go("templates")}>{t("Browse templates")}</Button>}
+                />
+              ) : (
+                <div className="grid gap-3">
+                  {automations.map((a) => (
+                    <AutomationCard key={a.id} automation={a} />
+                  ))}
+                </div>
+              )}
+            </>
+          ) : null}
+
+          {tab === "templates" ? (
+            <ul className="grid gap-3 sm:grid-cols-2">
+              {AUTOMATION_TEMPLATES.map((tpl) => (
+                <li key={tpl.id} className="surface flex flex-col p-5">
+                  <h3 className="text-base font-semibold">{tx(tpl.name)}</h3>
+                  <p className="mt-2 flex-1 text-sm italic leading-relaxed text-muted-foreground">
+                    “{tx(tpl.prompt)}”
+                  </p>
+                  <div className="mt-4">
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => go("builder", tx(tpl.prompt))}
+                    >
+                      {t("Use template")}
+                    </Button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+
+          {tab === "builder" ? (
+            <Gate feature="automation.builder">
+              <Builder initialPrompt={prompt} onSaved={() => go("routines")} />
+            </Gate>
+          ) : null}
+
+          {tab === "history" ? (
+            <Section title={t("Automation history")} action={<DemoTag>{t("Sample data")}</DemoTag>}>
+              {executions.length === 0 ? (
+                <StateView kind="empty" title={t("No history yet")} />
+              ) : (
+                <ul className="grid gap-3">
+                  {executions.map((e) => (
+                    <ExecutionRow key={e.id} execution={e} showStatus />
+                  ))}
+                </ul>
+              )}
             </Section>
           ) : null}
         </>
-      ) : null}
-
-      {tab === "timeline" ? (
-        timeline.length === 0 ? (
-          <StateView
-            kind="empty"
-            title={t("Nothing has run yet")}
-            description={t(
-              "Run a command and every step appears here: what Trinity intends, what needs you, what finished and what failed.",
-            )}
-            action={
-              <Button asChild variant="secondary">
-                <Link to="/commands">{t("Open commands")}</Link>
-              </Button>
-            }
-          />
-        ) : (
-          <ul className="grid gap-3">
-            {timeline.map((a) => (
-              <ActionCard key={a.id} action={a} />
-            ))}
-          </ul>
-        )
-      ) : null}
-
-      {statusTab ? (
-        count(statusTab) === 0 ? (
-          <StateView
-            kind="empty"
-            title={t(EMPTY[statusTab][0])}
-            description={t(EMPTY[statusTab][1])}
-          />
-        ) : (
-          <ul className="grid gap-3">
-            {executions
-              .filter((e) => e.status === statusTab)
-              .map((e) => (
-                <ExecutionRow key={e.id} execution={e} />
-              ))}
-          </ul>
-        )
-      ) : null}
-
-      {tab === "routines" ? (
-        <>
-          {!hasFeature(tier, "routines.advanced") ? (
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
-              <span>
-                {t("ESSENTIAL keeps up to {n} routines enabled at once.", {
-                  n: ESSENTIAL_ROUTINE_LIMIT,
-                })}
-              </span>
-              <UpgradeHint feature="routines.advanced" compact />
-            </div>
-          ) : null}
-          {automations.length === 0 ? (
-            <StateView
-              kind="empty"
-              title={t("No routines in this context")}
-              description={t("Start from a template or describe one in your own words.")}
-              action={<Button onClick={() => go("templates")}>{t("Browse templates")}</Button>}
-            />
-          ) : (
-            <div className="grid gap-3">
-              {automations.map((a) => (
-                <AutomationCard key={a.id} automation={a} />
-              ))}
-            </div>
-          )}
-        </>
-      ) : null}
-
-      {tab === "templates" ? (
-        <ul className="grid gap-3 sm:grid-cols-2">
-          {AUTOMATION_TEMPLATES.map((tpl) => (
-            <li key={tpl.id} className="surface flex flex-col p-5">
-              <h3 className="text-base font-semibold">{tx(tpl.name)}</h3>
-              <p className="mt-2 flex-1 text-sm italic leading-relaxed text-muted-foreground">
-                “{tx(tpl.prompt)}”
-              </p>
-              <div className="mt-4">
-                <Button size="sm" variant="secondary" onClick={() => go("builder", tx(tpl.prompt))}>
-                  {t("Use template")}
-                </Button>
-              </div>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-
-      {tab === "builder" ? (
-        <Gate feature="automation.builder">
-          <Builder initialPrompt={prompt} onSaved={() => go("routines")} />
-        </Gate>
-      ) : null}
-
-      {tab === "history" ? (
-        <Section title={t("Automation history")} action={<DemoTag>{t("Sample data")}</DemoTag>}>
-          {executions.length === 0 ? (
-            <StateView kind="empty" title={t("No history yet")} />
-          ) : (
-            <ul className="grid gap-3">
-              {executions.map((e) => (
-                <ExecutionRow key={e.id} execution={e} showStatus />
-              ))}
-            </ul>
-          )}
-        </Section>
-      ) : null}
+      )}
     </>
   );
 }

@@ -10,6 +10,8 @@ import { commandById } from "@/domain/commands";
 import { featuresIntroducedBy, TIER_ORDER, TIER_PRICE, tierRank } from "@/domain/entitlements";
 import { personalize } from "@/domain/personalization";
 import { useI18n } from "@/i18n";
+import { LiveAccess } from "@/integrations/LiveAccess";
+import { connectLive } from "@/integrations/live/adapter";
 import { ProviderCards } from "@/integrations/ProviderCards";
 import { TIER_NAME } from "@/licensing/Gate";
 import { cn } from "@/lib/utils";
@@ -365,6 +367,7 @@ export function Onboarding({ step, onStep }: { step: number; onStep: (step: numb
   const tier = useApp((s) => s.license.tier);
   const accountReady = customer.name.trim().length > 0 && EMAIL.test(customer.email);
   const [showTuning, setShowTuning] = useState(false);
+  const [showAccess, setShowAccess] = useState(false);
   const name = assistant.name.trim() || "Trinity";
 
   const back = () => onStep(Math.max(1, step - 1));
@@ -400,24 +403,40 @@ export function Onboarding({ step, onStep }: { step: number; onStep: (step: numb
             )}
           </p>
           <div className="mt-10 grid w-full max-w-xs gap-3">
-            <Button
-              size="lg"
-              onClick={() => {
-                services.analytics.track("onboarding_started");
-                onStep(2);
-              }}
-            >
-              {t("Create my assistant")}
-            </Button>
-            <Button size="lg" variant="ghost" onClick={() => onStep(2)}>
-              {t("Sign in")}
-            </Button>
+            {showAccess ? (
+              <>
+                <LiveAccess
+                  onAuthenticated={async () => {
+                    if (!(await connectLive())) throw new Error("authentication_required");
+                  }}
+                />
+                <Button variant="ghost" onClick={() => setShowAccess(false)}>
+                  {t("Back")}
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button size="lg" onClick={() => setShowAccess(true)}>
+                  {t("Activate or sign in")}
+                </Button>
+                <Button
+                  size="lg"
+                  variant="ghost"
+                  onClick={() => {
+                    services.analytics.track("onboarding_started");
+                    onStep(2);
+                  }}
+                >
+                  {t("Explore the demonstration")}
+                </Button>
+              </>
+            )}
           </div>
         </main>
         <footer className="pb-safe">
           <p className="pb-5 text-center text-xs leading-relaxed text-muted-foreground">
             {t(
-              "Frontend demonstration. Intelligence, payments and integrations are simulated and clearly labelled.",
+              "Already purchased? Activate your secure workspace. The optional demonstration uses simulated data.",
             )}
           </p>
         </footer>
