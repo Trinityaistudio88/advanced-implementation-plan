@@ -9,6 +9,7 @@ import type { TrinityAction } from "@/domain/actions";
 import type { AutomationDraft } from "@/domain/automation-parser";
 import type { EventType } from "@/domain/events";
 import type { Order, PackId } from "@/domain/pricing";
+import type { KnowledgeResult } from "@/domain/knowledge-search";
 import type { ActiveContext } from "@/domain/context";
 import type {
   ActionApproval,
@@ -71,10 +72,7 @@ export interface AssistantService {
   }): Promise<Message | null>;
   /** Live-only server search and refresh. */
   refreshHistory?(): Promise<void>;
-  searchWorkspace?(
-    query: string,
-    scope: string,
-  ): Promise<{ kind: string; id: string; title: string }[]>;
+  searchWorkspace?(query: string, scope: string): Promise<KnowledgeResult[]>;
   startConversation(): string;
   openConversation(id: string | null): void;
   deleteConversation(id: string): void;

@@ -3,6 +3,9 @@ import { expect, test } from "bun:test";
 import { operations } from "./operations";
 import { conversations } from "./conversations";
 import { search } from "./search";
+import { scoped } from "./gateway";
+import { plugins } from "./plugins";
+import { commissioningReport } from "./preflight";
 import { inferencePorts, intelligence } from "./intelligence";
 import { routeIntelligence } from "../../src/server/intelligence-router.server";
 import type { RoutableModel } from "../../src/domain/intelligence-router";
@@ -274,4 +277,80 @@ test("persistent chat isolates tenants and scopes, uses stored history, rejects 
   expect((await conversations(db, remove, a, "/v1/conversations"))?.status).toBe(200);
   expect((await read(a, "personal")).status).toBe(404);
   expect((await (await lookup(a, "personal")).json()).results).toHaveLength(0);
+});
+
+test("concept-aware search ranks exact titles, finds Spanish artifact content, and isolates shared scope", async () => {
+  const a = await fixture(),
+    b = await fixture();
+  const add = (who: typeof a, name: string, content: string) =>
+    scoped(db, who, async (tx) => {
+      const [r] =
+        await tx`INSERT INTO artifacts(customer_id,workspace_id,name,mime) VALUES(${who.customer_id},${who.workspace_id},${name},'text/plain') RETURNING id`;
+      await tx`INSERT INTO artifact_versions(artifact_id,customer_id,workspace_id,version,content,sha256,source) VALUES(${r.id},${who.customer_id},${who.workspace_id},1,${content},'fixture','fixture')`;
+      return r.id;
+    });
+  const exact = await add(a, "Invoice customer", "Exact title");
+  const related = await add(a, "Monthly notes", "La factura del cliente está lista.");
+  const other = await add(b, "Other organization", "Invoice customer");
+  const query = async (who: typeof a, scope: string) =>
+    (await search(db, request("/v1/search", { q: "invoice customer", scope }), who, "/v1/search"))!;
+  const result = await query(a, "workspace");
+  expect(result.status).toBe(200);
+  const { results } = await result.json();
+  expect(results.map((r: { id: string }) => r.id)).toEqual([exact, related]);
+  expect(results[0].match).toBe("exact");
+  expect(results[1].match).toBe("related");
+  expect((await (await query(a, "personal")).json()).results).toHaveLength(0);
+  expect(
+    (await (await query(b, "workspace")).json()).results.map((r: { id: string }) => r.id),
+  ).toEqual([other]);
+  await scoped(db, a, async (tx) => {
+    await tx`UPDATE artifacts SET archived_at=now() WHERE id=${related}`;
+  });
+  expect((await (await query(a, "workspace")).json()).results).toHaveLength(1);
+});
+
+test("curated catalog requires ordinary manifest review and install never starts an action", async () => {
+  const a = await fixture(),
+    b = await fixture();
+  const call = async (who: typeof a, path: string, body?: object) =>
+    (await plugins(db, request(path, body), who, path))!;
+  const catalog = await (await call(a, "/v1/plugins/catalog")).json();
+  expect(catalog.packages).toHaveLength(5);
+  const { manifest } = catalog.packages[0];
+  expect((await call(a, "/v1/plugins", { manifest, permissions: [] })).status).toBe(409);
+  const review = await (await call(a, "/v1/plugins/inspect", { manifest })).json();
+  expect(review.execution).toBe("declarative_only");
+  expect(
+    (await call(b, "/v1/plugins", { manifest, permissions: [], reviewDigest: review.reviewDigest }))
+      .status,
+  ).toBe(409);
+  // The fixture uses default unsigned trust; a restrictive operator policy still wins.
+  expect(
+    (await call(a, "/v1/plugins", { manifest, permissions: [], reviewDigest: review.reviewDigest }))
+      .ok,
+  ).toBe(true);
+  const after = await (await call(a, "/v1/plugins/catalog")).json();
+  expect(after.packages[0].installed).toBe(true);
+  expect((await (await call(b, "/v1/plugins/catalog")).json()).packages[0].installed).toBe(false);
+  await scoped(db, a, async (tx) => {
+    expect(await tx`SELECT id FROM workflow_runs`).toHaveLength(0);
+    expect(await tx`SELECT id FROM actions`).toHaveLength(0);
+  });
+});
+
+test("commissioning report separates local readiness from live certification", () => {
+  const failed = commissioningReport(
+    [{ name: "schema", ok: false, required: true }],
+    new Date("2027-01-01T00:00:00Z"),
+  );
+  expect(failed.readyForAuthorizedSmokeTests).toBe(false);
+  const report = commissioningReport([
+    { name: "schema", ok: true, required: true },
+    { name: "push", ok: false, required: false },
+  ]);
+  expect(report.readyForAuthorizedSmokeTests).toBe(true);
+  expect(report.liveProviderCallsVerified).toBe(false);
+  expect(report.livePurchasesVerified).toBe(false);
+  expect(report.physicalDevicesVerified).toBe(false);
 });

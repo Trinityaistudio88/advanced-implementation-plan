@@ -6,6 +6,7 @@ import { ConversationView } from "@/assistant/Conversation";
 import { useAssistant } from "@/assistant/useAssistant";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import type { KnowledgeResult } from "@/domain/knowledge-search";
 import {
   Sheet,
   SheetContent,
@@ -411,9 +412,7 @@ function HistorySheet({
   const history = inScope(conversations, scope).filter((c) => c.messages.length > 0);
   const [query, setQuery] = useState("");
   const [shared, setShared] = useState(false);
-  const [results, setResults] = useState<{ kind: string; id: string; title: string }[] | null>(
-    null,
-  );
+  const [results, setResults] = useState<KnowledgeResult[] | null>(null);
   const [searchError, setSearchError] = useState(false);
   const [searchBusy, setSearchBusy] = useState(false);
   const searchEpoch = useRef(0);
@@ -478,6 +477,9 @@ function HistorySheet({
             <label className="text-sm font-medium" htmlFor="workspace-search">
               {t("Search your workspace")}
             </label>
+            <p className="text-xs text-muted-foreground">
+              {t("Search related English and Spanish terms, even when the wording is different.")}
+            </p>
             <Input
               id="workspace-search"
               value={query}
@@ -520,7 +522,12 @@ function HistorySheet({
                 {results.map((r) => (
                   <li key={r.kind + r.id} className="rounded-xl border border-border p-3">
                     <span className="block text-xs text-muted-foreground">
-                      {kinds[r.kind] ?? r.kind}
+                      {kinds[r.kind] ?? r.kind}{" "}
+                      {r.match === "related"
+                        ? " · " + t("Related concept")
+                        : r.match === "content"
+                          ? " · " + t("Matched content")
+                          : ""}
                     </span>
                     {r.kind === "conversation" ? (
                       <button

@@ -282,9 +282,7 @@ const assistant: Services["assistant"] = {
     }));
   },
   async searchWorkspace(query, scope) {
-    const result = await callApi(
-      "search?q=" + encodeURIComponent(query) + "&scope=" + encodeURIComponent(scope),
-    );
+    const result = await callApi("search", { q: query, scope });
     return result.results;
   },
   startConversation() {
