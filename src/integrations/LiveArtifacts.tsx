@@ -68,14 +68,16 @@ export function LiveArtifacts() {
   };
   const download = () => save(form.content, form.mime, artifactFileName(form.name, form.mime));
   const exportAs = form.mime === "text/csv" ? "xlsx" : form.mime === "text/html" ? null : "docx";
-  const downloadOffice = (kind: "docx" | "xlsx") =>
+  const downloadOffice = (kind: "docx" | "xlsx" | "pptx") =>
     void run(async () => {
       // Loaded on demand: most visits never export.
-      const { OFFICE_TYPES, toDocx, toXlsx } = await import("@/domain/office");
+      const { OFFICE_TYPES, toDocx, toPptx, toXlsx } = await import("@/domain/office");
       const data =
         kind === "xlsx"
           ? toXlsx(parseCsv(form.content))
-          : toDocx(form.content, form.mime !== "text/markdown");
+          : kind === "pptx"
+            ? toPptx(form.content)
+            : toDocx(form.content, form.mime !== "text/markdown");
       save(
         data as Uint8Array<ArrayBuffer>,
         OFFICE_TYPES[kind],
@@ -250,6 +252,16 @@ export function LiveArtifacts() {
               onClick={() => downloadOffice(exportAs)}
             >
               {exportAs === "docx" ? t("Download as Word") : t("Download as Excel")}
+            </Button>
+          )}
+          {form.mime === "text/markdown" && (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy || !form.content}
+              onClick={() => downloadOffice("pptx")}
+            >
+              {t("Download as slides")}
             </Button>
           )}
           <Button size="sm" variant="outline" disabled={!form.content} onClick={share}>

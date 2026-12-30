@@ -2367,4 +2367,6 @@ export const es: Record<string, string> = {
   "Source files read: {read} of {eligible}.": "Archivos de código leídos: {read} de {eligible}.",
   "This is a pattern search, not an audit. It cannot show that code is safe.":
     "Es una búsqueda de patrones, no una auditoría. No puede demostrar que el código sea seguro.",
+  "Download as slides": "Descargar como diapositivas",
+  "Print or save as PDF": "Imprimir o guardar como PDF",
 };

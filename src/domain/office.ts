@@ -9,6 +9,7 @@ import { unified } from "unified";
 export const OFFICE_TYPES = {
   docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
 } as const;
 
 /** Excel refuses a longer cell. */
@@ -34,7 +35,12 @@ const rels = (list: [type: string, target: string][]) =>
     )
     .join("")}</Relationships>`;
 
-function pack(main: string, parts: Record<string, [xml: string, type: string]>, own: string) {
+function pack(
+  main: string,
+  parts: Record<string, [xml: string, type: string]>,
+  own: string,
+  links: Record<string, string> = {},
+) {
   const types = `${HEAD}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>${Object.entries(
     parts,
   )
@@ -48,6 +54,7 @@ function pack(main: string, parts: Record<string, [xml: string, type: string]>, 
     "[Content_Types].xml": strToU8(types),
     "_rels/.rels": strToU8(rels([["officeDocument", main]])),
     [`${folder}/_rels/${file}.rels`]: strToU8(own),
+    ...Object.fromEntries(Object.entries(links).map(([path, xml]) => [path, strToU8(xml)])),
     ...Object.fromEntries(Object.entries(parts).map(([path, [xml]]) => [path, strToU8(xml)])),
   });
 }
@@ -281,5 +288,170 @@ export function toXlsx(rows: string[][]): Uint8Array {
       ["worksheet", "worksheets/sheet1.xml"],
       ["styles", "styles.xml"],
     ]),
+  );
+}
+
+/* PowerPoint */
+
+const P =
+  'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"';
+/** What fits on one slide at the sizes used here; more continues on the next. */
+const SLIDE_LINES = 10;
+const LINE_CHARS = 70;
+
+interface Line {
+  text: string;
+  level: number;
+}
+interface Slide {
+  title: string;
+  lines: Line[];
+}
+
+const words = (node: unknown): string => {
+  const n = node as { value?: string; alt?: string; type?: string; children?: unknown[] };
+  if (n.type === "break") return " ";
+  return n.value ?? n.alt ?? (n.children ?? []).map(words).join("");
+};
+
+function lines(node: RootContent, level = 0): Line[] {
+  switch (node.type) {
+    case "list":
+      return node.children.flatMap((item) =>
+        item.children.flatMap((child) => lines(child, child.type === "list" ? level + 1 : level)),
+      );
+    case "blockquote":
+      return node.children.flatMap((child) => lines(child, level));
+    case "table":
+      return node.children.map((row) => ({ text: row.children.map(words).join(" | "), level }));
+    case "code":
+      return node.value.split("\n").map((text) => ({ text, level }));
+    default:
+      return [{ text: words(node).replace(/\n/g, " "), level }];
+  }
+}
+
+/** A heading of level one or two, or a rule, starts a slide. */
+function slides(content: string): Slide[] {
+  const out: Slide[] = [];
+  let current: Slide = { title: "", lines: [] };
+  const push = () => {
+    if (current.title || current.lines.length) out.push(current);
+  };
+  for (const node of unified().use(remarkParse).use(remarkGfm).parse(content).children) {
+    if ((node.type === "heading" && node.depth <= 2) || node.type === "thematicBreak") {
+      push();
+      current = { title: node.type === "heading" ? words(node) : "", lines: [] };
+    } else current.lines.push(...lines(node));
+  }
+  push();
+  return out.flatMap((slide) => {
+    const pages: Line[][] = [[]];
+    let used = 0;
+    for (const line of slide.lines) {
+      const height = Math.max(1, Math.ceil(line.text.length / LINE_CHARS));
+      if (used && used + height > SLIDE_LINES) {
+        pages.push([]);
+        used = 0;
+      }
+      pages[pages.length - 1]!.push(line);
+      used += height;
+    }
+    return pages.map((page) => ({ title: slide.title, lines: page }));
+  });
+}
+
+const tree = (shapes: string) =>
+  `<p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>${shapes}</p:spTree></p:cSld>`;
+
+function shape(id: number, kind: "title" | "body", y: number, height: number, text: string) {
+  return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${kind}"/><p:cNvSpPr/><p:nvPr><p:ph type="${kind}"${kind === "body" ? ' idx="1"' : ""}/></p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="457200" y="${y}"/><a:ext cx="8229600" cy="${height}"/></a:xfrm></p:spPr><p:txBody><a:bodyPr wrap="square"><a:normAutofit/></a:bodyPr><a:lstStyle/>${text}</p:txBody></p:sp>`;
+}
+
+const textLine = (text: string, size: number, props = "") =>
+  `<a:p>${props}<a:r><a:rPr lang="en-US" sz="${size}"/><a:t>${esc(text)}</a:t></a:r></a:p>`;
+
+function theme() {
+  const color = (name: string, value: string) =>
+    `<a:${name}><a:srgbClr val="${value}"/></a:${name}>`;
+  const colors = [
+    ["dk1", "000000"],
+    ["lt1", "FFFFFF"],
+    ["dk2", "1F2937"],
+    ["lt2", "F3F4F6"],
+    ["accent1", "2563EB"],
+    ["accent2", "059669"],
+    ["accent3", "D97706"],
+    ["accent4", "DC2626"],
+    ["accent5", "7C3AED"],
+    ["accent6", "0891B2"],
+    ["hlink", "2563EB"],
+    ["folHlink", "7C3AED"],
+  ]
+    .map(([name, value]) => color(name!, value!))
+    .join("");
+  const font = '<a:latin typeface="Calibri"/><a:ea typeface=""/><a:cs typeface=""/>';
+  const fill = '<a:solidFill><a:schemeClr val="phClr"/></a:solidFill>';
+  const three = (one: string) => one.repeat(3);
+  return `${HEAD}<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="Plain"><a:themeElements><a:clrScheme name="Plain">${colors}</a:clrScheme><a:fontScheme name="Plain"><a:majorFont>${font}</a:majorFont><a:minorFont>${font}</a:minorFont></a:fontScheme><a:fmtScheme name="Plain"><a:fillStyleLst>${three(fill)}</a:fillStyleLst><a:lnStyleLst>${three(`<a:ln w="9525">${fill}</a:ln>`)}</a:lnStyleLst><a:effectStyleLst>${three("<a:effectStyle><a:effectLst/></a:effectStyle>")}</a:effectStyleLst><a:bgFillStyleLst>${three(fill)}</a:bgFillStyleLst></a:fmtScheme></a:themeElements></a:theme>`;
+}
+
+/** Markdown as a slide deck: one slide per section, plain layout. */
+export function toPptx(content: string): Uint8Array {
+  const deck = slides(content);
+  if (!deck.length) deck.push({ title: "", lines: [] });
+  const layoutLink = rels([["slideLayout", "../slideLayouts/slideLayout1.xml"]]);
+  const parts: Record<string, [string, string]> = {};
+  const links: Record<string, string> = {
+    "ppt/slideMasters/_rels/slideMaster1.xml.rels": rels([
+      ["slideLayout", "../slideLayouts/slideLayout1.xml"],
+      ["theme", "../theme/theme1.xml"],
+    ]),
+    "ppt/slideLayouts/_rels/slideLayout1.xml.rels": rels([
+      ["slideMaster", "../slideMasters/slideMaster1.xml"],
+    ]),
+  };
+  deck.forEach((slide, i) => {
+    const body = slide.lines
+      .map((l) => {
+        const level = Math.min(l.level, 4);
+        return textLine(
+          l.text,
+          2000 - level * 200,
+          `<a:pPr marL="${342900 * (level + 1)}" lvl="${level}" indent="-342900"><a:buChar char="•"/></a:pPr>`,
+        );
+      })
+      .join("");
+    parts[`ppt/slides/slide${i + 1}.xml`] = [
+      `${HEAD}<p:sld ${P}>${tree(
+        shape(2, "title", 274638, 1143000, textLine(slide.title, 3200)) +
+          shape(3, "body", 1600200, 4525963, body || "<a:p/>"),
+      )}</p:sld>`,
+      "presentationml.slide",
+    ];
+    links[`ppt/slides/_rels/slide${i + 1}.xml.rels`] = layoutLink;
+  });
+  const ids = deck.map((_, i) => `<p:sldId id="${256 + i}" r:id="rId${i + 2}"/>`).join("");
+  parts["ppt/presentation.xml"] = [
+    `${HEAD}<p:presentation ${P} xmlns:r="${REL}"><p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rId1"/></p:sldMasterIdLst><p:sldIdLst>${ids}</p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/><p:notesSz cx="6858000" cy="9144000"/></p:presentation>`,
+    "presentationml.presentation.main",
+  ];
+  parts["ppt/slideMasters/slideMaster1.xml"] = [
+    `${HEAD}<p:sldMaster ${P} xmlns:r="${REL}">${tree("")}<p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/><p:sldLayoutIdLst><p:sldLayoutId id="2147483649" r:id="rId1"/></p:sldLayoutIdLst></p:sldMaster>`,
+    "presentationml.slideMaster",
+  ];
+  parts["ppt/slideLayouts/slideLayout1.xml"] = [
+    `${HEAD}<p:sldLayout ${P} type="obj">${tree("")}</p:sldLayout>`,
+    "presentationml.slideLayout",
+  ];
+  parts["ppt/theme/theme1.xml"] = [theme(), "theme"];
+  return pack(
+    "ppt/presentation.xml",
+    parts,
+    rels([
+      ["slideMaster", "slideMasters/slideMaster1.xml"],
+      ...deck.map((_, i): [string, string] => ["slide", `slides/slide${i + 1}.xml`]),
+    ]),
+    links,
   );
 }

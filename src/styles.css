@@ -296,3 +296,23 @@
     display: none;
   }
 }
+
+/* Printing a single document (see DocumentPreview): everything else steps aside. */
+#print-root {
+  display: none;
+}
+@media print {
+  body:has(> #print-root) > :not(#print-root) {
+    display: none !important;
+  }
+  #print-root {
+    display: block;
+    background: #fff;
+    color: #000;
+  }
+  #print-root > * {
+    max-height: none !important;
+    overflow: visible !important;
+    border: 0 !important;
+  }
+}
