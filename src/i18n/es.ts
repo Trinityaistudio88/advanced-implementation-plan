@@ -2407,4 +2407,31 @@ export const es: Record<string, string> = {
   "Publisher signature verified": "Firma del editor verificada",
   "Unsigned package — publisher not verified.": "Paquete sin firma: editor no verificado.",
   "Publisher verification blocked": "Verificación del editor bloqueada",
+  "Local commands are not run": "No se ejecutan comandos locales",
+  "Requires a public HTTPS URL without a query or fragment":
+    "Requiere una URL HTTPS pública sin consulta ni fragmento",
+  "Unsupported server settings": "Configuración del servidor no compatible",
+  "Only a literal bearer token is supported": "Solo se admite un token bearer literal",
+  "Invalid connection name": "Nombre de conexión no válido",
+  "Duplicate connection entry": "Entrada de conexión duplicada",
+  "Disabled in the supplied configuration": "Desactivado en la configuración suministrada",
+  "MCP connection import": "Importación de conexiones MCP",
+  "Paste up to 20 remote MCP servers. Review connections before saving them. Do not include passwords or credentials in URLs.":
+    "Pega hasta 20 servidores MCP remotos. Revisa las conexiones antes de guardarlas. No incluyas contraseñas ni credenciales en las URL.",
+  "Review connections": "Revisar conexiones",
+  "The configuration is invalid, empty or too large.":
+    "La configuración no es válida, está vacía o es demasiado grande.",
+  "Select the servers to save. Tool access stays disabled until you discover and approve tools separately.":
+    "Selecciona los servidores para guardar. El acceso a las herramientas permanece desactivado hasta que las descubras y apruebes por separado.",
+  "Bearer token supplied (hidden)": "Token bearer suministrado (oculto)",
+  "No credential supplied": "Sin credenciales suministradas",
+  "Unnamed server": "Servidor sin nombre",
+  "Save selected connections": "Guardar conexiones seleccionadas",
+  "Saving selected connections…": "Guardando conexiones seleccionadas…",
+  "Connection import results": "Resultados de importación de conexiones",
+  "Saved — discovery pending": "Guardado: descubrimiento pendiente",
+  "Already saved — unchanged": "Ya guardado: sin cambios",
+  "Not confirmed — check existing connections before retrying":
+    "Sin confirmar: revisa las conexiones existentes antes de reintentar",
+  "Not attempted": "No intentado",
 };

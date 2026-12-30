@@ -336,6 +336,12 @@ async function saveConnection(tx: SQL, who: OperationIdentity, tier: Tier, body:
   if (provider === "mcp") {
     const target = publicUrl(url, ["https:"]);
     if (!target) return json("invalid_connection", 400);
+    if (body["importReview"] === true) {
+      if (target.search || target.hash) return json("invalid_connection", 400);
+      const [existing] =
+        await tx`SELECT id FROM mcp_connections WHERE kind='mcp' AND lower(name)=lower(${name.trim()}) AND url=${target.href} LIMIT 1`;
+      if (existing) return json("connection_exists", 409);
+    }
     return storeConnection(tx, who, tier, {
       kind: "mcp",
       name: name.trim(),

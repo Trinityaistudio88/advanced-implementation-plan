@@ -899,3 +899,25 @@ test("Hermes admission is restricted, explicitly confirmed and not remote comple
     else Bun.env["TRINITY_HERMES_START_ENDPOINT"] = oldEndpoint;
   }
 });
+
+test("reviewed MCP import does not duplicate or overwrite an existing connection", async () => {
+  const who = await fixture();
+  const input = {
+    provider: "mcp",
+    name: "Reviewed server",
+    url: "https://mcp.example.com/mcp",
+    token: "",
+    importReview: true,
+  };
+  const first = await call(actions, who, "actions/connections", input);
+  expect(first.status).toBe(201);
+  expect(first.body.code).toBe("pending");
+  const duplicate = await call(actions, who, "actions/connections", {
+    ...input,
+    name: "reviewed server",
+  });
+  expect(duplicate.status).toBe(409);
+  expect(duplicate.body.code).toBe("connection_exists");
+  const other = await fixture();
+  expect((await call(actions, other, "actions/connections", input)).status).toBe(201);
+});
