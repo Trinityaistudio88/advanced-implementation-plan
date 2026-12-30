@@ -4,6 +4,9 @@
  */
 import { workerHealth } from "./health";
 import { workerDatabase } from "./tenant-loop";
+import { inferenceConfiguration } from "./gateway";
+import { vaultConfig } from "./connections";
+import { priceFor } from "./budget";
 
 export interface Check {
   name: string;
@@ -15,13 +18,35 @@ export function settingChecks(env: Record<string, string | undefined>): Check[] 
   const has = (...keys: string[]) => keys.every((k) => !!env[k]);
   const https = (key: string) => !!env[key]?.startsWith("https://");
   const check = (name: string, ok: boolean, required = false) => ({ name, ok, required });
+  const gateway = inferenceConfiguration(env);
+  const vault = vaultConfig(env);
+  const gatewayRequested = !!(
+    env["TRINITY_INFERENCE_URL"] ||
+    env["TRINITY_INFERENCE_TOKEN"] ||
+    env["TRINITY_INFERENCE_MODEL"] ||
+    env["TRINITY_INFERENCE_MODELS_JSON"]
+  );
+  const modelIds = [
+    ...(gateway?.models ?? []),
+    ...Object.entries(vault?.models ?? {}).flatMap(([provider, models]) =>
+      models.map((model) => "byok/" + provider + "/" + model),
+    ),
+  ];
   return [
     check("app_address", https("PUBLIC_APP_URL"), true),
     check("sign_in_email", https("AUTH_DELIVERY_URL") && has("AUTH_DELIVERY_TOKEN"), true),
     check("secret_vault", /^[0-9a-f]{64}$/i.test(env["TRINITY_BYOK_VAULT_KEY"] ?? ""), true),
     check("stripe_test", has("STRIPE_TEST_SECRET", "STRIPE_TEST_WEBHOOK_SECRET")),
     check("stripe_prices", has("STRIPE_TEST_PRICE_IDS_JSON")),
-    check("model_prices_for_money_limits", has("TRINITY_MODEL_PRICES_JSON")),
+    check("gateway_configuration", !!gateway, gatewayRequested),
+    check("provider_vault_configuration", !!vault, !!env["TRINITY_BYOK_VAULT_KEY"]),
+    check("model_catalog_configured", modelIds.length > 0),
+    check(
+      "model_prices_for_money_limits",
+      modelIds.length > 0 &&
+        modelIds.every((model) => priceFor(model, env["TRINITY_MODEL_PRICES_JSON"]) !== null),
+      modelIds.length > 0,
+    ),
     check("push", has("TRINITY_PUSH_VAPID_PUBLIC", "TRINITY_PUSH_VAPID_PRIVATE")),
     check("notice_email", https("NOTIFY_DELIVERY_URL") && has("NOTIFY_DELIVERY_TOKEN")),
     check("metrics", (env["TRINITY_METRICS_TOKEN"]?.length ?? 0) >= 32),

@@ -23,7 +23,7 @@ secret. Replacing the keys means every device has to turn notifications on again
 
 Apply `studio-schema.sql` again and then `guardian-schema.sql` once, after the other schema files, on an existing database:
 
-`docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f /opt/trinity-one/studio-schema.sql -f /opt/trinity-one/guardian-schema.sql'`
+`docker compose exec -T database sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f /opt/trinity-one/studio-schema.sql -f /opt/trinity-one/guardian-schema.sql'`
 
 Both only add tables, columns and indexes. Push devices registered before the upgrade stay quiet until their
 owner opens the app while signed in. Lock-screen messages show a count, never titles.
@@ -33,3 +33,7 @@ owner opens the app while signed in. Lock-screen messages show a count, never ti
 Each address can hold three links at a time. Requests for addresses without an account also share
 `TRINITY_NEW_SIGNINS_PER_HOUR` (default 30), so strangers cannot run up mail costs. When the ceiling
 is reached they get the same answer and no mail. Invitations sent after a purchase are not limited.
+
+## Model-cost commissioning
+
+Enter operator-reviewed USD-per-million-token prices in `TRINITY_MODEL_PRICES_JSON` using exact gateway IDs and `byok/provider/model` for customer-owned models. Compose forwards this JSON only to the API and inference mission worker. A configured model with a missing or invalid rate is reported as a required preflight failure; it is never assumed free to satisfy a monetary ceiling. Explicit zero rates are allowed only when the operator verified that cost. This change does not enable a provider, alter a budget, initiate inference or add paid credits.

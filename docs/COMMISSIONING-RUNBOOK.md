@@ -38,3 +38,6 @@ For every test below record UTC date, tester, actual hardware, OS/browser versio
 | Native OS control | NOT IMPLEMENTED | NOT IMPLEMENTED | NOT IMPLEMENTED |
 
 No native device companion should dispatch commands until pairing, per-device consent, authenticated capabilities, revocation, approval enforcement and bounded evidence handling are implemented and tested. A device session does not grant remote-control authority.
+
+## Model-price gate
+Preflight requires an operator-reviewed price entry for each configured gateway and BYOK model. Missing or invalid entries fail the readiness gate rather than reporting that the environment is commissioned. The price file is configuration, not live billing evidence. Keep test-credit packing disabled until approved; no provider request is made by this check.
