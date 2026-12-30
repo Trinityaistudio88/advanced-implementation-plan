@@ -5,7 +5,8 @@ import { formatRelative, useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { NotificationPreferences } from "@/notifications/NotificationPreferences";
 import { services } from "@/services";
-import { useApp } from "@/store/store";
+import { LiveInbox } from "@/notifications/LiveInbox";
+import { useApp, useLive } from "@/store/store";
 
 export const Route = createFileRoute("/notifications")({
   head: () => ({
@@ -30,6 +31,11 @@ export const Route = createFileRoute("/notifications")({
 });
 
 function Notifications() {
+  const live = useLive();
+  return live ? <LiveInbox /> : <DemoNotifications />;
+}
+
+function DemoNotifications() {
   const { t, tx, lang } = useI18n();
   const notifications = useApp((s) => s.notifications);
   const unread = notifications.some((n) => !n.read);

@@ -13,3 +13,5 @@ export const services = new Proxy(demoServices, {
 export type { Services, Result } from "./contracts";
 
 export { liveOperations } from "@/integrations/live/operations";
+
+export { liveInbox, INBOX_CHANGED } from "@/integrations/live/inbox";

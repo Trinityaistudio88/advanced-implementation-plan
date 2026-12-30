@@ -12,9 +12,11 @@ import { useI18n } from "@/i18n";
 export function LiveInboxPreferences({
   saved,
   emailAvailable,
+  busy = false,
   onSave,
 }: {
   emailAvailable?: boolean | undefined;
+  busy?: boolean;
   saved: InboxPreferences;
   onSave: (next: InboxPreferences) => void;
 }) {
@@ -68,7 +70,7 @@ export function LiveInboxPreferences({
       <Button
         size="sm"
         variant="outline"
-        disabled={!parseInbox(draft)}
+        disabled={busy || !parseInbox(draft)}
         onClick={() => onSave(draft)}
       >
         {t("Save preferences")}

@@ -2,7 +2,8 @@ import { createFileRoute } from "@tanstack/react-router";
 import { PageHeader, Pill, StateView } from "@/design-system/ui";
 import { activeScope, inScope } from "@/domain/context";
 import { formatRelative, useI18n } from "@/i18n";
-import { useApp } from "@/store/store";
+import { LiveActivity } from "@/notifications/LiveActivity";
+import { useApp, useLive } from "@/store/store";
 
 export const Route = createFileRoute("/activity")({
   head: () => ({
@@ -25,6 +26,11 @@ export const Route = createFileRoute("/activity")({
 });
 
 function Activity() {
+  const live = useLive();
+  return live ? <LiveActivity /> : <DemoActivity />;
+}
+
+function DemoActivity() {
   const { t, tx, lang } = useI18n();
   const scope = useApp((s) => activeScope(s.context));
   const activity = inScope(

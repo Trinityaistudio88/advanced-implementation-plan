@@ -52,6 +52,15 @@ test("scheduled routine persists, obeys license/approval, runs exactly once acro
   expect((await processWorkspace(db, a, time)).runs).toBe(0);
   const snapshot = await (await call(a, "")).json();
   expect(snapshot.runs).toHaveLength(1);
+  const activity = await automation(
+    db,
+    request("/v1/automation/activity?scope=business"),
+    a,
+    "/v1/automation/activity",
+  );
+  expect((await activity!.json()).runs.map((r: { title: string }) => r.title)).toEqual([
+    "Operations briefing",
+  ]);
   expect(snapshot.notifications).toHaveLength(1);
   expect(Date.parse(snapshot.schedules[0].next_at)).toBeGreaterThan(time.getTime());
   expect((await (await call(b, "")).json()).notifications).toHaveLength(0);
@@ -91,4 +100,124 @@ test("approved personal reminder produces a single inbox notification even after
   expect(snapshot.notifications).toHaveLength(1);
   expect(snapshot.notifications[0].title).toBe("review notes");
   expect(await db`SELECT id FROM workspace_notifications`).toHaveLength(0);
+});
+
+test("scoped inbox honors held notices, license, pause and tenant identity on list, count and bulk read", async () => {
+  const a = await fixture(),
+    b = await fixture(),
+    essential = await fixture("essential");
+  const now = new Date();
+  const time = (offset: number) =>
+    new Date(now.getTime() + offset * 60000).toISOString().slice(11, 16);
+  expect(
+    (
+      await call(a, "/preferences", {
+        timezone: "UTC",
+        quietStart: time(-60),
+        quietEnd: time(60),
+        digestAt: null,
+        emailAfterHours: 0,
+      })
+    ).status,
+  ).toBe(200);
+  const seed = async (
+    who: Awaited<ReturnType<typeof fixture>>,
+    scope: string,
+    title: string,
+    held: boolean,
+  ) => {
+    return db.begin(async (tx) => {
+      await tx`SELECT set_config('trinity.customer_id',${who.customer_id},true),set_config('trinity.workspace_id',${who.workspace_id},true)`;
+      const [n] =
+        await tx`INSERT INTO workspace_notifications(customer_id,workspace_id,scope,source_key,title,body,created_at)
+        VALUES(${who.customer_id},${who.workspace_id},${scope},${crypto.randomUUID()},${title},'Test',${new Date(now.getTime() - (held ? 0 : 120 * 60000)).toISOString()})
+        RETURNING id`;
+      return n.id as string;
+    });
+  };
+  const personal = await seed(a, "personal", "Released personal", false);
+  const held = await seed(a, "personal", "Held personal", true);
+  const business = await seed(a, "business", "Released business", false);
+  await seed(b, "personal", "Other account", false);
+  const get = async (who: Awaited<ReturnType<typeof fixture>>, subpath: string, scope: string) =>
+    (await automation(
+      db,
+      request("/v1/automation/" + subpath + "?scope=" + scope),
+      who,
+      "/v1/automation/" + subpath,
+    ))!;
+  const snapshot = await (await get(a, "inbox", "personal")).json();
+  expect(snapshot.notifications.map((n: { id: string }) => n.id)).toEqual([personal]);
+  expect(snapshot.unread).toBe(1);
+  expect(snapshot.held).toBe(1);
+  expect((await (await get(a, "inbox/count", "business")).json()).unread).toBe(1);
+  expect((await get(essential, "inbox", "business")).status).toBe(403);
+  expect((await get(a, "inbox", "all")).status).toBe(400);
+  expect((await call(b, "/inbox/read", { scope: "personal", id: personal })).status).toBe(404);
+  expect((await call(a, "/inbox/read", { scope: "personal", id: business })).status).toBe(404);
+  expect((await call(a, "/inbox/read", { scope: "personal", id: held })).status).toBe(404);
+  expect((await (await call(a, "/inbox/read-all", { scope: "personal" })).json()).marked).toBe(1);
+  expect((await (await call(a, "/inbox/read-all", { scope: "personal" })).json()).marked).toBe(0);
+  expect((await (await get(a, "inbox/count", "personal")).json()).unread).toBe(0);
+  expect((await (await get(a, "inbox/count", "business")).json()).unread).toBe(1);
+  expect((await (await get(b, "inbox/count", "personal")).json()).unread).toBe(1);
+  expect(
+    (
+      await call(a, "/preferences", {
+        timezone: "UTC",
+        quietStart: null,
+        quietEnd: null,
+        digestAt: null,
+        emailAfterHours: 0,
+      })
+    ).status,
+  ).toBe(200);
+  expect((await (await get(a, "inbox/count", "personal")).json()).unread).toBe(1);
+  await db`UPDATE workspaces SET paused=true WHERE id=${a.workspace_id}`;
+  expect((await get(a, "inbox", "personal")).status).toBe(403);
+  expect((await call(a, "/inbox/read-all", { scope: "personal" })).status).toBe(403);
+});
+test("scoped history returns only owned plans and actual completed items", async () => {
+  const a = await fixture(),
+    b = await fixture();
+  const plan = async (who: Awaited<ReturnType<typeof fixture>>, scope: string, title: string) => {
+    const p = await operations(
+      db,
+      request("/v1/operations/plan", {
+        requestId: crypto.randomUUID(),
+        command: "Task: " + title,
+        scope,
+      }),
+      who,
+      "/v1/operations/plan",
+    );
+    const { plan } = await p!.json();
+    const item = await operations(
+      db,
+      request("/v1/operations/decision", { id: plan.id, approve: true }),
+      who,
+      "/v1/operations/decision",
+    );
+    return (await item!.json()).itemId;
+  };
+  const item = await plan(a, "personal", "Personal plan");
+  await plan(a, "business", "Business plan");
+  await plan(b, "personal", "Other plan");
+  const done = await operations(
+    db,
+    request("/v1/operations/complete", { id: item }),
+    a,
+    "/v1/operations/complete",
+  );
+  expect(done?.status).toBe(200);
+  const activity = await automation(
+    db,
+    request("/v1/automation/activity?scope=personal"),
+    a,
+    "/v1/automation/activity",
+  );
+  const data = await activity!.json();
+  expect(data.plans.map((p: { title: string }) => p.title)).toEqual(["Personal plan"]);
+  expect(data.completed.map((p: { title: string }) => p.title)).toEqual(["Personal plan"]);
+  expect(data.runs).toHaveLength(0);
 });

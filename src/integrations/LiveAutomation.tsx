@@ -2,30 +2,25 @@ import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useI18n } from "@/i18n";
-import type { InboxPreferences } from "@/domain/quiet-hours";
+import { Link } from "@tanstack/react-router";
+import { useApp } from "@/store/store";
+import type { OperationScope } from "@/domain/live-operations";
 import { callApi } from "./api";
-import { LiveInboxPreferences } from "./LiveInboxPreferences";
-import { LivePush } from "./LivePush";
 
 type Routine = { id: string; title: string; next_at: string; enabled: boolean };
-type Notice = { id: string; title: string; body: string; read_at: string | null };
-type Snapshot = {
-  emailAvailable?: boolean;
-  schedules: Routine[];
-  notifications: Notice[];
-  canSchedule: boolean;
-  // Absent until the backend is upgraded; the screen ships before it does.
-  preferences?: InboxPreferences;
-  held?: number;
-  push?: { publicKey: string | null; devices: number };
-};
+type Snapshot = { schedules: Routine[]; canSchedule: boolean };
 const api = (path = "", data?: object) => callApi("automation" + path, data);
 export function LiveAutomation() {
+  const scope = useApp((s): OperationScope =>
+    s.context.mode === "business" ? "business" : "personal",
+  );
+  return <ScopedAutomation key={scope} scope={scope} />;
+}
+function ScopedAutomation({ scope }: { scope: OperationScope }) {
   const { t } = useI18n();
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [title, setTitle] = useState("");
   const [template, setTemplate] = useState("daily_brief");
-  const [scope, setScope] = useState("personal");
   const [frequency, setFrequency] = useState("24");
   const [start, setStart] = useState("");
   const [consent, setConsent] = useState(false);
@@ -33,13 +28,13 @@ export function LiveAutomation() {
   const [error, setError] = useState("");
   const refresh = useCallback(async () => {
     try {
-      setSnapshot(await api());
+      setSnapshot(await api("?scope=" + scope));
       setError("");
     } catch {
       setSnapshot(null);
       setError("unavailable");
     }
-  }, []);
+  }, [scope]);
   useEffect(() => {
     void refresh();
     const timer = window.setInterval(() => void refresh(), 30000);
@@ -59,27 +54,18 @@ export function LiveAutomation() {
   }
   return (
     <section className="grid gap-4 rounded-xl border p-4" aria-label={t("Live routines and inbox")}>
-      <h3 className="font-semibold">{t("Live routines and inbox")}</h3>
+      <h3 className="font-semibold">
+        {t("Live routines and inbox")} · {scope === "business" ? t("Business") : t("Personal")}
+      </h3>
       <p className="text-xs text-muted-foreground">
-        {t("Approved routines run on the server. Results arrive in this private inbox.")}
+        {t(
+          "Approved routines run on the server. Results arrive in your current context’s notification center.",
+        )}
       </p>
       {!snapshot ? (
         <p role="status">{t("Live automation unavailable.")}</p>
       ) : (
         <>
-          {snapshot.push && <LivePush publicKey={snapshot.push.publicKey} />}
-          {snapshot.preferences && (
-            <LiveInboxPreferences
-              saved={snapshot.preferences}
-              emailAvailable={snapshot.emailAvailable}
-              onSave={(next) => void run(async () => void (await api("/preferences", next)))}
-            />
-          )}
-          {!!snapshot.held && (
-            <p role="status">
-              {t("Held until quiet hours end")}: {snapshot.held}
-            </p>
-          )}
           {snapshot.canSchedule ? (
             <div className="grid gap-2">
               <Input
@@ -98,15 +84,6 @@ export function LiveAutomation() {
                 >
                   <option value="daily_brief">{t("Daily task briefing")}</option>
                   <option value="deadline_review">{t("Deadline review")}</option>
-                </select>
-                <select
-                  className="rounded-md border bg-background p-2"
-                  aria-label={t("Workspace scope")}
-                  value={scope}
-                  onChange={(e) => setScope(e.target.value)}
-                >
-                  <option value="personal">{t("Personal")}</option>
-                  <option value="business">{t("Business")}</option>
                 </select>
                 <select
                   className="rounded-md border bg-background p-2"
@@ -183,30 +160,9 @@ export function LiveAutomation() {
               )}
             </div>
           ))}
-          <h4 className="font-medium">{t("Private inbox")}</h4>
-          {snapshot.notifications.length === 0 && (
-            <p className="text-sm text-muted-foreground">{t("No notifications yet.")}</p>
-          )}
-          {snapshot.notifications.map((n) => (
-            <article key={n.id} className="rounded-lg border p-3">
-              <p className="font-medium">{n.title}</p>
-              <p className="whitespace-pre-wrap text-sm text-muted-foreground">{n.body}</p>
-              {!n.read_at && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={busy}
-                  onClick={() =>
-                    void run(async () => {
-                      await api("/read", { id: n.id });
-                    })
-                  }
-                >
-                  {t("Mark as read")}
-                </Button>
-              )}
-            </article>
-          ))}
+          <Link to="/notifications" className="text-sm font-medium text-primary-text">
+            {t("Open notification center")}
+          </Link>
         </>
       )}
       {error && (

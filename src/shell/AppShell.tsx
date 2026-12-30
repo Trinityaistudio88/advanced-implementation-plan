@@ -7,7 +7,8 @@ import { useI18n } from "@/i18n";
 import { TierBadge } from "@/licensing/Gate";
 import { cn } from "@/lib/utils";
 import { PRIMARY_NAV, SECONDARY_NAV, type NavItem } from "@/navigation/nav";
-import { useApp } from "@/store/store";
+import { useInboxCount } from "@/integrations/live/use-inbox-count";
+import { useApp, useLive } from "@/store/store";
 import { ContextSwitcher } from "./ContextSwitcher";
 import { PauseBanner, PauseControl } from "./PauseControl";
 import { restoreFocus, setDemoPanel, setMenu, useUi } from "./ui-store";
@@ -60,9 +61,16 @@ function NavLink({
   );
 }
 
-function SecondaryNav({ pathname, onNavigate }: { pathname: string; onNavigate?: () => void }) {
+function SecondaryNav({
+  pathname,
+  onNavigate,
+  unread,
+}: {
+  pathname: string;
+  onNavigate?: () => void;
+  unread: number;
+}) {
   const { t } = useI18n();
-  const unread = useApp((s) => s.notifications.filter((n) => !n.read).length);
   return (
     <>
       {SECONDARY_NAV.map((group) => (
@@ -107,7 +115,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const menuOpen = useUi((s) => s.menu);
   const tier = useApp((s) => s.license.tier);
-  const unread = useApp((s) => s.notifications.filter((n) => !n.read).length);
+  const unread = useInboxCount();
+  const live = useLive();
 
   return (
     <div className="min-h-dvh lg:grid lg:grid-cols-[17rem_minmax(0,1fr)]">
@@ -133,11 +142,11 @@ export function AppShell({ children }: { children: ReactNode }) {
           ))}
         </nav>
         <nav aria-label={t("More")} className="no-scrollbar -mx-1 flex-1 overflow-y-auto px-1 pb-4">
-          <SecondaryNav pathname={pathname} />
+          <SecondaryNav pathname={pathname} unread={unread} />
         </nav>
         <div className="grid gap-2 border-t border-hairline pt-4">
           <PauseControl variant="full" />
-          <DemoButton className="justify-center" />
+          {!live ? <DemoButton className="justify-center" /> : null}
         </div>
       </aside>
 
@@ -252,9 +261,9 @@ export function AppShell({ children }: { children: ReactNode }) {
             </SheetTitle>
           </SheetHeader>
           <nav aria-label={t("More")} className="pb-6">
-            <SecondaryNav pathname={pathname} onNavigate={() => setMenu(false)} />
+            <SecondaryNav pathname={pathname} unread={unread} onNavigate={() => setMenu(false)} />
             <div className="mt-6 grid gap-2 border-t border-hairline pt-4">
-              <DemoButton className="justify-center" />
+              {!live ? <DemoButton className="justify-center" /> : null}
             </div>
           </nav>
         </SheetContent>
