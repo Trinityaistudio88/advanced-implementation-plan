@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { Capability, Need, Status } from "@/domain/capabilities/registry";
 import type { CatalogEntry } from "@/domain/capabilities/catalog";
-import { parseMcpConfig } from "@/domain/capabilities/mcp-config";
+import { McpImportWizard } from "./McpImportWizard";
 import { useI18n } from "@/i18n";
 import { callApi } from "./api";
 
@@ -85,7 +85,6 @@ export function LiveCapabilities() {
   const [audit, setAudit] = useState(false);
   const [readSource, setReadSource] = useState(false);
   const [inspection, setInspection] = useState<Inspection | null>(null);
-  const [config, setConfig] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -108,31 +107,6 @@ export function LiveCapabilities() {
   useEffect(() => {
     void run(() => load(""));
   }, [run, load]);
-
-  const importConfig = () =>
-    void run(async () => {
-      const parsed = parseMcpConfig(config);
-      if (!parsed) return setMessage(t("That is not an MCP configuration file."));
-      let added = 0;
-      // The existing connection endpoint validates each one and seals its token.
-      for (const s of parsed.accepted) {
-        await callApi("actions/connections", {
-          provider: "mcp",
-          name: s.name,
-          url: s.url,
-          token: s.secret ?? "",
-        });
-        added++;
-      }
-      setConfig("");
-      setMessage(
-        t("Added {added}. Refused {refused}: local command servers are not run.", {
-          added,
-          refused: parsed.refused.length,
-        }),
-      );
-      await load(query);
-    });
 
   return (
     <section className="grid gap-4" aria-label={t("Capabilities and integrations")}>
@@ -243,25 +217,7 @@ export function LiveCapabilities() {
 
       <details>
         <summary className="cursor-pointer text-sm">{t("Import an MCP configuration")}</summary>
-        <div className="mt-2 grid gap-2">
-          <textarea
-            className={field + " font-mono"}
-            rows={4}
-            aria-label={t("MCP configuration JSON")}
-            spellCheck={false}
-            autoComplete="off"
-            value={config}
-            onChange={(e) => setConfig(e.target.value)}
-          />
-          <Button
-            type="button"
-            variant="outline"
-            disabled={busy || !config.trim()}
-            onClick={importConfig}
-          >
-            {t("Add these servers")}
-          </Button>
-        </div>
+        <McpImportWizard onChanged={() => load(query)} />
       </details>
 
       <details>

@@ -75,6 +75,51 @@ describe("imports", () => {
     expect(out.refused.map((r) => r.reason)).toEqual(["local_command", "invalid_url"]);
     expect(parseMcpConfig("nope")).toBeNull();
   });
+  it("rejects unsupported credentials, insecure URLs, disabled entries and oversized configs", () => {
+    const parsed = parseMcpConfig(
+      JSON.stringify({
+        mcpServers: {
+          http: { url: "http://mcp.example.com/mcp" },
+          query: { url: "https://mcp.example.com/mcp?key=secret" },
+          basic: { url: "https://mcp.example.com/mcp", headers: { Authorization: "Basic xyz" } },
+          extra: { url: "https://mcp.example.com/mcp", headers: { "X-API-Key": "x" } },
+          env: {
+            url: "https://mcp.example.com/mcp",
+            headers: { Authorization: "Bearer ${TOKEN}" },
+          },
+          disabled: { url: "https://mcp.example.com/mcp", disabled: true },
+          good: {
+            type: "sse",
+            url: "https://mcp.example.com/mcp",
+            headers: { authorization: "Bearer test" },
+          },
+        },
+      }),
+    )!;
+    expect(parsed.accepted).toEqual([
+      { name: "good", url: "https://mcp.example.com/mcp", secret: "test" },
+    ]);
+    expect(parsed.refused.map((r) => r.reason)).toEqual([
+      "invalid_url",
+      "invalid_url",
+      "unsupported_auth",
+      "unsupported_auth",
+      "unsupported_auth",
+      "disabled_entry",
+    ]);
+    expect(
+      parseMcpConfig(
+        JSON.stringify({
+          mcpServers: Object.fromEntries(
+            Array.from({ length: 21 }, (_, i) => [
+              "server" + i,
+              { url: "https://mcp.example.com/mcp" },
+            ]),
+          ),
+        }),
+      ),
+    ).toBeNull();
+  });
   it("judges a repository from metadata", () => {
     const facts = {
       name: "a/b",
