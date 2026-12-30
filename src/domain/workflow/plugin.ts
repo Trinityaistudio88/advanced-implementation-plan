@@ -21,6 +21,7 @@ export interface PluginManifest {
   permissions: string[];
   skills: unknown[];
   dependencies?: PluginDependency[];
+  signature?: { keyId: string; value: string };
 }
 const FIELDS = [
   "format",
@@ -32,6 +33,7 @@ const FIELDS = [
   "permissions",
   "skills",
   "dependencies",
+  "signature",
 ];
 const short = (v: unknown, max: number): v is string =>
   typeof v === "string" && !!v.trim() && v.length <= max;
@@ -43,9 +45,11 @@ export function parsePlugin(raw: unknown) {
   if (p.format !== PLUGIN_FORMAT || Object.keys(raw).some((k) => !FIELDS.includes(k)))
     return fail("invalid_plugin");
   if (
-    !/^[a-z][a-z0-9-]{1,39}$/.test(String(p.key)) ||
+    typeof p.key !== "string" ||
+    !/^[a-z][a-z0-9-]{1,39}$/.test(p.key) ||
     !short(p.name, 80) ||
-    !/^\d+\.\d+\.\d+$/.test(String(p.version)) ||
+    typeof p.version !== "string" ||
+    !/^\d+\.\d+\.\d+$/.test(p.version) ||
     !short(p.publisher, 80) ||
     typeof p.description !== "string" ||
     p.description.length > 500 ||
@@ -59,6 +63,20 @@ export function parsePlugin(raw: unknown) {
     p.skills.length > 10
   )
     return fail("invalid_plugin");
+  if (p.signature !== undefined) {
+    const sig = p.signature;
+    if (
+      !sig ||
+      typeof sig !== "object" ||
+      Array.isArray(sig) ||
+      Object.keys(sig).length !== 2 ||
+      typeof sig.keyId !== "string" ||
+      !/^[a-zA-Z0-9_-]{1,64}$/.test(sig.keyId) ||
+      typeof sig.value !== "string" ||
+      !/^[a-f0-9]{128}$/.test(sig.value)
+    )
+      return fail("invalid_plugin_signature");
+  }
   if (p.dependencies !== undefined) {
     if (!Array.isArray(p.dependencies) || p.dependencies.length > 10)
       return fail("invalid_plugin_dependencies");

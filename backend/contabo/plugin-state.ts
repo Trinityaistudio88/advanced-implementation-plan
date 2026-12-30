@@ -1,4 +1,5 @@
 import type { SQL } from "bun";
+import { provenance } from "./plugin-provenance";
 import { parsePlugin } from "../../src/domain/workflow/plugin";
 import type { PackageState } from "../../src/domain/workflow/plugin-dependencies";
 
@@ -25,6 +26,7 @@ export async function packageStates(tx: SQL): Promise<PackageState[]> {
         version: r.version,
         digest: r.digest,
         enabled: r.enabled,
+        trusted: provenance(parsed.manifest).status !== "blocked",
         dependencies: parsed.manifest.dependencies ?? [],
       };
     },

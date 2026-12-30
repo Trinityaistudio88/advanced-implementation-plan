@@ -35,6 +35,7 @@ services:
       dockerfile: backend/contabo/Dockerfile
     restart: unless-stopped
     environment:
+      TRINITY_PLUGIN_TRUST_JSON: ${TRINITY_PLUGIN_TRUST_JSON:-}
       DB_HOST: database
       DB_NAME: trinity_one
       DB_USER: trinity_one_app
@@ -95,6 +96,7 @@ services:
     command: ["bun", "backend/contabo/worker.ts"]
     restart: unless-stopped
     environment:
+      TRINITY_PLUGIN_TRUST_JSON: ${TRINITY_PLUGIN_TRUST_JSON:-}
       TRINITY_RETENTION_DAYS: ${TRINITY_RETENTION_DAYS:-}
       DB_HOST: database
       DB_NAME: trinity_one
@@ -139,6 +141,7 @@ services:
     command: ["bun", "backend/contabo/mission-worker.ts"]
     restart: unless-stopped
     environment:
+      TRINITY_PLUGIN_TRUST_JSON: ${TRINITY_PLUGIN_TRUST_JSON:-}
       DB_HOST: database
       DB_NAME: trinity_one
       DB_USER: trinity_one_app
@@ -163,6 +166,7 @@ services:
       dockerfile: backend/contabo/Dockerfile.actions
     restart: unless-stopped
     environment:
+      TRINITY_PLUGIN_TRUST_JSON: ${TRINITY_PLUGIN_TRUST_JSON:-}
       DB_HOST: database
       DB_NAME: trinity_one
       DB_USER: trinity_one_app

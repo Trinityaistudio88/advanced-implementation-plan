@@ -1,4 +1,7 @@
 import { expect, test } from "bun:test";
+import { generateKeyPairSync, sign } from "node:crypto";
+import { signingMessage } from "./plugin-provenance";
+import type { PluginManifest } from "../../src/domain/workflow/plugin";
 import { PLUGIN_FORMAT } from "../../src/domain/workflow/plugin";
 import { artifacts } from "./artifacts";
 import { plugins } from "./plugins";
@@ -608,4 +611,79 @@ test("dependency pins are tenant-local, exact and revoked transitively", async (
     200,
   );
   expect(await names(who)).toEqual(["Base"]);
+});
+
+test("signed publisher policy rejects tampering, unknown signers, direct skill edits and revoked trust", async () => {
+  const who = await fixture();
+  const previous = process.env["TRINITY_PLUGIN_TRUST_JSON"];
+  const pair = generateKeyPairSync("ed25519");
+  const publicKey = pair.publicKey
+    .export({ type: "spki", format: "der" })
+    .subarray(-32)
+    .toString("hex");
+  try {
+    process.env["TRINITY_PLUGIN_TRUST_JSON"] = JSON.stringify({
+      requireSigned: false,
+      keys: [{ publisher: "me", keyId: "release", publicKey }],
+    });
+    const unsigned: PluginManifest = {
+      ...manifest("1.0.0", [skill("Signed", "original")]),
+      format: PLUGIN_FORMAT,
+    };
+    const signed: PluginManifest = {
+      ...unsigned,
+      signature: {
+        keyId: "release",
+        value: sign(
+          null,
+          Buffer.from(signingMessage(unsigned, "release")),
+          pair.privateKey,
+        ).toString("hex"),
+      },
+    };
+    const inspect = (m: PluginManifest) =>
+      call(plugins, who, "/v1/plugins/inspect", { manifest: m });
+    expect((await inspect(unsigned)).body.provenance).toMatchObject({
+      status: "blocked",
+      reason: "plugin_signature_required",
+    });
+    expect((await inspect({ ...signed, description: "tampered" })).body.provenance.status).toBe(
+      "blocked",
+    );
+    const reviewed = await inspect(signed);
+    expect(reviewed.body.provenance).toEqual({ status: "verified", keyId: "release" });
+    const installed = await call(plugins, who, "/v1/plugins", {
+      manifest: signed,
+      permissions: [],
+      reviewDigest: reviewed.body.reviewDigest,
+    });
+    expect(installed.status).toBe(201);
+    const saved = (await api(who, "/skills")).body.skills[0];
+    expect(
+      (
+        await api(who, "/skills/" + saved.id + "/versions", {
+          definition: skill("Signed", "changed").definition,
+        })
+      ).body.code,
+    ).toBe("package_skill_read_only");
+    const compiled = await api(who, "/skills/" + saved.id + "/compile", {
+      version: saved.version,
+      definition: { schema: 1, trigger: { type: "manual" }, nodes: [], edges: [] },
+    });
+    const flow = await publish(who, compiled.body.definition);
+    const active = await runIt(who, flow.id);
+    expect(active.status).toBeLessThan(300);
+    await tick(who);
+    expect((await getRun(who, active.body.id)).run.status).toBe("completed");
+    process.env["TRINITY_PLUGIN_TRUST_JSON"] = JSON.stringify({ requireSigned: true, keys: [] });
+    expect((await runIt(who, flow.id)).body.code).toBe("plugin_skill_revoked");
+    const base = "/v1/plugins/" + installed.body.id;
+    expect((await call(plugins, who, base + "/disable", {})).status).toBe(200);
+    expect((await call(plugins, who, base + "/enable", {})).body.code).toBe(
+      "plugin_signer_unknown",
+    );
+  } finally {
+    if (previous === undefined) delete process.env["TRINITY_PLUGIN_TRUST_JSON"];
+    else process.env["TRINITY_PLUGIN_TRUST_JSON"] = previous;
+  }
 });

@@ -1,8 +1,13 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { parsePlugin, type PluginDependency, type PluginManifest } from "@/domain/workflow/plugin";
 import { useI18n } from "@/i18n";
 import { callApi } from "./api";
+
+type Provenance =
+  | { status: "verified"; keyId: string }
+  | { status: "unsigned" }
+  | { status: "blocked"; reason: string };
 
 interface Installed {
   id: string;
@@ -15,6 +20,7 @@ interface Installed {
   key: string;
   digest: string;
   dependencies: PluginDependency[];
+  provenance: Provenance;
 }
 
 /** Skill packages: data only, and nothing is installed before the permissions are shown. */
@@ -33,10 +39,12 @@ export function LivePlugins({
   const [list, setList] = useState<Installed[] | null>(null);
   const [pending, setPending] = useState<PluginManifest | null>(null);
   const [error, setError] = useState("");
+  const fileSequence = useRef(0);
   const [review, setReview] = useState<{
     reviewDigest: string;
     skills: unknown[];
     dependencyIssues: string[];
+    provenance: Provenance;
   } | null>(null);
   const load = async () => setList((await callApi("plugins")).plugins);
   const act = (work: () => Promise<unknown>) =>
@@ -60,22 +68,29 @@ export function LivePlugins({
             accept="application/json,.json"
             disabled={busy || !canWrite}
             onChange={(e) => {
+              const sequence = ++fileSequence.current;
               setReview(null);
               setPending(null);
               const file = e.target.files?.[0];
               e.target.value = "";
               if (!file || file.size > 64_000) return setError(file ? "invalid_plugin" : "");
-              void file.text().then((text) => {
-                try {
-                  const parsed = parsePlugin(JSON.parse(text));
-                  setPending(parsed.ok ? parsed.manifest : null);
-                  setError(parsed.ok ? "" : parsed.error);
-                } catch {
-                  setPending(null);
-                  setReview(null);
-                  setError("invalid_plugin");
-                }
-              });
+              void file
+                .text()
+                .then((text) => {
+                  if (sequence !== fileSequence.current) return;
+                  try {
+                    const parsed = parsePlugin(JSON.parse(text));
+                    setPending(parsed.ok ? parsed.manifest : null);
+                    setError(parsed.ok ? "" : parsed.error);
+                  } catch {
+                    setPending(null);
+                    setReview(null);
+                    setError("invalid_plugin");
+                  }
+                })
+                .catch(() => {
+                  if (sequence === fileSequence.current) setError("invalid_plugin");
+                });
             }}
           />
         </label>
@@ -111,6 +126,7 @@ export function LivePlugins({
                 {t("Inspect package execution and permissions")}
               </Button>
             )}
+            {review && <ProvenanceLabel value={review.provenance} />}
             {!!review?.dependencyIssues.length && (
               <p role="alert">
                 {t("Unresolved dependencies")}: {review.dependencyIssues.join(", ")}
@@ -123,7 +139,14 @@ export function LivePlugins({
             )}
             <Button
               size="sm"
-              disabled={busy || !canWrite || !review || !!review.dependencyIssues.length}
+              disabled={
+                busy ||
+                !canWrite ||
+                !review ||
+                !review.provenance ||
+                review.provenance.status === "blocked" ||
+                !!review.dependencyIssues.length
+              }
               onClick={() =>
                 act(async () => {
                   await callApi("plugins", {
@@ -147,6 +170,7 @@ export function LivePlugins({
               <span className="block break-all text-xs">
                 {p.key} · SHA-256: {p.digest}
               </span>
+              <ProvenanceLabel value={p.provenance} />
               {!!p.dependencies.length && (
                 <span className="block text-xs">
                   {t("Pinned dependencies")}:{" "}
@@ -157,7 +181,7 @@ export function LivePlugins({
             <Button
               size="sm"
               variant="outline"
-              disabled={busy}
+              disabled={busy || (!p.enabled && (!canWrite || p.provenance?.status === "blocked"))}
               onClick={() =>
                 act(() => callApi(`plugins/${p.id}/${p.enabled ? "disable" : "enable"}`, {}))
               }
@@ -187,5 +211,27 @@ export function LivePlugins({
         ))}
       </div>
     </details>
+  );
+}
+
+function ProvenanceLabel({ value }: { value: Provenance | undefined }) {
+  const { t } = useI18n();
+  if (value?.status === "verified")
+    return (
+      <span className="block text-sm font-medium text-primary-text">
+        {t("Publisher signature verified")} · {value.keyId}
+      </span>
+    );
+  if (value?.status === "unsigned")
+    return (
+      <span className="block text-xs text-muted-foreground">
+        {t("Unsigned package — publisher not verified.")}
+      </span>
+    );
+  return (
+    <span role="alert" className="block text-xs text-destructive">
+      {t("Publisher verification blocked")}
+      {value?.status === "blocked" ? ": " + value.reason : ""}
+    </span>
   );
 }

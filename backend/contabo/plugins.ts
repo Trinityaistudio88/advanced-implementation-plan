@@ -6,6 +6,7 @@ import { canonical } from "../../src/domain/actions/registry";
 import { describeSkill } from "../../src/domain/workflow/skill";
 import type { Definition } from "../../src/domain/workflow/graph";
 import { dependencyIssues, dependentClosure } from "../../src/domain/workflow/plugin-dependencies";
+import { provenance } from "./plugin-provenance";
 import { packageStates } from "./plugin-state";
 import { CODE_PERMISSION, parsePlugin } from "../../src/domain/workflow/plugin";
 import { sha256 } from "./action-engine";
@@ -48,6 +49,7 @@ async function activate(tx: SQL, who: OperationIdentity, tier: Tier, id: string,
       existing
         ? { definition: bundle.definition, examples: bundle.examples ?? [] }
         : { bundle: { ...bundle, format: "trinity.skill/1" } },
+      id,
     ))!;
     const body = await res.json();
     if (!res.ok) throw new Refused(body.code);
@@ -79,6 +81,7 @@ export async function plugins(
         plugins: rows.map(
           ({ manifest, versions, ...p }: { manifest: unknown; versions: unknown }) => ({
             ...p,
+            provenance: provenance(fromJson(manifest)),
             permissions: fromJson<{ permissions: string[] }>(manifest).permissions,
             dependencies: fromJson<{ dependencies?: unknown[] }>(manifest).dependencies ?? [],
             versions: fromJson(versions),
@@ -100,6 +103,7 @@ export async function plugins(
     if (!canExecuteStudio(w)) return json("not_authorized", 403);
     return json("review", 200, {
       reviewDigest: sha256(canonical([who.workspace_id, parsed.manifest])),
+      provenance: provenance(parsed.manifest),
       execution: parsed.manifest.permissions.includes(CODE_PERMISSION)
         ? "sandboxed_code"
         : "declarative_only",
@@ -142,6 +146,8 @@ export async function plugins(
         const parsed = parsePlugin(body["manifest"]);
         if (!parsed.ok) return json(parsed.error, 400);
         const m = parsed.manifest;
+        const trust = provenance(m);
+        if (trust.status === "blocked") return json(trust.reason, 409);
         // The owner confirms the permissions they were shown, not whatever the file says now.
         const agreed = body["permissions"];
         if (
@@ -226,6 +232,8 @@ export async function plugins(
       if (!row) return json("not_found", 404);
       const parsed = parsePlugin(fromJson(row.manifest));
       if (!parsed.ok) throw new Refused(parsed.error);
+      const trust = provenance(parsed.manifest);
+      if (trust.status === "blocked") throw new Refused(trust.reason);
       if (
         version !== plugin.version &&
         dependentClosure(plugin.key, installed).some((p) => p.key !== plugin.key)
