@@ -2558,4 +2558,33 @@ export const es: Record<string, string> = {
     "Los kits se instalan como habilidades, no como automatizaciones activas. Los pasos de IA pueden usar tu presupuesto existente al ejecutarlos.",
   Installed: "Instalado",
   "Review starter kit": "Revisar kit inicial",
+  "Document changed or name is already in use. Your draft is safe.":
+    "El documento cambió o el nombre ya está en uso. Tu borrador está seguro.",
+  "Unsaved document draft": "Borrador de documento sin guardar",
+  "Resolve document conflict": "Resolver conflicto del documento",
+  "Download your draft, change its name to save a copy, or review the current server version before saving again.":
+    "Descarga el borrador, cambia su nombre para guardar una copia o revisa la versión actual del servidor antes de guardar.",
+  "Review current server version": "Revisar la versión actual del servidor",
+  "This document was archived.": "Este documento fue archivado.",
+  "Replace draft with server version": "Reemplazar borrador con la versión del servidor",
+  "Keep my draft as a new version": "Conservar mi borrador como nueva versión",
+  "Secure connection": "Conexión segura",
+  "Installed app display mode": "Modo de aplicación instalada",
+  "Service worker support": "Compatibilidad con service worker",
+  "Push notification API": "API de notificaciones push",
+  "Camera and microphone API": "API de cámara y micrófono",
+  "Screen capture API": "API de captura de pantalla",
+  "Speech recognition API": "API de reconocimiento de voz",
+  "Speech synthesis API": "API de síntesis de voz",
+  "Device share API": "API de compartir del dispositivo",
+  "Check this device": "Comprobar este dispositivo",
+  "Checks browser support locally. No permissions are requested, no data is sent, and this is not physical-device certification.":
+    "Comprueba la compatibilidad del navegador localmente. No solicita permisos ni envía datos, y no certifica el dispositivo físico.",
+  "Run device readiness check": "Comprobar compatibilidad del dispositivo",
+  Detected: "Detectado",
+  "Not detected": "No detectado",
+  "View local diagnostic report": "Ver informe de diagnóstico local",
+  "Web app. Native device control and physical-device certification are pending.":
+    "Aplicación web. El control nativo y la certificación de dispositivos físicos están pendientes.",
+  "Manage your actual signed-in sessions.": "Administra tus sesiones reales iniciadas.",
 };

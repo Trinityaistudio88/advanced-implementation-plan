@@ -1,6 +1,10 @@
 /** The one place documents are written: the API and the automation engine both use it. */
 import type { SQL } from "bun";
-import { ARTIFACT_LIMITS, isArtifactType } from "../../src/domain/artifacts";
+import {
+  ARTIFACT_LIMITS,
+  isArtifactType,
+  parseArtifactExpectation,
+} from "../../src/domain/artifacts";
 import { inspectInteractiveArtifact } from "../../src/domain/interactive-artifact";
 import { sha256 } from "./action-engine";
 import { scoped } from "./gateway";
@@ -20,9 +24,19 @@ const route = new RegExp(`^/v1/artifacts/(${UUID})(?:/(archive))?$`, "i");
 export async function saveArtifact(
   tx: SQL,
   who: OperationIdentity,
-  input: { name: unknown; content: unknown; mime?: unknown; project?: unknown; source: string },
+  input: {
+    name: unknown;
+    content: unknown;
+    mime?: unknown;
+    project?: unknown;
+    source: string;
+    expected?: unknown;
+  },
 ) {
   const { content, mime, project } = input;
+  const expected =
+    input.expected === undefined ? undefined : parseArtifactExpectation(input.expected);
+  if (expected === null) return "invalid_artifact_expectation";
   const name = typeof input.name === "string" ? input.name.trim() : "";
   if (!name || name.length > ARTIFACT_LIMITS.name) return "invalid_name";
   if (typeof content !== "string" || !content || content.length > ARTIFACT_LIMITS.content)
@@ -33,8 +47,14 @@ export async function saveArtifact(
     (typeof project !== "string" || project.length > ARTIFACT_LIMITS.project)
   )
     return "invalid_project";
-  let [found] = await tx`SELECT id,mime FROM artifacts WHERE lower(name)=lower(${name})
+  let [found] = await tx`SELECT id,mime,project FROM artifacts WHERE lower(name)=lower(${name})
     AND archived_at IS NULL`;
+  if (expected && expected.id !== (found?.id ?? null)) return "artifact_version_conflict";
+  const [current] = found
+    ? await tx`SELECT version,sha256 FROM artifact_versions WHERE artifact_id=${found.id} ORDER BY version DESC LIMIT 1`
+    : [];
+  if (expected && expected.version !== (current?.version ?? 0)) return "artifact_version_conflict";
+  const projectChanged = found && project !== undefined && project !== found.project;
   const effectiveMime = mime ?? found?.mime ?? "text/markdown";
   if (
     effectiveMime === "application/json" &&
@@ -50,10 +70,10 @@ export async function saveArtifact(
       VALUES(${who.customer_id},${who.workspace_id},${name},${project ?? ""},${mime ?? "text/markdown"})
       RETURNING id`;
   }
-  const [last] = await tx`SELECT version,sha256 FROM artifact_versions WHERE artifact_id=${found.id}
-    ORDER BY version DESC LIMIT 1`;
+  const last = current;
   const digest = sha256(content);
-  if (last?.sha256 === digest) return { id: found.id as string, version: last.version as number };
+  if (last?.sha256 === digest && !projectChanged)
+    return { id: found.id as string, version: last.version as number };
   const version = (last?.version ?? 0) + 1;
   if (version > ARTIFACT_LIMITS.versions) return "artifact_version_limit";
   await tx`INSERT INTO artifact_versions(artifact_id,customer_id,workspace_id,version,content,sha256,source)
@@ -77,7 +97,7 @@ export async function artifacts(
     return scoped(db, who, async (tx) => {
       if (match && !match[2]) {
         const [artifact] =
-          await tx`SELECT id,name,project,mime FROM artifacts WHERE id=${match[1]!}`;
+          await tx`SELECT id,name,project,mime,archived_at IS NOT NULL AS archived FROM artifacts WHERE id=${match[1]!}`;
         if (artifact) {
           const versions = await tx`SELECT version,content,sha256,source,created_at
             FROM artifact_versions WHERE artifact_id=${artifact.id} ORDER BY version DESC LIMIT 20`;
@@ -119,6 +139,13 @@ export async function artifacts(
     const w = await lockWorkspace(tx, who);
     if (!w) return json("not_authorized", 403);
     if (match?.[2] === "archive") {
+      if (body && Object.hasOwn(body, "expected")) {
+        const expected = parseArtifactExpectation(body["expected"]);
+        if (!expected || expected.id !== match[1]) return json("invalid_artifact_expectation", 400);
+        const [latest] =
+          await tx`SELECT max(v.version)::int AS version FROM artifact_versions v JOIN artifacts a ON a.id=v.artifact_id WHERE a.id=${match[1]!} AND a.archived_at IS NULL`;
+        if (latest?.version !== expected.version) return json("artifact_version_conflict", 409);
+      }
       const [row] = await tx`UPDATE artifacts SET archived_at=now() WHERE id=${match[1]!}
         AND archived_at IS NULL RETURNING id`;
       return row ? json("archived") : json("not_found", 404);
@@ -130,7 +157,10 @@ export async function artifacts(
       mime: body["mime"],
       project: body["project"],
       source: "owner",
+      expected: body["expected"],
     });
-    return typeof saved === "string" ? json(saved, 400) : json("saved", 201, saved);
+    return typeof saved === "string"
+      ? json(saved, saved === "artifact_version_conflict" ? 409 : 400)
+      : json("saved", 201, saved);
   });
 }

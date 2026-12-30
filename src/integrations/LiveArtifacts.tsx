@@ -1,6 +1,12 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { ARTIFACT_TYPES, artifactFileName, parseCsv, type ArtifactType } from "@/domain/artifacts";
+import {
+  ARTIFACT_TYPES,
+  artifactFileName,
+  parseCsv,
+  type ArtifactType,
+  type ArtifactExpectation,
+} from "@/domain/artifacts";
 import { importableArtifact, importArtifact, type ArtifactDraft } from "@/domain/artifact-import";
 import { useI18n } from "@/i18n";
 import { callApi } from "./api";
@@ -16,7 +22,14 @@ interface Listed {
   read_only: boolean;
 }
 interface Opened {
-  artifact: { id: string; name: string; project: string; mime: ArtifactType; readOnly?: boolean };
+  artifact: {
+    id: string;
+    name: string;
+    project: string;
+    mime: ArtifactType;
+    readOnly?: boolean;
+    archived?: boolean;
+  };
   versions: { version: number; content: string; source: string; created_at: string }[];
 }
 const field = "rounded-md border bg-background p-2 text-sm";
@@ -31,6 +44,8 @@ export function LiveArtifacts() {
   const [imported, setImported] = useState<ArtifactDraft | null>(null);
   const importSequence = useRef(0);
   const [message, setMessage] = useState("");
+  const [conflict, setConflict] = useState(false);
+  const [serverVersion, setServerVersion] = useState<Opened | null>(null);
   const [busy, setBusy] = useState(false);
   const preview = useMemo(
     () =>
@@ -47,7 +62,12 @@ export function LiveArtifacts() {
       try {
         await work();
       } catch (error) {
-        setMessage(t("Not done: {code}", { code: error instanceof Error ? error.message : "" }));
+        if (error instanceof Error && error.message === "artifact_version_conflict") {
+          setConflict(true);
+          setServerVersion(null);
+          setMessage(t("Document changed or name is already in use. Your draft is safe."));
+        } else
+          setMessage(t("Not done: {code}", { code: error instanceof Error ? error.message : "" }));
       }
       setBusy(false);
     },
@@ -55,13 +75,28 @@ export function LiveArtifacts() {
   );
   const load = async () =>
     setList((await callApi("artifacts?q=" + encodeURIComponent(query))).artifacts);
+  const applyServerVersion = (found: Opened) => {
+    setOpened(found);
+    setConflict(false);
+    setServerVersion(null);
+    setMessage("");
+    const { name, project, mime } = found.artifact;
+    setForm({ name, project, mime, content: found.versions[0]?.content ?? "" });
+  };
   const open = (id: string) =>
-    void run(async () => {
-      const found: Opened = await callApi("artifacts/" + id);
-      setOpened(found);
-      const { name, project, mime } = found.artifact;
-      setForm({ name, project, mime, content: found.versions[0]?.content ?? "" });
-    });
+    void run(async () => applyServerVersion(await callApi("artifacts/" + id)));
+  const matchesOpened =
+    !!opened && form.name.trim().toLowerCase() === opened.artifact.name.trim().toLowerCase();
+  const dirty = opened
+    ? form.name !== opened.artifact.name ||
+      form.project !== opened.artifact.project ||
+      form.mime !== opened.artifact.mime ||
+      form.content !== (opened.versions[0]?.content ?? "")
+    : !!(form.name || form.content || form.project);
+  const expectation: ArtifactExpectation =
+    opened && matchesOpened && !opened.artifact.readOnly && !opened.artifact.archived
+      ? { id: opened.artifact.id, version: opened.versions[0]?.version ?? 0 }
+      : { id: null, version: 0 };
   const save = (data: BlobPart, type: string, fileName: string) => {
     const link = document.createElement("a");
     link.href = URL.createObjectURL(new Blob([data], { type }));
@@ -103,8 +138,66 @@ export function LiveArtifacts() {
       onToggle={(e) => e.currentTarget.open && !list && void run(load)}
     >
       <summary className="cursor-pointer font-medium">{t("Documents")}</summary>
-      <div className="mt-2 grid gap-2">
+      <fieldset disabled={busy} className="mt-2 grid gap-2">
         {message && <p role="status">{message}</p>}
+        {dirty && <p className="text-xs text-muted-foreground">{t("Unsaved document draft")}</p>}
+        {conflict && (
+          <section className="grid gap-2 rounded-lg border border-primary/50 p-3">
+            <p className="font-medium">{t("Resolve document conflict")}</p>
+            <p>
+              {t(
+                "Download your draft, change its name to save a copy, or review the current server version before saving again.",
+              )}
+            </p>
+            {matchesOpened && opened && !opened.artifact.readOnly && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  void run(async () =>
+                    setServerVersion(await callApi("artifacts/" + opened.artifact.id)),
+                  )
+                }
+              >
+                {t("Review current server version")}
+              </Button>
+            )}
+            {serverVersion && (
+              <div className="grid gap-2">
+                <p>
+                  {serverVersion.artifact.archived
+                    ? t("This document was archived.")
+                    : t("version {n}", { n: serverVersion.versions[0]?.version ?? 0 })}
+                </p>
+                <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded border p-2 text-xs">
+                  {serverVersion.versions[0]?.content}
+                </pre>
+                {!serverVersion.artifact.archived && (
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => applyServerVersion(serverVersion)}
+                    >
+                      {t("Replace draft with server version")}
+                    </Button>
+                    <Button
+                      size="sm"
+                      onClick={() => {
+                        setOpened(serverVersion);
+                        setConflict(false);
+                        setServerVersion(null);
+                        setMessage("");
+                      }}
+                    >
+                      {t("Keep my draft as a new version")}
+                    </Button>
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+        )}
         <form
           className="flex gap-2"
           role="search"
@@ -128,7 +221,17 @@ export function LiveArtifacts() {
         <ul className="grid max-h-48 gap-1 overflow-y-auto" tabIndex={0}>
           {list?.map((a) => (
             <li key={a.id}>
-              <button type="button" className="underline" onClick={() => open(a.id)}>
+              <button
+                type="button"
+                className="underline"
+                onClick={() => {
+                  if (
+                    (!dirty && !conflict) ||
+                    window.confirm(t("Replace the current unsaved draft?"))
+                  )
+                    open(a.id);
+                }}
+              >
                 {a.name}
               </button>{" "}
               · {t("version {n}", { n: a.version })}
@@ -199,6 +302,8 @@ export function LiveArtifacts() {
                     )
                       return;
                     setOpened(null);
+                    setConflict(false);
+                    setServerVersion(null);
                     setForm(imported);
                     setImported(null);
                   }}
@@ -225,7 +330,12 @@ export function LiveArtifacts() {
           placeholder={t("Document name")}
           maxLength={120}
           value={form.name}
-          onChange={(e) => setForm({ ...form, name: e.target.value })}
+          onChange={(e) => {
+            setForm({ ...form, name: e.target.value });
+            setConflict(false);
+            setServerVersion(null);
+            setMessage("");
+          }}
         />
         <input
           className={field}
@@ -315,16 +425,17 @@ export function LiveArtifacts() {
             size="sm"
             disabled={
               busy ||
+              conflict ||
               !form.name.trim() ||
               !form.content ||
               preview.status === "invalid" ||
-              (opened?.artifact.readOnly && form.name === opened.artifact.name)
+              ((opened?.artifact.readOnly || opened?.artifact.archived) && matchesOpened)
             }
             onClick={() =>
               void run(async () => {
-                const saved = await callApi("artifacts", form);
+                const saved = await callApi("artifacts", { ...form, expected: expectation });
+                applyServerVersion(await callApi("artifacts/" + saved.id));
                 await load();
-                open(saved.id);
               })
             }
           >
@@ -360,20 +471,26 @@ export function LiveArtifacts() {
             size="sm"
             variant="ghost"
             onClick={() => {
+              if ((dirty || conflict) && !window.confirm(t("Replace the current unsaved draft?")))
+                return;
               setOpened(null);
+              setConflict(false);
+              setServerVersion(null);
               setForm(blank);
             }}
           >
             {t("New document")}
           </Button>
-          {opened && !opened.artifact.readOnly && (
+          {opened && !opened.artifact.readOnly && !opened.artifact.archived && (
             <Button
               size="sm"
               variant="ghost"
-              disabled={busy}
+              disabled={busy || conflict || dirty}
               onClick={() =>
                 void run(async () => {
-                  await callApi(`artifacts/${opened.artifact.id}/archive`, {});
+                  await callApi(`artifacts/${opened.artifact.id}/archive`, {
+                    expected: { id: opened.artifact.id, version: opened.versions[0]?.version ?? 0 },
+                  });
                   setOpened(null);
                   setForm(blank);
                   await load();
@@ -384,7 +501,7 @@ export function LiveArtifacts() {
             </Button>
           )}
         </div>
-      </div>
+      </fieldset>
     </details>
   );
 }

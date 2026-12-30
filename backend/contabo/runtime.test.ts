@@ -5,6 +5,7 @@ import { conversations } from "./conversations";
 import { search } from "./search";
 import { scoped } from "./gateway";
 import { plugins } from "./plugins";
+import { artifacts } from "./artifacts";
 import { commissioningReport } from "./preflight";
 import { inferencePorts, intelligence } from "./intelligence";
 import { routeIntelligence } from "../../src/server/intelligence-router.server";
@@ -353,4 +354,72 @@ test("commissioning report separates local readiness from live certification", (
   expect(report.liveProviderCallsVerified).toBe(false);
   expect(report.livePurchasesVerified).toBe(false);
   expect(report.physicalDevicesVerified).toBe(false);
+});
+
+test("artifact version preconditions isolate concurrent devices, preserve history, and prevent stale archives", async () => {
+  const a = await fixture(),
+    b = await fixture();
+  const send = async (who: typeof a, path: string, body?: object) =>
+    (await artifacts(db, request(path, body), who, path))!;
+  const path = "/v1/artifacts";
+  const first = await send(a, path, {
+    name: "Cross-device plan",
+    content: "one",
+    project: "A",
+    expected: { id: null, version: 0 },
+  });
+  expect(first.status).toBe(201);
+  const { id, version } = await first.json();
+  expect(version).toBe(1);
+  expect(
+    (
+      await send(a, path, {
+        name: "Cross-device plan",
+        content: "duplicate",
+        expected: { id: null, version: 0 },
+      })
+    ).status,
+  ).toBe(409);
+  expect((await send(b, path + "/" + id)).status).toBe(404);
+  expect(
+    (
+      await send(a, path, {
+        name: "Cross-device plan",
+        content: "invalid",
+        expected: { id, version: -1 },
+      })
+    ).status,
+  ).toBe(400);
+  const edit = (content: string) =>
+    send(a, path, { name: "Cross-device plan", content, expected: { id, version: 1 } });
+  const concurrent = await Promise.all([edit("phone edit"), edit("desktop edit")]);
+  expect(concurrent.map((r) => r.status).sort()).toEqual([201, 409]);
+  const latest = await (await send(a, path + "/" + id)).json();
+  expect(latest.versions.map((v: { version: number }) => v.version)).toEqual([2, 1]);
+  expect(latest.versions[1].content).toBe("one");
+  expect(
+    (await send(a, path + "/" + id + "/archive", { expected: { id, version: 1 } })).status,
+  ).toBe(409);
+  const metadata = await send(a, path, {
+    name: "Cross-device plan",
+    content: latest.versions[0].content,
+    project: "B",
+    expected: { id, version: 2 },
+  });
+  expect(metadata.status).toBe(201);
+  expect((await metadata.json()).version).toBe(3);
+  expect(
+    (await send(a, path + "/" + id + "/archive", { expected: { id, version: 3 } })).status,
+  ).toBe(200);
+  const archived = await (await send(a, path + "/" + id)).json();
+  expect(archived.artifact.archived).toBe(true);
+  expect(
+    (
+      await send(a, path, {
+        name: "Cross-device plan",
+        content: "resurrect",
+        expected: { id, version: 3 },
+      })
+    ).status,
+  ).toBe(409);
 });

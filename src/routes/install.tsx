@@ -3,6 +3,9 @@ import { ShieldCheck } from "lucide-react";
 import { PageHeader, Pill, Section } from "@/design-system/ui";
 import { useI18n } from "@/i18n";
 import { Devices } from "@/security/Devices";
+import { DeviceReadiness } from "@/security/DeviceReadiness";
+import { LiveSessions } from "@/integrations/LiveSessions";
+import { useLive } from "@/store/store";
 
 export const Route = createFileRoute("/install")({
   head: () => ({
@@ -70,6 +73,7 @@ const SAFETY = [
 
 function Install() {
   const { t } = useI18n();
+  const live = useLive();
   return (
     <>
       <PageHeader
@@ -109,12 +113,18 @@ function Install() {
           ))}
         </ul>
         <p className="mt-4 text-xs text-muted-foreground">
-          {t("Version: web demonstration, release 2.")}
+          {live
+            ? t("Web app. Native device control and physical-device certification are pending.")
+            : t("Version: web demonstration, release 2.")}
         </p>
       </Section>
       <Section
         title={t("Devices")}
-        description={t("Sample devices, apart from this browser.")}
+        description={
+          live
+            ? t("Manage your actual signed-in sessions.")
+            : t("Sample devices, apart from this browser.")
+        }
         action={
           <Link
             to="/license"
@@ -124,7 +134,8 @@ function Install() {
           </Link>
         }
       >
-        <Devices />
+        {live ? <LiveSessions /> : <Devices />}
+        <DeviceReadiness />
       </Section>
     </>
   );
