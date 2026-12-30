@@ -223,7 +223,7 @@ test("a picture reaches each provider in its own format", async () => {
     const send = (async (_url: string, init: RequestInit) => {
       sent = String(init.body);
       return Response.json(replies[provider]);
-    }) as typeof fetch;
+    }) as unknown as typeof fetch;
     const result = await providerInference(
       provider,
       "model-1",
@@ -278,7 +278,7 @@ test("read-only metadata checks use only fixed official model endpoints and neve
       expect(init?.body).toBeUndefined();
       expect(init?.redirect).toBe("error");
       return Response.json(body);
-    }) as typeof fetch;
+    }) as unknown as typeof fetch;
     expect(await providerMetadata(provider, "test-model", "synthetic-test-secret", send)).toBe(
       "available",
     );
@@ -300,7 +300,7 @@ test("model metadata verification is owner-consented, rate-limited, isolated, bo
   const send = (async () => {
     calls++;
     return Response.json({ id: "test-model", object: "model" });
-  }) as typeof fetch;
+  }) as unknown as typeof fetch;
   const verify = (who: typeof a, body: object, transport = send) =>
     connections(db, request("POST", body), who, "/v1/connections/verify", cfg, transport);
   expect((await verify(a, { provider: "openai", model: "test-model" }))?.status).toBe(400);
@@ -327,7 +327,7 @@ test("model metadata verification is owner-consented, rate-limited, isolated, bo
     calls++;
     await save(a);
     return Response.json({ id: "test-model", object: "model" });
-  }) as typeof fetch;
+  }) as unknown as typeof fetch;
   expect(
     (await verify(a, { provider: "openai", model: "test-model", consent: true }, rotating))?.status,
   ).toBe(409);
