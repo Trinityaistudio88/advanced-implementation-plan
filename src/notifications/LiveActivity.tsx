@@ -100,7 +100,7 @@ function ScopedActivity({ scope }: { scope: OperationScope }) {
       </p>
       <Link
         to="/actions"
-        search={{ tab: "history" }}
+        search={{ tab: "history", view: "tasks" }}
         className="mt-4 inline-flex text-sm font-medium text-primary-text"
       >
         {t("Open advanced action and workflow history")}

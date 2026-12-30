@@ -5,10 +5,34 @@ import { useI18n } from "@/i18n";
 import { Link } from "@tanstack/react-router";
 import { useApp } from "@/store/store";
 import type { OperationScope } from "@/domain/live-operations";
+import type { InboxPreferences } from "@/domain/quiet-hours";
+import { LiveInboxPreferences } from "./LiveInboxPreferences";
+import { LivePush } from "./LivePush";
 import { callApi } from "./api";
 
-type Routine = { id: string; title: string; next_at: string; enabled: boolean };
-type Snapshot = { schedules: Routine[]; canSchedule: boolean };
+type Routine = {
+  id: string;
+  scope: OperationScope;
+  title: string;
+  next_at: string;
+  enabled: boolean;
+};
+type Snapshot = {
+  schedules: Routine[];
+  canSchedule: boolean;
+  scopedInbox?: boolean;
+  notifications?: {
+    id: string;
+    scope?: OperationScope;
+    title: string;
+    body: string;
+    read_at: string | null;
+  }[];
+  preferences?: InboxPreferences;
+  emailAvailable?: boolean;
+  push?: { publicKey: string | null };
+  held?: number;
+};
 const api = (path = "", data?: object) => callApi("automation" + path, data);
 export function LiveAutomation() {
   const scope = useApp((s): OperationScope =>
@@ -136,33 +160,72 @@ function ScopedAutomation({ scope }: { scope: OperationScope }) {
               {t("Recurring routines require Pro or Omni. Approved reminders remain available.")}
             </p>
           )}
-          {snapshot.schedules.map((s) => (
-            <div key={s.id} className="flex items-center justify-between gap-3 border-b py-2">
-              <div>
-                <p>{s.title}</p>
-                <p className="text-xs text-muted-foreground">
-                  {s.enabled ? new Date(s.next_at).toLocaleString() : t("Cancelled")}
-                </p>
+          {snapshot.schedules
+            .filter((s) => s.scope === scope)
+            .map((s) => (
+              <div key={s.id} className="flex items-center justify-between gap-3 border-b py-2">
+                <div>
+                  <p>{s.title}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {s.enabled ? new Date(s.next_at).toLocaleString() : t("Cancelled")}
+                  </p>
+                </div>
+                {s.enabled && snapshot.canSchedule && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() =>
+                      void run(async () => {
+                        await api("/cancel", { id: s.id });
+                      })
+                    }
+                  >
+                    {t("Cancel routine")}
+                  </Button>
+                )}
               </div>
-              {s.enabled && snapshot.canSchedule && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={busy}
-                  onClick={() =>
-                    void run(async () => {
-                      await api("/cancel", { id: s.id });
-                    })
-                  }
-                >
-                  {t("Cancel routine")}
-                </Button>
+            ))}
+          {snapshot.scopedInbox ? (
+            <Link to="/notifications" className="text-sm font-medium text-primary-text">
+              {t("Open notification center")}
+            </Link>
+          ) : (
+            <div className="grid gap-3">
+              {snapshot.push && <LivePush publicKey={snapshot.push.publicKey} />}
+              {snapshot.preferences && (
+                <LiveInboxPreferences
+                  saved={snapshot.preferences}
+                  emailAvailable={snapshot.emailAvailable}
+                  busy={busy}
+                  onSave={(next) => void run(async () => void (await api("/preferences", next)))}
+                />
               )}
+              <h4 className="font-medium">{t("Private inbox")}</h4>
+              {(snapshot.notifications ?? [])
+                .filter((n) => n.scope === scope)
+                .map((n) => (
+                  <article key={n.id} className="rounded-lg border p-3">
+                    <p className="font-medium">{n.title}</p>
+                    <p className="whitespace-pre-wrap text-sm text-muted-foreground">{n.body}</p>
+                    {!n.read_at && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={busy}
+                        onClick={() =>
+                          void run(async () => {
+                            await api("/read", { id: n.id });
+                          })
+                        }
+                      >
+                        {t("Mark as read")}
+                      </Button>
+                    )}
+                  </article>
+                ))}
             </div>
-          ))}
-          <Link to="/notifications" className="text-sm font-medium text-primary-text">
-            {t("Open notification center")}
-          </Link>
+          )}
         </>
       )}
       {error && (

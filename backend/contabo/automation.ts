@@ -112,6 +112,7 @@ export async function automation(
         notifications,
         runs,
         canSchedule: enabled(w.tier),
+        scopedInbox: true,
         preferences: await inboxPreferences(tx),
         emailAvailable: !!mailer(),
         held: held.n,

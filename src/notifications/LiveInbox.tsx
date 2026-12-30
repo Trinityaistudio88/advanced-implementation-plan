@@ -132,7 +132,7 @@ function ScopedInbox({ scope }: { scope: OperationScope }) {
             ) : null}
             <Link
               to="/actions"
-              search={{ tab: "approvals" }}
+              search={{ tab: "approvals", view: "tasks" }}
               className="mt-3 inline-flex text-sm font-medium text-primary-text"
             >
               {t("Review pending approvals")}
