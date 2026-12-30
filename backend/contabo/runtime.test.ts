@@ -1,6 +1,8 @@
 import { SQL } from "bun";
 import { expect, test } from "bun:test";
 import { operations } from "./operations";
+import { conversations } from "./conversations";
+import { search } from "./search";
 import { inferencePorts, intelligence } from "./intelligence";
 import { routeIntelligence } from "../../src/server/intelligence-router.server";
 import type { RoutableModel } from "../../src/domain/intelligence-router";
@@ -209,4 +211,67 @@ test("live scoped board updates durable items without changing approved plans or
   expect(
     (await op(a, "/update", { id: business.itemId, scope: "business", completed: true })).status,
   ).toBe(403);
+});
+
+test("persistent chat isolates tenants and scopes, uses stored history, rejects replays and deletes turns", async () => {
+  const a = await fixture(),
+    b = await fixture(),
+    essential = await fixture("essential");
+  const conversationId = crypto.randomUUID();
+  const requestId = crypto.randomUUID();
+  const path = "/v1/conversations/send";
+  const input = { conversationId, requestId, scope: "personal", prompt: "Unique chat apple" };
+  let calls = 0;
+  const infer = async (_db: SQL, req: Request) => {
+    calls++;
+    const body = await req.json();
+    expect(body.history).toHaveLength(calls - 1);
+    return Response.json({ text: "Unique reply pear" });
+  };
+  const send = (who: typeof a, payload: object) =>
+    conversations(db, request(path, payload), who, path, infer);
+  expect((await send(a, input))?.status).toBe(200);
+  expect((await send(a, input))?.status).toBe(409);
+  expect((await send(b, { ...input, requestId: crypto.randomUUID() }))?.status).toBe(404);
+  expect(
+    (await send(a, { ...input, scope: "business", requestId: crypto.randomUUID() }))?.status,
+  ).toBe(404);
+  expect(
+    (
+      await send(essential, {
+        ...input,
+        conversationId: crypto.randomUUID(),
+        scope: "business",
+        requestId: crypto.randomUUID(),
+      })
+    )?.status,
+  ).toBe(403);
+  expect(
+    (await send(a, { ...input, requestId: crypto.randomUUID(), prompt: "Another message" }))
+      ?.status,
+  ).toBe(200);
+  expect(calls).toBe(2);
+  const read = async (who: typeof a, scope: string) =>
+    (await conversations(
+      db,
+      request("/v1/conversations?id=" + conversationId + "&scope=" + scope),
+      who,
+      "/v1/conversations",
+    ))!;
+  const saved = await read(a, "personal");
+  expect((await saved.json()).conversation.turns).toHaveLength(2);
+  expect((await read(b, "personal")).status).toBe(404);
+  expect((await read(a, "business")).status).toBe(404);
+  const lookup = async (who: typeof a, scope: string) =>
+    (await search(db, request("/v1/search?q=pear&scope=" + scope), who, "/v1/search"))!;
+  expect((await (await lookup(a, "personal")).json()).results).toHaveLength(1);
+  expect((await (await lookup(a, "business")).json()).results).toHaveLength(0);
+  expect((await (await lookup(b, "personal")).json()).results).toHaveLength(0);
+  const remove = new Request("https://unit.test/v1/conversations", {
+    method: "DELETE",
+    body: JSON.stringify({ id: conversationId, scope: "personal" }),
+  });
+  expect((await conversations(db, remove, a, "/v1/conversations"))?.status).toBe(200);
+  expect((await read(a, "personal")).status).toBe(404);
+  expect((await (await lookup(a, "personal")).json()).results).toHaveLength(0);
 });

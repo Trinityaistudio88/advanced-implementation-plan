@@ -5,6 +5,7 @@ import { Composer } from "@/assistant/Composer";
 import { ConversationView } from "@/assistant/Conversation";
 import { useAssistant } from "@/assistant/useAssistant";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import {
   Sheet,
   SheetContent,
@@ -203,6 +204,11 @@ function Home() {
         </div>
         <div className="sticky bottom-20 z-20 mt-8 lg:bottom-4">
           <Composer busy={busy} onSend={(text, files) => void send(text, files)} onStop={stop} />
+          {live ? (
+            <p className="mt-2 text-xs text-muted-foreground">
+              {t("Text chat is saved to your account. Delete it from conversation history.")}
+            </p>
+          ) : null}
         </div>
         <HistorySheet open={historyOpen} onOpenChange={setHistoryOpen} />
       </div>
@@ -237,6 +243,11 @@ function Home() {
 
       <div className="mt-8">
         <Composer busy={busy} onSend={(text, files) => void send(text, files)} onStop={stop} />
+        {live ? (
+          <p className="mt-2 text-xs text-muted-foreground">
+            {t("Text chat is saved to your account. Delete it from conversation history.")}
+          </p>
+        ) : null}
       </div>
 
       {live ? (
@@ -394,20 +405,144 @@ function HistorySheet({
   onOpenChange: (open: boolean) => void;
 }) {
   const { t, lang } = useI18n();
+  const live = useLive();
   const conversations = useApp((s) => s.conversations);
   const scope = useApp((s) => activeScope(s.context));
   const history = inScope(conversations, scope).filter((c) => c.messages.length > 0);
+  const [query, setQuery] = useState("");
+  const [shared, setShared] = useState(false);
+  const [results, setResults] = useState<{ kind: string; id: string; title: string }[] | null>(
+    null,
+  );
+  const [searchError, setSearchError] = useState(false);
+  const [searchBusy, setSearchBusy] = useState(false);
+  const searchEpoch = useRef(0);
+  useEffect(() => {
+    searchEpoch.current++;
+    setSearchBusy(false);
+    setResults(null);
+    setQuery("");
+    setShared(false);
+    setSearchError(false);
+    if (live && open) void services.assistant.refreshHistory?.().catch(() => setSearchError(true));
+  }, [open, live, scope]);
+  async function runSearch() {
+    if (!services.assistant.searchWorkspace || query.trim().length < 2) return;
+    const epoch = ++searchEpoch.current;
+    setSearchBusy(true);
+    setSearchError(false);
+    try {
+      const found = await services.assistant.searchWorkspace(query, shared ? "workspace" : scope);
+      if (epoch === searchEpoch.current) setResults(found);
+    } catch {
+      if (epoch === searchEpoch.current) {
+        setSearchError(true);
+        setResults(null);
+      }
+    } finally {
+      if (epoch === searchEpoch.current) setSearchBusy(false);
+    }
+  }
+  const kinds: Record<string, string> = {
+    conversation: t("Conversation"),
+    task: t("Tasks"),
+    notification: t("Notifications"),
+    memory: t("Memory"),
+    artifact: t("Artifacts"),
+    skill: t("Skills"),
+    workflow: t("Workflows"),
+    plugin: t("Plugins"),
+    objective: t("Objectives"),
+  };
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-md">
         <SheetHeader className="text-left">
           <SheetTitle className="font-display text-2xl">{t("Conversation history")}</SheetTitle>
           <SheetDescription>
-            {t("Conversations from the current context, stored only in this browser.")}
+            {live
+              ? t(
+                  "Your text conversations sync across signed-in devices. Safety commands and attachments are not saved.",
+                )
+              : t("Conversations from the current context, stored only in this browser.")}
           </SheetDescription>
         </SheetHeader>
+        {live ? (
+          <form
+            className="mt-5 grid gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void runSearch();
+            }}
+          >
+            <label className="text-sm font-medium" htmlFor="workspace-search">
+              {t("Search your workspace")}
+            </label>
+            <Input
+              id="workspace-search"
+              value={query}
+              onChange={(e) => {
+                searchEpoch.current++;
+                setSearchBusy(false);
+                setQuery(e.target.value);
+                setResults(null);
+              }}
+              maxLength={100}
+              placeholder={t("Search history and records")}
+            />
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={shared}
+                onChange={(e) => {
+                  searchEpoch.current++;
+                  setSearchBusy(false);
+                  setShared(e.target.checked);
+                  setResults(null);
+                }}
+              />
+              {t("Search shared workspace tools instead")}
+            </label>
+            <Button type="submit" disabled={searchBusy || query.trim().length < 2}>
+              {t("Search")}
+            </Button>
+            {searchError ? (
+              <p role="alert" className="text-sm text-muted-foreground">
+                {t("Server history or search could not be loaded.")}
+              </p>
+            ) : null}
+          </form>
+        ) : null}
         <div className="mt-6">
-          {history.length === 0 ? (
+          {results !== null ? (
+            results.length ? (
+              <ul className="grid gap-2">
+                {results.map((r) => (
+                  <li key={r.kind + r.id} className="rounded-xl border border-border p-3">
+                    <span className="block text-xs text-muted-foreground">
+                      {kinds[r.kind] ?? r.kind}
+                    </span>
+                    {r.kind === "conversation" ? (
+                      <button
+                        type="button"
+                        className="text-left text-sm font-medium"
+                        onClick={() => {
+                          services.assistant.openConversation(r.id);
+                          onOpenChange(false);
+                        }}
+                      >
+                        {r.title}
+                      </button>
+                    ) : (
+                      <span className="text-sm font-medium">{r.title}</span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <StateView kind="empty" title={t("No results found")} />
+            )
+          ) : history.length === 0 ? (
             <StateView kind="empty" title={t("No conversations yet")} />
           ) : (
             <ul className="grid gap-1">
