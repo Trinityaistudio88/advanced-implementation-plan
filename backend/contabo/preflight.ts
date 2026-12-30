@@ -81,6 +81,16 @@ if (import.meta.main) {
     await db`SELECT id FROM sessions LIMIT 0`;
     await db`SELECT 1 FROM workflow_gaps LIMIT 0`;
     await db`SELECT metadata_status,metadata_check_id FROM provider_connections LIMIT 0`;
+    await db`SELECT id,credential_hash FROM companion_devices LIMIT 0`;
+    await db`SELECT id,status FROM companion_requests LIMIT 0`;
+    await db`SELECT id,source_id,target_id FROM knowledge_relations LIMIT 0`;
+    const [companionSecurity] =
+      await db`SELECT count(*)::int AS secured FROM pg_class WHERE relnamespace='public'::regnamespace AND relname IN ('companion_devices','companion_requests','knowledge_relations') AND relrowsecurity AND relforcerowsecurity AND EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid=pg_class.oid AND p.polname='tenant_scope' AND p.polqual IS NOT NULL AND p.polwithcheck IS NOT NULL)`;
+    checks.push({
+      name: "companion_knowledge_tenant_policies",
+      ok: companionSecurity.secured === 3,
+      required: true,
+    });
     await db`SELECT id,scope FROM chat_conversations LIMIT 0`;
     await db`SELECT request_id,status FROM chat_turns LIMIT 0`;
     const [chatSecurity] = await db`SELECT count(*)::int AS secured FROM pg_class

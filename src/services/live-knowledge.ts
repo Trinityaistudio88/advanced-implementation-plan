@@ -1,0 +1,30 @@
+import { callApi } from "@/integrations/api";
+export type KnowledgeNote = { id: string; content: string; created_at: string };
+export type KnowledgeEdge = {
+  id: string;
+  source_id: string;
+  target_id: string;
+  relation: string;
+  source: string;
+  target: string;
+};
+export type KnowledgeMatch = {
+  id: string;
+  excerpt: string;
+  match: string;
+  via: string | null;
+  relation: string | null;
+};
+export type Brief = {
+  due: { id: string; title: string; due_at: string; overdue: boolean }[];
+  approvals: { id: string; title: string; created_at: string }[];
+};
+export const knowledgeService = {
+  load: (): Promise<{ notes: KnowledgeNote[]; edges: KnowledgeEdge[] }> => callApi("knowledge"),
+  brief: (): Promise<Brief> => callApi("knowledge/brief"),
+  link: (sourceId: string, targetId: string, relation: string) =>
+    callApi("knowledge/link", { sourceId, targetId, relation, consent: true }),
+  unlink: (id: string) => callApi("knowledge/unlink", { id }),
+  retrieve: (q: string): Promise<{ results: KnowledgeMatch[] }> =>
+    callApi("knowledge/retrieve", { q }),
+};
