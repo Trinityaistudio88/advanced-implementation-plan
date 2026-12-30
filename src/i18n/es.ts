@@ -2403,4 +2403,5 @@ export const es: Record<string, string> = {
     "Esta es una vista previa local. Usar el archivo reemplaza el borrador actual, no un documento guardado.",
   "Replace the current unsaved draft?": "¿Reemplazar el borrador actual sin guardar?",
   "Use imported file": "Usar archivo importado",
+  "Apply changes to document draft": "Aplicar cambios al borrador del documento",
 };

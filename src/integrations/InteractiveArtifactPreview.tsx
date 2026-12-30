@@ -1,8 +1,20 @@
 import { useState } from "react";
-import { calculate, tableRows, type InteractiveArtifact } from "@/domain/interactive-artifact";
+import {
+  calculate,
+  previewDraft,
+  tableRows,
+  type InteractiveArtifact,
+} from "@/domain/interactive-artifact";
+import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
 
-export function InteractiveArtifactPreview({ artifact }: { artifact: InteractiveArtifact }) {
+export function InteractiveArtifactPreview({
+  artifact,
+  onApply,
+}: {
+  artifact: InteractiveArtifact;
+  onApply?: (content: string) => void;
+}) {
   const { t } = useI18n();
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<number | null>(null);
@@ -20,6 +32,7 @@ export function InteractiveArtifactPreview({ artifact }: { artifact: Interactive
           values.map((v) => (v.trim() ? Number(v) : NaN)),
         )
       : null;
+  const draft = previewDraft(artifact, checks, values);
   return (
     <section
       className="rounded-lg border bg-background p-3 grid gap-3"
@@ -144,6 +157,16 @@ export function InteractiveArtifactPreview({ artifact }: { artifact: Interactive
               : new Intl.NumberFormat(undefined, { maximumSignificantDigits: 12 }).format(value)}
           </output>
         </>
+      )}
+      {onApply && artifact.kind !== "table" && (
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={!draft}
+          onClick={() => draft && onApply(draft)}
+        >
+          {t("Apply changes to document draft")}
+        </Button>
       )}
     </section>
   );

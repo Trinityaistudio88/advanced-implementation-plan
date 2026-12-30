@@ -156,3 +156,39 @@ export function tableRows(
     return descending ? -cmp : cmp;
   });
 }
+
+/** A preview edit produces a new ordinary document draft, never a persisted change or a tool call.
+ * The schema and calculation bounds are checked again before returning text. */
+export function previewDraft(
+  artifact: InteractiveArtifact,
+  checks: boolean[],
+  values: string[],
+): string | null {
+  let updated: InteractiveArtifact;
+  if (artifact.kind === "checklist") {
+    if (
+      checks.length !== artifact.items.length ||
+      !checks.every((v) => typeof v === "boolean") ||
+      checks.every((v, i) => v === artifact.items[i]?.checked)
+    )
+      return null;
+    updated = {
+      ...artifact,
+      items: artifact.items.map((item, i) => ({ ...item, checked: checks[i]! })),
+    };
+  } else if (artifact.kind === "calculator") {
+    const numbers = values.map((v) => (v.trim() ? Number(v) : NaN));
+    if (
+      numbers.length !== artifact.inputs.length ||
+      calculate(artifact.operation, numbers) === null ||
+      numbers.every((v, i) => v === artifact.inputs[i]?.value)
+    )
+      return null;
+    updated = {
+      ...artifact,
+      inputs: artifact.inputs.map((input, i) => ({ ...input, value: numbers[i]! })),
+    };
+  } else return null;
+  const content = JSON.stringify(updated, null, 2);
+  return inspectInteractiveArtifact(content).status === "valid" ? content : null;
+}

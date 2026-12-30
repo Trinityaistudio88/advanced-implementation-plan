@@ -348,80 +348,81 @@ export function LiveWorkspace({
               <LiveAutomation />
             </>
           )}
-          {active === "library" && (
-            <>
-              <LiveArtifacts />
-              <section className="grid gap-2 rounded-xl border p-4">
-                <h3 className="font-semibold">{t("Personal Brain — live memory")}</h3>
-                <Input
-                  value={memoryText}
-                  maxLength={12000}
-                  aria-label={t("Memory to save")}
-                  onChange={(e) => setMemoryText(e.target.value)}
+          <div
+            hidden={active !== "library"}
+            className={active === "library" ? "grid gap-4" : "hidden"}
+          >
+            <LiveArtifacts />
+            <section className="grid gap-2 rounded-xl border p-4">
+              <h3 className="font-semibold">{t("Personal Brain — live memory")}</h3>
+              <Input
+                value={memoryText}
+                maxLength={12000}
+                aria-label={t("Memory to save")}
+                onChange={(e) => setMemoryText(e.target.value)}
+              />
+              <label className="flex gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={memoryConsent}
+                  onChange={(e) => setMemoryConsent(e.target.checked)}
                 />
-                <label className="flex gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    checked={memoryConsent}
-                    onChange={(e) => setMemoryConsent(e.target.checked)}
-                  />
-                  {t("Save this nonsensitive personal memory with my consent.")}
-                </label>
-                <Button
-                  disabled={busy || !memoryText.trim() || !memoryConsent}
-                  onClick={() =>
-                    void run(async () => {
-                      await callApi("memory", {
-                        content: memoryText,
-                        consent: true,
-                        sensitive: false,
-                      });
-                      setMemoryText("");
-                      setMemoryConsent(false);
-                      await refresh();
-                    })
-                  }
-                >
-                  {t("Save memory")}
-                </Button>
-                <p className="text-xs text-muted-foreground">
-                  {t(
-                    "Select up to five saved memories to send with your next AI request. Do not save passwords or sensitive information.",
-                  )}
-                </p>
-                {memories.map((m) => (
-                  <div key={m.id} className="flex items-start justify-between gap-2 border-b py-2">
-                    <label className="flex gap-2 text-sm">
-                      <input
-                        type="checkbox"
-                        checked={memoryIds.includes(m.id)}
-                        disabled={!memoryIds.includes(m.id) && memoryIds.length >= 5}
-                        onChange={(e) =>
-                          setMemoryIds((ids) =>
-                            e.target.checked ? [...ids, m.id] : ids.filter((id) => id !== m.id),
-                          )
-                        }
-                      />
-                      <span className="break-all">{m.content}</span>
-                    </label>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={busy}
-                      onClick={() =>
-                        void run(async () => {
-                          await callApi("memory", { id: m.id }, "DELETE");
-                          await refresh();
-                        })
+                {t("Save this nonsensitive personal memory with my consent.")}
+              </label>
+              <Button
+                disabled={busy || !memoryText.trim() || !memoryConsent}
+                onClick={() =>
+                  void run(async () => {
+                    await callApi("memory", {
+                      content: memoryText,
+                      consent: true,
+                      sensitive: false,
+                    });
+                    setMemoryText("");
+                    setMemoryConsent(false);
+                    await refresh();
+                  })
+                }
+              >
+                {t("Save memory")}
+              </Button>
+              <p className="text-xs text-muted-foreground">
+                {t(
+                  "Select up to five saved memories to send with your next AI request. Do not save passwords or sensitive information.",
+                )}
+              </p>
+              {memories.map((m) => (
+                <div key={m.id} className="flex items-start justify-between gap-2 border-b py-2">
+                  <label className="flex gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={memoryIds.includes(m.id)}
+                      disabled={!memoryIds.includes(m.id) && memoryIds.length >= 5}
+                      onChange={(e) =>
+                        setMemoryIds((ids) =>
+                          e.target.checked ? [...ids, m.id] : ids.filter((id) => id !== m.id),
+                        )
                       }
-                    >
-                      {t("Delete memory")}
-                    </Button>
-                  </div>
-                ))}
-              </section>
-            </>
-          )}
+                    />
+                    <span className="break-all">{m.content}</span>
+                  </label>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() =>
+                      void run(async () => {
+                        await callApi("memory", { id: m.id }, "DELETE");
+                        await refresh();
+                      })
+                    }
+                  >
+                    {t("Delete memory")}
+                  </Button>
+                </div>
+              ))}
+            </section>
+          </div>
           {active === "control" && (
             <>
               <LiveSessions />
