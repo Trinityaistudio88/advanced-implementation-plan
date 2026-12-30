@@ -14,7 +14,9 @@ import {
 } from "@/design-system/ui";
 import { formatRelative, useI18n } from "@/i18n";
 import { services } from "@/services";
-import { useApp } from "@/store/store";
+import { LiveSupport } from "@/integrations/LiveSupport";
+import { LiveBudget } from "@/integrations/LiveBudget";
+import { useApp, useLive } from "@/store/store";
 
 export const Route = createFileRoute("/health")({
   head: () => ({
@@ -52,6 +54,47 @@ const RECOVERY = [
 ];
 
 function Health() {
+  const live = useLive();
+  return live ? <LiveHealth /> : <DemoHealth />;
+}
+
+function LiveHealth() {
+  const { t } = useI18n();
+  return (
+    <>
+      <PageHeader
+        eyebrow={t("System health")}
+        title={t("How everything is running")}
+        description={t(
+          "Real server diagnostics and enforceable AI usage limits. Changes apply to the signed-in account.",
+        )}
+      />
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Section title={t("System diagnostics")}>
+          <LiveSupport />
+        </Section>
+        <Section title={t("Usage limits")}>
+          <LiveBudget />
+        </Section>
+      </div>
+      <Section title={t("More controls")}>
+        <Surface className="grid gap-3">
+          <Link to="/connections" className="text-sm text-primary-text">
+            {t("Manage connections")}
+          </Link>
+          <Link to="/activity" className="text-sm text-primary-text">
+            {t("Activity history")}
+          </Link>
+          <Link to="/privacy" className="text-sm text-primary-text">
+            {t("Privacy & autonomy")}
+          </Link>
+        </Surface>
+      </Section>
+    </>
+  );
+}
+
+function DemoHealth() {
   const { t, tx, lang } = useI18n();
   // Re-read the snapshot whenever anything in the demo state changes.
   useApp((s) => s);
