@@ -5,8 +5,14 @@
 import { disablePush } from "../push";
 import { parseSafetyCommand, type SafetyCommand } from "@/domain/safety-commands";
 import { toast } from "sonner";
-import { buildChatPrompt } from "@/domain/live-chat";
-import { PERSONAL_SCOPE, type MemoryRecord, type Message, type Tier } from "@/domain/types";
+import { activeScope } from "@/domain/context";
+import {
+  PERSONAL_SCOPE,
+  type Conversation,
+  type MemoryRecord,
+  type Message,
+  type Tier,
+} from "@/domain/types";
 import type { WorkspaceItem } from "@/domain/types";
 import { localize } from "@/i18n";
 import type { Result, Services } from "@/services/contracts";
@@ -96,6 +102,7 @@ export async function connectLive(): Promise<boolean> {
   const [memory, operations] = readable
     ? await Promise.all([callApi("memory"), callApi("operations")]).catch(() => [null, null])
     : [null, null];
+  const chats = me.tier ? await callApi("conversations").catch(() => null) : null;
   if (!isLive()) {
     const clean = createSeed(nowIso());
     const local = getState();
@@ -111,6 +118,8 @@ export async function connectLive(): Promise<boolean> {
         tier === "essential"
           ? []
           : [{ id: LIVE_BUSINESS_ID, name: "Business", industry: "", description: "" }],
+      conversations: [],
+      activeConversationId: null,
       memories: [],
       memorySuggestions: [],
       items: [],
@@ -129,6 +138,9 @@ export async function connectLive(): Promise<boolean> {
   }
   setState((s) => ({
     paused: Boolean(me.paused),
+    ...(chats && !s.activeConversationId
+      ? { conversations: (chats.conversations as ServerConversation[]).map(fromServerConversation) }
+      : {}),
     license: { ...s.license, tier, key: "", status: me.tier ? "active" : "pending" },
     ...(memory
       ? {
@@ -192,15 +204,134 @@ async function runSafetyCommand(command: SafetyCommand): Promise<string> {
   }
 }
 
+type ServerConversation = {
+  id: string;
+  title: string;
+  scope: string;
+  updated_at: string;
+  turns:
+    | { request_id: string; question: string; answer: string | null; created_at: string }[]
+    | string
+    | null;
+};
+
+function fromServerConversation(row: ServerConversation): Conversation {
+  const turns =
+    typeof row.turns === "string"
+      ? (JSON.parse(row.turns) as NonNullable<Exclude<ServerConversation["turns"], string>>)
+      : (row.turns ?? []);
+  return {
+    id: row.id,
+    title: row.title,
+    scope: row.scope === "business" ? LIVE_BUSINESS_ID : PERSONAL_SCOPE,
+    updatedAt: new Date(row.updated_at).toISOString(),
+    messages: turns.flatMap((turn): Message[] => [
+      {
+        id: turn.request_id + "-user",
+        role: "user",
+        text: turn.question,
+        simulated: false,
+        createdAt: new Date(turn.created_at).toISOString(),
+      },
+      ...(turn.answer !== null
+        ? [
+            {
+              id: turn.request_id + "-assistant",
+              role: "assistant" as const,
+              text: turn.answer,
+              simulated: false,
+              createdAt: new Date(turn.created_at).toISOString(),
+            },
+          ]
+        : []),
+    ]),
+  };
+}
+
+function replaceConversation(row: ServerConversation) {
+  const conversation = fromServerConversation(row);
+  setState((s) => ({
+    conversations: [conversation, ...s.conversations.filter((c) => c.id !== conversation.id)].sort(
+      (a, b) => b.updatedAt.localeCompare(a.updatedAt),
+    ),
+  }));
+}
+
+function refreshConversation(id: string, scope: string) {
+  return callApi(
+    "conversations?id=" + encodeURIComponent(id) + "&scope=" + encodeURIComponent(scope),
+  ).then((result) => {
+    if (getState().conversations.some((c) => c.id === id)) replaceConversation(result.conversation);
+  });
+}
+
 const assistant: Services["assistant"] = {
   ...demoServices.assistant,
+  async refreshHistory() {
+    if (getState().pulse === "processing") return;
+    const result = await callApi("conversations");
+    setState((s) => ({
+      conversations: [
+        ...(result.conversations as ServerConversation[]).map((row) =>
+          s.activeConversationId === row.id
+            ? (s.conversations.find((c) => c.id === row.id) ?? fromServerConversation(row))
+            : fromServerConversation(row),
+        ),
+        ...s.conversations.filter((c) => !c.messages.length),
+      ],
+    }));
+  },
+  async searchWorkspace(query, scope) {
+    const result = await callApi(
+      "search?q=" + encodeURIComponent(query) + "&scope=" + encodeURIComponent(scope),
+    );
+    return result.results;
+  },
+  startConversation() {
+    const id = crypto.randomUUID();
+    setState((s) => ({
+      conversations: [
+        { id, title: "", scope: activeScope(s.context), updatedAt: nowIso(), messages: [] },
+        ...s.conversations.filter((c) => c.messages.length),
+      ],
+      activeConversationId: id,
+      pulse: "idle",
+    }));
+    return id;
+  },
+  openConversation(id) {
+    setState({ activeConversationId: id });
+    const conversation = getState().conversations.find((c) => c.id === id);
+    if (conversation && conversation.messages.length)
+      void refreshConversation(conversation.id, conversation.scope).catch(failed);
+  },
+  deleteConversation(id) {
+    const conversation = getState().conversations.find((c) => c.id === id);
+    if (!conversation) return;
+    const drop = () =>
+      setState((s) => ({
+        conversations: s.conversations.filter((c) => c.id !== id),
+        activeConversationId: s.activeConversationId === id ? null : s.activeConversationId,
+      }));
+    if (!conversation.messages.length) {
+      drop();
+      return;
+    }
+    void callApi("conversations", { id, scope: conversation.scope }, "DELETE").then(drop, (e) => {
+      if (e instanceof Error && e.message === "not_found") drop();
+      else failed();
+    });
+  },
+  rate: unavailable,
+  correct: unavailable,
+  saveCardItems: unavailable,
   async send({ text, onDelta, signal, attachments }) {
-    const active = getState().activeConversationId;
+    const state = getState();
+    const scope = activeScope(state.context);
     const id =
-      getState().conversations.find((c) => c.id === active)?.id ??
-      demoServices.assistant.startConversation();
-    const history = getState().conversations.find((c) => c.id === id)?.messages ?? [];
-    append(id, { id: uid("ms"), role: "user", text, simulated: false, createdAt: nowIso() });
+      state.conversations.find((c) => c.id === state.activeConversationId && c.scope === scope)
+        ?.id ?? assistant.startConversation();
+    const requestId = crypto.randomUUID();
     if (attachments?.length)
       toast(
         say(
@@ -210,25 +341,47 @@ const assistant: Services["assistant"] = {
           ),
         ),
       );
+    const command = parseSafetyCommand(text);
+    append(id, {
+      id: requestId + "-user",
+      role: "user",
+      text,
+      simulated: false,
+      createdAt: nowIso(),
+    });
     setState({ pulse: "processing" });
     let reply: string;
-    const command = parseSafetyCommand(text);
     try {
-      // Memory is never attached silently; the customer selects it in the live workspace.
-      reply = command
-        ? await runSafetyCommand(command)
-        : String(
-            (
-              await callApi("intelligence/chat", {
-                requestId: crypto.randomUUID(),
-                prompt: buildChatPrompt(history, text),
-              })
-            ).text,
-          );
+      if (command) {
+        // Emergency controls are not prompts, and never go to a model or stored chat history.
+        reply = await runSafetyCommand(command);
+      } else {
+        const result = await callApi("conversations/send", {
+          requestId,
+          conversationId: id,
+          scope,
+          prompt: text,
+        });
+        if (getState().conversations.some((c) => c.id === id))
+          replaceConversation(result.conversation);
+        const answer = fromServerConversation(result.conversation).messages.find(
+          (m) => m.id === requestId + "-assistant",
+        );
+        if (answer) {
+          if (!signal?.aborted) onDelta(answer.text);
+          return signal?.aborted ? null : answer;
+        }
+        reply = say(CHAT_FAILED);
+      }
     } catch (e) {
       reply = say(CHAT_ERRORS[e instanceof Error ? e.message : ""] ?? CHAT_FAILED);
+      if (!command) {
+        toast.error(reply);
+        void refreshConversation(id, scope).catch(() => undefined);
+      }
+    } finally {
+      setState({ pulse: "idle" });
     }
-    setState({ pulse: "idle" });
     if (signal?.aborted) return null;
     onDelta(reply);
     const message: Message = {

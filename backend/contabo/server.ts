@@ -4,6 +4,8 @@ import { SQL } from "bun";
 import { operations } from "./operations";
 import { automation } from "./automation";
 import { intelligence } from "./intelligence";
+import { conversations } from "./conversations";
+import { search } from "./search";
 import { workforce } from "./workforce";
 import { actions } from "./actions";
 import { isHook, studio, webhook } from "./studio";
@@ -194,6 +196,8 @@ async function handle(req: Request) {
     (await operations(db, req, who, path)) ??
     (await automation(db, req, who, path)) ??
     (await connections(db, req, who, path)) ??
+    (await conversations(db, req, who, path)) ??
+    (await search(db, req, who, path)) ??
     (await intelligence(db, req, who, path)) ??
     (await workforce(db, req, who, path)) ??
     (await actions(db, req, who, path)) ??

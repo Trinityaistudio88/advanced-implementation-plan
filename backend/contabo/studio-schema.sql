@@ -225,10 +225,31 @@ CREATE TABLE IF NOT EXISTS workflow_gaps (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS workflow_gaps_objective ON workflow_gaps(workspace_id,md5(objective));
 ALTER TABLE workflow_skills ADD COLUMN IF NOT EXISTS plugin_id uuid;
+-- Text conversations: composite ownership and cascade deletion of every turn.
+CREATE TABLE IF NOT EXISTS chat_conversations (
+ id uuid PRIMARY KEY, customer_id uuid NOT NULL, workspace_id uuid NOT NULL,
+ scope text NOT NULL CHECK(scope IN ('personal','business')),
+ title text NOT NULL CHECK(length(title) BETWEEN 1 AND 48),
+ updated_at timestamptz NOT NULL DEFAULT now(),
+ UNIQUE(customer_id,workspace_id,id),
+ FOREIGN KEY(customer_id,workspace_id) REFERENCES workspaces(customer_id,id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS chat_turns (
+ request_id uuid PRIMARY KEY, conversation_id uuid NOT NULL,
+ customer_id uuid NOT NULL, workspace_id uuid NOT NULL,
+ question text NOT NULL CHECK(length(question) BETWEEN 1 AND 6000),
+ answer text CHECK(length(answer) BETWEEN 1 AND 12000),
+ status text NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','failed','completed')),
+ created_at timestamptz NOT NULL DEFAULT now(),
+ CHECK((status='completed')=(answer IS NOT NULL)),
+ FOREIGN KEY(customer_id,workspace_id,conversation_id) REFERENCES chat_conversations(customer_id,workspace_id,id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS chat_turns_conversation ON chat_turns(conversation_id,created_at);
+CREATE INDEX IF NOT EXISTS chat_conversations_workspace ON chat_conversations(workspace_id,updated_at DESC);
 -- Empty means shared memory; otherwise only that automation reads it.
 ALTER TABLE memory_records ADD COLUMN IF NOT EXISTS workflow_id uuid;
 DO $$ DECLARE tbl text; BEGIN
- FOREACH tbl IN ARRAY ARRAY['workflows','workflow_versions','workflow_runs','workflow_events','workflow_invocations','workflow_approvals','workflow_skills','workflow_skill_versions','workflow_skill_memory','workflow_skill_benchmarks','objectives','objective_workflows','objective_events','workflow_lessons','artifacts','artifact_versions','plugins','plugin_versions','workflow_gaps'] LOOP
+ FOREACH tbl IN ARRAY ARRAY['workflows','workflow_versions','workflow_runs','workflow_events','workflow_invocations','workflow_approvals','workflow_skills','workflow_skill_versions','workflow_skill_memory','workflow_skill_benchmarks','objectives','objective_workflows','objective_events','workflow_lessons','artifacts','artifact_versions','plugins','plugin_versions','workflow_gaps','chat_conversations','chat_turns'] LOOP
  EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY',tbl);
  EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY',tbl);
  EXECUTE format('DROP POLICY IF EXISTS tenant_scope ON %I',tbl);
@@ -247,5 +268,7 @@ GRANT SELECT,INSERT,DELETE ON workflow_lessons TO trinity_one_app;
 GRANT SELECT,INSERT,UPDATE,DELETE ON workflow_gaps TO trinity_one_app;
 GRANT SELECT,INSERT,UPDATE ON artifacts,plugins TO trinity_one_app;
 GRANT SELECT,INSERT ON artifact_versions,plugin_versions TO trinity_one_app;
+GRANT SELECT,INSERT,UPDATE,DELETE ON chat_conversations TO trinity_one_app;
+GRANT SELECT,INSERT,UPDATE ON chat_turns TO trinity_one_app;
 GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO trinity_one_app;
 COMMIT;

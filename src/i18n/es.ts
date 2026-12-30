@@ -2535,4 +2535,24 @@ export const es: Record<string, string> = {
     "La exportación y eliminación completas de la cuenta aún no están disponibles",
   "Individual memory controls and session revocation are available. This screen does not claim to erase your account.":
     "Están disponibles los controles de memoria individual y la revocación de sesiones. Esta pantalla no afirma eliminar tu cuenta.",
+  "Your text conversations sync across signed-in devices. Safety commands and attachments are not saved.":
+    "Tus conversaciones de texto se sincronizan entre dispositivos con sesión iniciada. Los comandos de seguridad y archivos adjuntos no se guardan.",
+  "Search your workspace": "Busca en tu espacio de trabajo",
+  "Search history and records": "Busca en el historial y los registros",
+  "Search shared workspace tools instead":
+    "Buscar en las herramientas compartidas del espacio de trabajo",
+  "Server history or search could not be loaded.":
+    "No se pudo cargar el historial ni la búsqueda del servidor.",
+  "No results found": "No se encontraron resultados",
+  Artifacts: "Artefactos",
+  Skills: "Habilidades",
+  Workflows: "Flujos de trabajo",
+  Plugins: "Complementos",
+  Objectives: "Objetivos",
+  Search: "Buscar",
+  Memory: "Memoria",
+  Notifications: "Notificaciones",
+  Tasks: "Tareas",
+  "Text chat is saved to your account. Delete it from conversation history.":
+    "El chat de texto se guarda en tu cuenta. Elimínalo desde el historial de conversaciones.",
 };

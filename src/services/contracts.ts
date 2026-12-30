@@ -69,6 +69,12 @@ export interface AssistantService {
     onDelta: (textSoFar: string) => void;
     signal?: AbortSignal;
   }): Promise<Message | null>;
+  /** Live-only server search and refresh. */
+  refreshHistory?(): Promise<void>;
+  searchWorkspace?(
+    query: string,
+    scope: string,
+  ): Promise<{ kind: string; id: string; title: string }[]>;
   startConversation(): string;
   openConversation(id: string | null): void;
   deleteConversation(id: string): void;
