@@ -8,7 +8,7 @@ describe("isolated model cost configuration", () => {
     let service = "";
     const recipients: string[] = [];
     for (const line of lines) {
-      const match = line.match(/^  ([a-z-]+):$/);
+      const match = line.match(/^ {2}([a-z-]+):$/);
       if (match) service = match[1]!;
       if (line.includes("TRINITY_MODEL_PRICES_JSON:")) recipients.push(service);
     }
