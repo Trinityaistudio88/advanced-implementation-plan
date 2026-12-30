@@ -239,6 +239,10 @@ test("persistent chat isolates tenants and scopes, uses stored history, rejects 
     conversations(db, request(path, payload), who, path, infer);
   expect((await send(a, input))?.status).toBe(200);
   expect((await send(a, input))?.status).toBe(409);
+  const replayed = { ...input, conversationId: crypto.randomUUID() };
+  expect((await send(a, replayed))?.status).toBe(409);
+  const listed = (await conversations(db, request("/v1/conversations"), a, "/v1/conversations"))!;
+  expect((await listed.json()).conversations).toHaveLength(1);
   expect((await send(b, { ...input, requestId: crypto.randomUUID() }))?.status).toBe(404);
   expect(
     (await send(a, { ...input, scope: "business", requestId: crypto.randomUUID() }))?.status,
