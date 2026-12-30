@@ -80,6 +80,7 @@ if (import.meta.main) {
     await db`SELECT 1 FROM ghl_sales LIMIT 0`;
     await db`SELECT id FROM sessions LIMIT 0`;
     await db`SELECT 1 FROM workflow_gaps LIMIT 0`;
+    await db`SELECT metadata_status,metadata_check_id FROM provider_connections LIMIT 0`;
     await db`SELECT id,scope FROM chat_conversations LIMIT 0`;
     await db`SELECT request_id,status FROM chat_turns LIMIT 0`;
     const [chatSecurity] = await db`SELECT count(*)::int AS secured FROM pg_class

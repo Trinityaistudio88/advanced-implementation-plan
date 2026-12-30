@@ -79,12 +79,29 @@ async function scoped<T>(db: SQL, who: OperationIdentity, fn: (tx: SQL) => Promi
   });
 }
 export async function connectionOptions(db: SQL, who: OperationIdentity, config = vaultConfig()) {
-  const rows = await scoped(db, who, async (tx) => tx`SELECT provider FROM provider_connections`);
-  return providers.map((provider) => ({
-    provider,
-    configured: rows.some((r: { provider: string }) => r.provider === provider),
-    models: config?.models[provider] ?? [],
-  }));
+  const rows = await scoped(
+    db,
+    who,
+    async (tx) =>
+      tx`SELECT provider,metadata_status,metadata_model,metadata_checked_at FROM provider_connections`,
+  );
+  return providers.map((provider) => {
+    const row = rows.find((r: { provider: string }) => r.provider === provider);
+    const models = config?.models[provider] ?? [];
+    return {
+      provider,
+      configured: !!row,
+      models,
+      metadata:
+        row?.metadata_status && models.includes(row.metadata_model)
+          ? {
+              status: row.metadata_status,
+              model: row.metadata_model,
+              checkedAt: row.metadata_checked_at,
+            }
+          : null,
+    };
+  });
 }
 export async function loadConnection(
   db: SQL,
@@ -116,7 +133,9 @@ export async function connections(
   who: OperationIdentity,
   path: string,
   config = vaultConfig(),
+  send = fetch,
 ): Promise<Response | null> {
+  if (path === "/v1/connections/verify") return verifyConnection(db, req, who, config, send);
   if (path !== "/v1/connections") return null;
   if (req.method === "GET")
     return json("ok", 200, { providers: await connectionOptions(db, who, config) });
@@ -139,8 +158,134 @@ export async function connections(
     const { nonce, ciphertext } = await seal(config.raw, { ...who, provider, version }, secret);
     await tx`INSERT INTO provider_connections(customer_id,workspace_id,provider,version,nonce,ciphertext)
       VALUES(${who.customer_id},${who.workspace_id},${provider},${version},${nonce},${ciphertext})
-      ON CONFLICT(workspace_id,provider) DO UPDATE SET version=EXCLUDED.version,nonce=EXCLUDED.nonce,ciphertext=EXCLUDED.ciphertext`;
+      ON CONFLICT(workspace_id,provider) DO UPDATE SET version=EXCLUDED.version,nonce=EXCLUDED.nonce,ciphertext=EXCLUDED.ciphertext,
+      metadata_check_id=NULL,metadata_started_at=NULL,metadata_checked_at=NULL,metadata_model=NULL,metadata_status=NULL`;
     return json("stored_unverified", 201);
+  });
+}
+
+export type MetadataStatus =
+  "available" | "denied" | "not_found" | "limited" | "unavailable" | "invalid_response";
+
+/** Fixed provider model metadata endpoints; never sends prompts, generates content or returns provider bodies. */
+export async function providerMetadata(
+  provider: Provider,
+  model: string,
+  secret: string,
+  send = fetch,
+): Promise<MetadataStatus> {
+  if (!modelPattern.test(model)) return "invalid_response";
+  const headers: Record<string, string> = { accept: "application/json" };
+  let url: string;
+  if (provider === "openai") {
+    url = "https://api.openai.com/v1/models/" + encodeURIComponent(model);
+    headers["authorization"] = "Bearer " + secret;
+  } else if (provider === "anthropic") {
+    url = "https://api.anthropic.com/v1/models/" + encodeURIComponent(model);
+    headers["x-api-key"] = secret;
+    headers["anthropic-version"] = "2023-06-01";
+  } else {
+    url = "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model);
+    headers["x-goog-api-key"] = secret;
+  }
+  try {
+    const response = await send(url, {
+      method: "GET",
+      headers,
+      redirect: "error",
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => undefined);
+      return [401, 403].includes(response.status)
+        ? "denied"
+        : response.status === 404
+          ? "not_found"
+          : response.status === 429
+            ? "limited"
+            : "unavailable";
+    }
+    // Bound external metadata before parsing. Provider error/details are never displayed or logged.
+    const reader = response.body?.getReader();
+    if (!reader) return "invalid_response";
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.length;
+      if (size > 64_000) {
+        await reader.cancel().catch(() => undefined);
+        return "invalid_response";
+      }
+      chunks.push(value);
+    }
+    const data = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    const id =
+      provider === "google"
+        ? typeof data?.name === "string" && data.name.startsWith("models/")
+          ? data.name.slice(7)
+          : null
+        : data?.id;
+    return typeof id === "string" &&
+      modelPattern.test(id) &&
+      (provider === "google" ||
+        (provider === "openai" ? data.object === "model" : data.type === "model"))
+      ? "available"
+      : "invalid_response";
+  } catch {
+    return "unavailable";
+  }
+}
+
+async function verifyConnection(
+  db: SQL,
+  req: Request,
+  who: OperationIdentity,
+  config: VaultConfig | null,
+  send: typeof fetch,
+) {
+  if (req.method !== "POST") return json("method_not_allowed", 405);
+  const body = await req.json().catch(() => null);
+  const { provider, model, consent } = body ?? {};
+  if (!isProvider(provider) || typeof model !== "string" || consent !== true)
+    return json("invalid_provider_check", 400);
+  if (!config?.models[provider].includes(model)) return json("model_not_authorized", 403);
+  const checkId = crypto.randomUUID();
+  const reserved = await scoped(db, who, async (tx) => {
+    const [w] =
+      await tx`SELECT tier,paused FROM workspaces WHERE id=${who.workspace_id} AND customer_id=${who.customer_id} FOR UPDATE`;
+    if (!w?.tier || w.paused) return { code: "not_authorized", status: 403 };
+    const [found] = await tx`SELECT version FROM provider_connections WHERE provider=${provider}`;
+    if (!found) return { code: "connection_not_found", status: 404 };
+    const [row] =
+      await tx`UPDATE provider_connections SET metadata_check_id=${checkId},metadata_started_at=now(),metadata_checked_at=NULL,metadata_model=${model},metadata_status='checking'
+      WHERE provider=${provider} AND (metadata_started_at IS NULL OR metadata_started_at<=now()-interval '1 minute') RETURNING version,nonce,ciphertext`;
+    return row ? { code: "ok", status: 200, row } : { code: "provider_check_limited", status: 429 };
+  });
+  if (reserved.status !== 200 || !reserved.row) return json(reserved.code, reserved.status);
+  const credential = reserved.row;
+  let status: MetadataStatus;
+  try {
+    const secret = await unseal(
+      config.raw,
+      { ...who, provider, version: credential.version },
+      credential.nonce,
+      credential.ciphertext,
+    );
+    status = await providerMetadata(provider, model, secret, send);
+  } catch {
+    status = "unavailable";
+  }
+  const saved = await scoped(db, who, async (tx) => {
+    const [row] =
+      await tx`UPDATE provider_connections SET metadata_status=${status},metadata_checked_at=now() WHERE provider=${provider} AND version=${credential.version} AND metadata_check_id=${checkId} RETURNING metadata_checked_at`;
+    return row;
+  });
+  if (!saved) return json("connection_changed", 409);
+  return json("ok", 200, {
+    metadata: { status, model, checkedAt: saved.metadata_checked_at },
+    inferenceVerified: false,
   });
 }
 
