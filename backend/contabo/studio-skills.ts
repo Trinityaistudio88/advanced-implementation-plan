@@ -86,6 +86,7 @@ export async function studioSkills(
   method: string,
   path: string,
   body: Record<string, unknown>,
+  packageId?: string,
 ): Promise<Response | null> {
   if (!path.startsWith("/v1/studio/skills")) return null;
   if (path === "/v1/studio/skills" && method === "GET") {
@@ -357,8 +358,10 @@ export async function studioSkills(
     skillId = skill.id as string;
   } else {
     const [skill] =
-      await tx`SELECT id FROM workflow_skills WHERE id=${skillId} AND archived_at IS NULL FOR UPDATE`;
+      await tx`SELECT id,plugin_id FROM workflow_skills WHERE id=${skillId} AND archived_at IS NULL FOR UPDATE`;
     if (!skill) return json("not_found", 404);
+    if (skill.plugin_id && skill.plugin_id !== packageId)
+      return json("package_skill_read_only", 409);
   }
   const [last] =
     await tx`SELECT version,digest FROM workflow_skill_versions WHERE skill_id=${skillId}

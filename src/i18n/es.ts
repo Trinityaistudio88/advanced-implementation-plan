@@ -2404,4 +2404,7 @@ export const es: Record<string, string> = {
   "Replace the current unsaved draft?": "¿Reemplazar el borrador actual sin guardar?",
   "Use imported file": "Usar archivo importado",
   "Apply changes to document draft": "Aplicar cambios al borrador del documento",
+  "Publisher signature verified": "Firma del editor verificada",
+  "Unsigned package — publisher not verified.": "Paquete sin firma: editor no verificado.",
+  "Publisher verification blocked": "Verificación del editor bloqueada",
 };

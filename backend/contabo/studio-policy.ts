@@ -1,4 +1,6 @@
 import { dependencyIssues } from "../../src/domain/workflow/plugin-dependencies";
+import { provenance, signedSkillMatches } from "./plugin-provenance";
+import type { PluginManifest } from "../../src/domain/workflow/plugin";
 import { packageStates } from "./plugin-state";
 import type { SQL } from "bun";
 import { hasFeature } from "../../src/domain/entitlements";
@@ -33,8 +35,11 @@ export async function pluginSkillRevoked(tx: SQL, definition: unknown) {
   if (!Array.isArray(value?.skills) || !value.skills.length) return false;
   const serialized = JSON.stringify(value);
   const rows =
-    await tx`SELECT p.id,p.enabled,s.archived_at FROM workflow_skills s JOIN plugins p ON p.id=s.plugin_id
-    WHERE ${serialized}::text::jsonb @> jsonb_build_object('skills',jsonb_build_array(jsonb_build_object('id',s.id::text)))`;
+    await tx`SELECT p.id,p.enabled,s.archived_at,s.name,pv.manifest,v.definition AS skill_definition
+    FROM jsonb_array_elements(${serialized}::text::jsonb->'skills') AS ref
+    JOIN workflow_skills s ON s.id::text=ref->>'id' JOIN plugins p ON p.id=s.plugin_id
+    JOIN plugin_versions pv ON pv.plugin_id=p.id AND pv.version=p.version
+    LEFT JOIN workflow_skill_versions v ON v.skill_id=s.id AND v.version::text=ref->>'version'`;
   if (!rows.length) return false;
   if (
     rows.some(
@@ -43,10 +48,25 @@ export async function pluginSkillRevoked(tx: SQL, definition: unknown) {
   )
     return true;
   const installed = await packageStates(tx);
-  return rows.some((r: { id: string }) => {
-    const p = installed.find((p) => p.id === r.id);
-    return !p || dependencyIssues(p, installed).length > 0;
-  });
+  return rows.some(
+    (r: { id: string; name: string; manifest: unknown; skill_definition: unknown }) => {
+      const p = installed.find((p) => p.id === r.id);
+      if (!p || p.trusted === false || dependencyIssues(p, installed).length > 0) return true;
+      const manifest = (
+        typeof r.manifest === "string" ? JSON.parse(r.manifest) : r.manifest
+      ) as PluginManifest;
+      return (
+        provenance(manifest).status === "verified" &&
+        !signedSkillMatches(
+          manifest,
+          r.name,
+          typeof r.skill_definition === "string"
+            ? JSON.parse(r.skill_definition)
+            : r.skill_definition,
+        )
+      );
+    },
+  );
 }
 
 /** Called by the service that owns the effect while holding its workspace lock. Ordinary

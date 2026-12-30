@@ -6,6 +6,7 @@ export interface PackageState {
   version: string;
   digest: string;
   enabled: boolean;
+  trusted?: boolean;
   dependencies: PluginDependency[];
 }
 export function dependencyIssues(candidate: PackageState, installed: PackageState[]): string[] {
@@ -27,7 +28,7 @@ export function dependencyIssues(candidate: PackageState, installed: PackageStat
     visiting.add(p.key);
     for (const d of p.dependencies) {
       const found = graph.get(d.key);
-      if (!found || !found.enabled) issues.add("unavailable:" + d.key);
+      if (!found || !found.enabled || found.trusted === false) issues.add("unavailable:" + d.key);
       else if (found.version !== d.version || found.digest !== d.digest)
         issues.add("pin_mismatch:" + d.key);
       else visit(found, depth + 1);
