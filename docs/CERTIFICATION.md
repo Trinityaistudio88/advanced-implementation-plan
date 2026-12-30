@@ -141,3 +141,10 @@ covers every combination, including the 31 that must be refused.
 | Physical certification | Browser emulation is not physical certification | Record actual OS/browser versions, test case, result, date, and reviewer for all device checks above |
 
 The preflight checks the two conversation tables and forced row-level security. It reports readiness only; it does not deploy, configure accounts, alter production data or certify a physical device.
+
+### Artifact cross-device consistency and device readiness
+
+- The live artifact editor pins the opened document ID and latest version (or explicitly expects an unused name for a new file). Save/archive preconditions run under the existing workspace lock; stale changes return a conflict, never silently write over a newer version. Project-only edits also advance the version. Existing automation/legacy callers may omit the precondition and still append immutable versions. There is no multi-user real-time collaboration.
+- A conflict keeps the current unsaved draft in memory. Customers can export it, rename it to a new copy, or view the latest server version and explicitly choose the next revision. Opening another document while the draft is dirty requires confirmation.
+- Install and Devices shows actual authenticated sessions and revocation on live accounts; the demonstration remains separate. A local device report checks browser API presence, but does not request permission, transmit diagnostic information, verify hardware, or grant native-control authorization.
+- Actual phone/desktop device tests and native companion pairing are still required. No production deployment, migrations, provider connections or spending were performed by this repository change.
