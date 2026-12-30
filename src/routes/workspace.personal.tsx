@@ -4,7 +4,8 @@ import { PageHeader, StateView } from "@/design-system/ui";
 import { PERSONAL_SCOPE } from "@/domain/types";
 import { useI18n } from "@/i18n";
 import { services } from "@/services";
-import { useApp } from "@/store/store";
+import { LiveOperationsBoard } from "@/workspaces/LiveOperationsBoard";
+import { useApp, useLive } from "@/store/store";
 import { PERSONAL_CATEGORIES } from "@/workspaces/categories";
 import { ItemBoard } from "@/workspaces/ItemBoard";
 
@@ -28,6 +29,7 @@ export const Route = createFileRoute("/workspace/personal")({
 
 function PersonalWorkspace() {
   const { t } = useI18n();
+  const live = useLive();
   const mode = useApp((s) => s.context.mode);
   return (
     <>
@@ -53,6 +55,8 @@ function PersonalWorkspace() {
             </Button>
           }
         />
+      ) : live ? (
+        <LiveOperationsBoard scope="personal" />
       ) : (
         <ItemBoard scope={PERSONAL_SCOPE} kind="personal" categories={PERSONAL_CATEGORIES} />
       )}

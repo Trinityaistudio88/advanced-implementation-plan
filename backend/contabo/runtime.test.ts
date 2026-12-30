@@ -137,3 +137,76 @@ test("document context validation fails before any provider call", async () => {
   expect(valid?.status).toBe(403);
   expect((await valid!.json()).code).toBe("model_not_authorized");
 });
+
+test("live scoped board updates durable items without changing approved plans or crossing tenants", async () => {
+  const a = await fixture(),
+    b = await fixture();
+  const add = async (command: string, scope: string, dueAt: string | null) => {
+    const planResponse = await op(a, "/plan", {
+      requestId: crypto.randomUUID(),
+      command,
+      scope,
+      dueAt,
+    });
+    expect(planResponse.status).toBe(201);
+    const { plan } = await planResponse.json();
+    const decision = await op(a, "/decision", { id: plan.id, approve: true });
+    expect(decision.status).toBe(200);
+    return { planId: plan.id, itemId: (await decision.json()).itemId };
+  };
+  const personal = await add("Task: Original title", "personal", null);
+  const business = await add("Reminder: Business deadline", "business", "2027-01-01T08:00:00Z");
+  const list = async (scope: string) => {
+    const response = await operations(
+      db,
+      request("/v1/operations?scope=" + scope),
+      a,
+      "/v1/operations",
+    );
+    expect(response?.status).toBe(200);
+    return await response!.json();
+  };
+  expect((await list("personal")).items.map((item: { id: string }) => item.id)).toEqual([
+    personal.itemId,
+  ]);
+  expect((await list("business")).items.map((item: { id: string }) => item.id)).toEqual([
+    business.itemId,
+  ]);
+  const patch = {
+    id: personal.itemId,
+    scope: "personal",
+    title: "Edited title",
+    dueAt: "2027-02-01T08:00:00Z",
+    completed: true,
+  };
+  expect((await op(b, "/update", patch)).status).toBe(404);
+  expect((await op(a, "/update", { ...patch, scope: "business" })).status).toBe(404);
+  const edited = await op(a, "/update", patch);
+  expect(edited.status).toBe(200);
+  expect((await edited.json()).item.completed_at).not.toBeNull();
+  const snapshot = await list("personal");
+  expect(snapshot.items[0].title).toBe("Edited title");
+  expect(new Date(snapshot.items[0].due_at).toISOString()).toBe("2027-02-01T08:00:00.000Z");
+  expect(snapshot.plans[0].title).toBe("Original title");
+  expect(
+    (
+      await op(a, "/update", {
+        id: personal.itemId,
+        scope: "personal",
+        dueAt: null,
+        completed: false,
+      })
+    ).status,
+  ).toBe(200);
+  expect((await list("personal")).items[0].completed_at).toBeNull();
+  expect((await list("personal")).items[0].due_at).toBeNull();
+  expect(
+    (await op(a, "/update", { id: business.itemId, scope: "business", dueAt: null })).status,
+  ).toBe(400);
+  await db`UPDATE workspaces SET paused=true WHERE id=${a.workspace_id}`;
+  expect((await op(a, "/update", patch)).status).toBe(403);
+  await db`UPDATE workspaces SET paused=false,tier='essential' WHERE id=${a.workspace_id}`;
+  expect(
+    (await op(a, "/update", { id: business.itemId, scope: "business", completed: true })).status,
+  ).toBe(403);
+});

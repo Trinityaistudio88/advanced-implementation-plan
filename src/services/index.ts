@@ -11,3 +11,5 @@ export const services = new Proxy(demoServices, {
   get: (_, key: keyof Services) => (isLive() ? liveServices : demoServices)[key],
 }) as Services;
 export type { Services, Result } from "./contracts";
+
+export { liveOperations } from "@/integrations/live/operations";

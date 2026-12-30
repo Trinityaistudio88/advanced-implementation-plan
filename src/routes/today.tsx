@@ -10,7 +10,8 @@ import { Gate, useEntitlement } from "@/licensing/Gate";
 import { InsightCard } from "@/notifications/InsightCard";
 import { NotificationPreferences } from "@/notifications/NotificationPreferences";
 import { services } from "@/services";
-import { useApp } from "@/store/store";
+import { LiveOperationsBoard } from "@/workspaces/LiveOperationsBoard";
+import { useApp, useLive } from "@/store/store";
 
 export const Route = createFileRoute("/today")({
   head: () => ({
@@ -95,6 +96,27 @@ function Rows({
 }
 
 function Today() {
+  const live = useLive();
+  return live ? <LiveToday /> : <DemoToday />;
+}
+
+function LiveToday() {
+  const { t } = useI18n();
+  const business = useApp((s) => s.context.mode === "business");
+  const scope = business ? "business" : "personal";
+  return (
+    <>
+      <PageHeader
+        title={t("Today")}
+        eyebrow={business ? t("Business briefing") : t("Morning briefing")}
+        description={t("Your real workspace priorities and deadlines, without sample data.")}
+      />
+      <LiveOperationsBoard key={scope} scope={scope} />
+    </>
+  );
+}
+
+function DemoToday() {
   const { t, tx, lang } = useI18n();
   const proactive = useEntitlement("insights.proactive");
   const context = useApp((s) => s.context);
