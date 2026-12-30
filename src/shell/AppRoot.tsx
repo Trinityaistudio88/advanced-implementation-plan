@@ -76,7 +76,7 @@ export function AppRoot({ children }: { children: ReactNode }) {
           {live ? (
             <p role="status" className="surface mb-4 px-4 py-2 text-xs text-muted-foreground">
               {t(
-                "Signed in to your server. Chat, memory, tasks, pause and specialists are live; other screens are not connected yet.",
+                "Signed in to your server. Connected features confirm changes with the server; unavailable features remain limited.",
               )}
             </p>
           ) : null}

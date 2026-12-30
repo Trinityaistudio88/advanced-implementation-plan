@@ -2474,4 +2474,36 @@ export const es: Record<string, string> = {
     "Tus prioridades y fechas límite reales, sin datos de muestra.",
   "Your business tasks, goals and deadlines stay separate from personal items.":
     "Tus tareas, metas y fechas límite empresariales se mantienen separadas de los elementos personales.",
+  "Your personal inbox, delivered by the server.":
+    "Tu bandeja personal, entregada por el servidor.",
+  "Your business inbox, delivered by the server.":
+    "Tu bandeja empresarial, entregada por el servidor.",
+  "Could not load your inbox": "No se pudo cargar tu bandeja",
+  "Loading your inbox": "Cargando tu bandeja",
+  "Show all": "Mostrar todo",
+  "Unread only": "Solo sin leer",
+  "Review pending approvals": "Revisar aprobaciones pendientes",
+  "No unread notices in the latest results": "No hay avisos sin leer en los últimos resultados",
+  "Showing up to 100 recent notices. Mark all as read affects only released notices in this context.":
+    "Se muestran hasta 100 avisos recientes. Marcar todo como leído solo afecta a los avisos entregados en este contexto.",
+  "Delivery preferences apply to your whole account, not just this inbox.":
+    "Las preferencias de entrega se aplican a toda tu cuenta, no solo a esta bandeja.",
+  "Signed in to your server. Connected features confirm changes with the server; unavailable features remain limited.":
+    "Conectado a tu servidor. Las funciones conectadas confirman los cambios con el servidor; las funciones no disponibles siguen limitadas.",
+  "Plan awaiting approval": "Plan pendiente de aprobación",
+  "Approved plan": "Plan aprobado",
+  "Rejected plan": "Plan rechazado",
+  "Completed item": "Elemento completado",
+  "Routine executed": "Rutina ejecutada",
+  "Server records for the current context: plans, currently completed items and executed internal routines.":
+    "Registros del servidor para el contexto actual: planes, elementos actualmente completados y rutinas internas ejecutadas.",
+  "Could not load activity": "No se pudo cargar la actividad",
+  "Loading activity": "Cargando actividad",
+  "Up to 100 records. Plan timestamps show when the plans were created; this is not a complete security audit.":
+    "Hasta 100 registros. Las fechas de los planes indican cuándo se crearon; esto no es una auditoría de seguridad completa.",
+  "Open advanced action and workflow history":
+    "Abrir historial avanzado de acciones y flujos de trabajo",
+  "Open notification center": "Abrir centro de notificaciones",
+  "Approved routines run on the server. Results arrive in your current context’s notification center.":
+    "Las rutinas aprobadas se ejecutan en el servidor. Los resultados llegan al centro de notificaciones del contexto actual.",
 };

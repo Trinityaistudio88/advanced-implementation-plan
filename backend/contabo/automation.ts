@@ -23,28 +23,96 @@ export async function automation(
   path: string,
 ): Promise<Response | null> {
   if (!path.startsWith("/v1/automation")) return null;
-  const input = req.method === "POST" ? await req.json() : {};
+  const input = req.method === "POST" ? await req.json().catch(() => null) : {};
   return db.begin(async (tx) => {
     const [w] =
       await tx`SELECT tier,paused FROM workspaces WHERE id=${who.workspace_id} AND customer_id=${who.customer_id} FOR UPDATE`;
     if (!w?.tier || w.paused) return json("not_authorized", 403);
     await tx`SELECT set_config('trinity.customer_id',${who.customer_id},true),set_config('trinity.workspace_id',${who.workspace_id},true)`;
+    if (
+      ["/v1/automation/inbox", "/v1/automation/inbox/count", "/v1/automation/activity"].includes(
+        path,
+      ) &&
+      req.method === "GET"
+    ) {
+      const scope = new URL(req.url).searchParams.get("scope");
+      if (scope !== "personal" && scope !== "business") return json("invalid_scope", 400);
+      if (scope === "business" && !enabled(w.tier)) return json("upgrade_required", 403);
+      if (path === "/v1/automation/activity") {
+        const plans = await tx`SELECT id,title,status,created_at FROM operation_plans
+          WHERE customer_id=${who.customer_id} AND workspace_id=${who.workspace_id} AND scope=${scope}
+          ORDER BY created_at DESC LIMIT 100`;
+        const completed = await tx`SELECT id,title,completed_at FROM operation_items
+          WHERE customer_id=${who.customer_id} AND workspace_id=${who.workspace_id} AND scope=${scope}
+          AND completed_at IS NOT NULL ORDER BY completed_at DESC LIMIT 100`;
+        const runs = await tx`SELECT r.id,r.executed_at,s.title FROM automation_runs r
+          JOIN automation_schedules s ON s.id=r.schedule_id AND s.customer_id=r.customer_id AND s.workspace_id=r.workspace_id
+          WHERE r.customer_id=${who.customer_id} AND r.workspace_id=${who.workspace_id} AND s.scope=${scope}
+          ORDER BY r.executed_at DESC LIMIT 100`;
+        return json("ok", 200, { plans, completed, runs });
+      }
+      const quiet = await heldSince(tx);
+      const cutoff = (quiet ?? new Date("9999-01-01")).toISOString();
+      const [counts] =
+        await tx`SELECT count(*) FILTER (WHERE read_at IS NULL AND created_at<${cutoff})::int AS unread,
+        count(*) FILTER (WHERE read_at IS NULL AND created_at>=${cutoff})::int AS held
+        FROM workspace_notifications WHERE customer_id=${who.customer_id} AND workspace_id=${who.workspace_id} AND scope=${scope}`;
+      if (path === "/v1/automation/inbox/count") return json("ok", 200, { unread: counts.unread });
+      const notifications =
+        await tx`SELECT id,scope,title,body,created_at,read_at FROM workspace_notifications
+        WHERE customer_id=${who.customer_id} AND workspace_id=${who.workspace_id} AND scope=${scope} AND created_at<${cutoff}
+        ORDER BY created_at DESC,id DESC LIMIT 100`;
+      return json("ok", 200, {
+        notifications,
+        unread: counts.unread,
+        held: counts.held,
+        preferences: await inboxPreferences(tx),
+        emailAvailable: !!mailer(),
+        push: await pushState(tx, pushConfig()),
+      });
+    }
+    if (
+      (path === "/v1/automation/inbox/read" || path === "/v1/automation/inbox/read-all") &&
+      req.method === "POST"
+    ) {
+      if (!input || typeof input !== "object" || Array.isArray(input))
+        return json("invalid_request", 400);
+      const { scope, id } = input;
+      if (scope !== "personal" && scope !== "business") return json("invalid_scope", 400);
+      if (scope === "business" && !enabled(w.tier)) return json("upgrade_required", 403);
+      const cutoff = ((await heldSince(tx)) ?? new Date("9999-01-01")).toISOString();
+      if (path.endsWith("/read-all")) {
+        const rows = await tx`UPDATE workspace_notifications SET read_at=now()
+          WHERE customer_id=${who.customer_id} AND workspace_id=${who.workspace_id} AND scope=${scope}
+          AND read_at IS NULL AND created_at<${cutoff} RETURNING id`;
+        return json("read", 200, { marked: rows.length });
+      }
+      if (!uuid(id)) return json("invalid_id", 400);
+      const [row] = await tx`UPDATE workspace_notifications SET read_at=COALESCE(read_at,now())
+        WHERE id=${id} AND customer_id=${who.customer_id} AND workspace_id=${who.workspace_id} AND scope=${scope}
+        AND created_at<${cutoff} RETURNING id`;
+      return row ? json("read", 200, { marked: 1 }) : json("not_found", 404);
+    }
     if (path === "/v1/automation" && req.method === "GET") {
+      const scope = new URL(req.url).searchParams.get("scope") ?? "all";
+      if (!["all", "personal", "business"].includes(scope)) return json("invalid_scope", 400);
+      if (scope === "business" && !enabled(w.tier)) return json("upgrade_required", 403);
       const schedules =
-        await tx`SELECT id,scope,template,title,cadence_hours,next_at,enabled FROM automation_schedules WHERE scope='personal' OR ${enabled(w.tier)} ORDER BY created_at DESC LIMIT 50`;
+        await tx`SELECT id,scope,template,title,cadence_hours,next_at,enabled FROM automation_schedules WHERE customer_id=${who.customer_id} AND workspace_id=${who.workspace_id} AND (${scope}='all' OR scope=${scope}) AND (scope='personal' OR ${enabled(w.tier)}) ORDER BY created_at DESC LIMIT 50`;
       const quiet = await heldSince(tx);
       const notifications =
-        await tx`SELECT id,scope,title,body,created_at,read_at FROM workspace_notifications WHERE (scope='personal' OR ${enabled(w.tier)}) AND created_at<${(quiet ?? new Date("9999-01-01")).toISOString()} ORDER BY created_at DESC LIMIT 100`;
+        await tx`SELECT id,scope,title,body,created_at,read_at FROM workspace_notifications WHERE (${scope}='all' OR scope=${scope}) AND (scope='personal' OR ${enabled(w.tier)}) AND created_at<${(quiet ?? new Date("9999-01-01")).toISOString()} ORDER BY created_at DESC LIMIT 100`;
       const [held] = quiet
-        ? await tx`SELECT count(*)::int AS n FROM workspace_notifications WHERE (scope='personal' OR ${enabled(w.tier)}) AND created_at>=${quiet.toISOString()}`
+        ? await tx`SELECT count(*)::int AS n FROM workspace_notifications WHERE (${scope}='all' OR scope=${scope}) AND (scope='personal' OR ${enabled(w.tier)}) AND created_at>=${quiet.toISOString()}`
         : [{ n: 0 }];
       const runs =
-        await tx`SELECT r.id,r.scheduled_at,r.executed_at,r.outcome,s.title FROM automation_runs r JOIN automation_schedules s ON s.id=r.schedule_id WHERE s.scope='personal' OR ${enabled(w.tier)} ORDER BY executed_at DESC LIMIT 50`;
+        await tx`SELECT r.id,r.scheduled_at,r.executed_at,r.outcome,s.title FROM automation_runs r JOIN automation_schedules s ON s.id=r.schedule_id WHERE (${scope}='all' OR s.scope=${scope}) AND (s.scope='personal' OR ${enabled(w.tier)}) ORDER BY executed_at DESC LIMIT 50`;
       return json("ok", 200, {
         schedules,
         notifications,
         runs,
         canSchedule: enabled(w.tier),
+        scopedInbox: true,
         preferences: await inboxPreferences(tx),
         emailAvailable: !!mailer(),
         held: held.n,
