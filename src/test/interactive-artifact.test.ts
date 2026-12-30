@@ -1,13 +1,42 @@
 import { describe, it, expect } from "vitest";
 import {
   inspectInteractiveArtifact,
+  previewDraft,
   calculate,
   tableRows,
   INTERACTIVE_FORMAT,
 } from "@/domain/interactive-artifact";
-const base = { format: INTERACTIVE_FORMAT, title: "Report" };
+const base = { format: INTERACTIVE_FORMAT, title: "Report" } as const;
 const inspect = (data: unknown) => inspectInteractiveArtifact(JSON.stringify(data));
 describe("declarative interactive artifacts", () => {
+  it("turns explicit preview edits into a validated draft without mutating the original", () => {
+    const checklist = {
+      ...base,
+      kind: "checklist" as const,
+      items: [{ label: "Review", checked: false }],
+    };
+    expect(previewDraft(checklist, [false], [])).toBeNull();
+    const edited = previewDraft(checklist, [true], []);
+    expect(JSON.parse(edited!)).toEqual({
+      ...checklist,
+      items: [{ label: "Review", checked: true }],
+    });
+    expect(checklist.items[0]?.checked).toBe(false);
+    expect(previewDraft(checklist, [], [])).toBeNull();
+    const calculator = {
+      ...base,
+      kind: "calculator" as const,
+      operation: "ratio" as const,
+      inputs: [
+        { label: "a", value: 8 },
+        { label: "b", value: 2 },
+      ],
+    };
+    expect(previewDraft(calculator, [], ["8", "0"])).toBeNull();
+    expect(previewDraft(calculator, [], ["", "2"])).toBeNull();
+    expect(previewDraft(calculator, [], ["8", "2"])).toBeNull();
+    expect(JSON.parse(previewDraft(calculator, [], ["12", "2"])!).inputs[0].value).toBe(12);
+  });
   it("filters and sorts a safe table without changing the source", () => {
     const r = inspect({
       ...base,

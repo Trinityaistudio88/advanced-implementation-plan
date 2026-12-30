@@ -48,3 +48,18 @@ The proposed $69 SKU grants 625M reference units (625 billion integer milliunits
 ## Live voice and text attachments
 
 The composer supports explicit user-initiated browser dictation on compatible secure-context browsers, with a typed fallback and English/Spanish selection. Browser speech services may process audio outside TRINITY. Dictation only edits the draft; it never automatically sends, runs commands or starts listening in the background. TXT, MD, CSV and JSON text files are read locally, bounded to 8,000 characters and sent as untrusted contextual text only when the customer submits a question. The server repeats validation and does not store the document in memory. None of these features claims PDF, camera, background microphone or full duplex voice support. Real-device verification remains required.
+
+## Evidence refresh — 2026-12-30
+
+The initial register above describes the original prompt baselines; the more recent package-specific documents and certification file supersede their outdated implementation cells. Do not interpret an implemented code path as production commissioning.
+
+| Workstream | Current repository evidence | Remaining release gate |
+| --- | --- | --- |
+| 01–04, 16–18 | Real welcome access and separate live workspace (PR #43); isolated data and session lifecycle | Real delivery/activation and device sessions on commissioned host, end-to-end license tests |
+| 05–06 | Budget-aware model gateway, customer API keys, camera/document and browser voice code paths | Approved provider commissioning, physical phone and desktop experience |
+| 07–08 | Durable specialists, governed browser/MCP operations, approvals and evidence | Hermes remote runtime and integrations must be commissioned; native phone/desktop control is not implemented |
+| 09C–09D | Workflow contracts, regression generation, bounded benchmarks, isolated memory, versioned rollback and reusable automation; plugin dependency and catalog integrity | Live benchmark accuracy and cost evidence, external n8n/integrations, broader device certification |
+| 09D.8 / 10 | Inert interactive tables/checklists/calculators, versioned documents and Office export; local text import (PR #44); explicit interactive preview edits to draft | Binary office imports and fidelity, richer declarative artifacts, physical device UX testing |
+| 19–22 | Sandbox license/checkout, isolated CI and backup/restore tests | GHL/Stripe test purchase and delivery matrix, production security and operational acceptance |
+
+PR #43 passed 282 frontend/domain tests, 139 isolated backend tests and 24 browser/MCP worker tests, plus type checks, build and lint (zero lint errors; warnings remain). See CERTIFICATION.md for explicit non-certification and commissioning prerequisites. No production spend or deployment is authorized by these code changes.

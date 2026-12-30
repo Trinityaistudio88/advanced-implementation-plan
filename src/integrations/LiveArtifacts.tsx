@@ -256,7 +256,11 @@ export function LiveArtifacts() {
         />
         <DocumentPreview mime={form.mime} content={form.content} />
         {preview.status === "valid" && (
-          <InteractiveArtifactPreview key={form.content} artifact={preview.artifact} />
+          <InteractiveArtifactPreview
+            key={form.content}
+            artifact={preview.artifact}
+            onApply={(content) => setForm((current) => ({ ...current, content }))}
+          />
         )}
         {preview.status === "invalid" && (
           <p role="alert">
