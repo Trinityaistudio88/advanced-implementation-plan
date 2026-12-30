@@ -2545,14 +2545,8 @@ export const es: Record<string, string> = {
     "No se pudo cargar el historial ni la búsqueda del servidor.",
   "No results found": "No se encontraron resultados",
   Artifacts: "Artefactos",
-  Skills: "Habilidades",
-  Workflows: "Flujos de trabajo",
   Plugins: "Complementos",
-  Objectives: "Objetivos",
-  Search: "Buscar",
   Memory: "Memoria",
-  Notifications: "Notificaciones",
-  Tasks: "Tareas",
   "Text chat is saved to your account. Delete it from conversation history.":
     "El chat de texto se guarda en tu cuenta. Elimínalo desde el historial de conversaciones.",
 };
