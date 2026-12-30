@@ -2434,4 +2434,21 @@ export const es: Record<string, string> = {
   "Not confirmed — check existing connections before retrying":
     "Sin confirmar: revisa las conexiones existentes antes de reintentar",
   "Not attempted": "No intentado",
+  "Screen sharing stops after 2 minutes or 4 stills. No audio or video is saved or sent.":
+    "La pantalla deja de compartirse después de 2 minutos o 4 capturas. No se guarda ni se envía audio ni vídeo.",
+  "Some images were skipped: use supported images up to 10 MB and no more than four.":
+    "Se omitieron algunas imágenes: usa imágenes compatibles de hasta 10 MB y un máximo de cuatro.",
+  "Screen capture mode": "Modo de captura de pantalla",
+  "Automatic change detection": "Detección automática de cambios",
+  "Manual capture": "Captura manual",
+  "Choose a screen in the browser picker.": "Elige una pantalla en el selector del navegador.",
+  "Stopping screen sharing…": "Dejando de compartir la pantalla…",
+  "Screen shared. Capture only the steps you choose.":
+    "Pantalla compartida. Captura solo los pasos que elijas.",
+  "Capture next step": "Capturar siguiente paso",
+  "{n} of 4 screenshots": "{n} de 4 capturas",
+  "Remove screenshot {n}": "Eliminar captura {n}",
+  "Clear screenshots": "Borrar capturas",
+  "I reviewed these screenshots and authorize sending them with this draft request to the configured AI model.":
+    "Revisé estas capturas y autorizo enviarlas con esta solicitud de borrador al modelo de IA configurado.",
 };

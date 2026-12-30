@@ -94,6 +94,7 @@ export async function combineImages(frames: Blob[]): Promise<ImageInput> {
 
 /** Mean brightness difference of two tiny thumbnails; small changes such as a cursor score low. */
 export const screenChanged = (a: ArrayLike<number>, b: ArrayLike<number>) => {
+  if (!a.length || a.length !== b.length) return true;
   let total = 0;
   for (let i = 0; i < a.length; i++) total += Math.abs(a[i]! - b[i]!);
   return total / a.length > 6;
@@ -101,46 +102,107 @@ export const screenChanged = (a: ArrayLike<number>, b: ArrayLike<number>) => {
 
 async function frameOf(video: HTMLVideoElement): Promise<Blob> {
   const canvas = document.createElement("canvas");
-  canvas.width = video.videoWidth;
-  canvas.height = video.videoHeight;
-  canvas.getContext("2d")!.drawImage(video, 0, 0);
+  if (!video.videoWidth || !video.videoHeight) throw new Error("capture_failed");
+  const scale = Math.min(1, 1280 / Math.max(video.videoWidth, video.videoHeight));
+  canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+  canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+  canvas.getContext("2d")!.drawImage(video, 0, 0, canvas.width, canvas.height);
   return new Promise((done, fail) =>
     canvas.toBlob((b) => (b ? done(b) : fail(new Error("capture_failed"))), "image/png"),
   );
 }
 
-/** Watches a screen the owner picks in the browser's own dialog. Video is never stored or sent:
- * only still frames, taken when the picture changes, stay on the device for review. */
+export const SCREEN_CAPTURE_MAX_MS = 120_000;
+export const SCREEN_CAPTURE_LIMIT = 4;
+export function acceptsScreenshot(file: Pick<Blob, "size" | "type">): boolean {
+  return (
+    file.size > 0 &&
+    file.size <= 10_000_000 &&
+    ["image/png", "image/jpeg", "image/webp"].includes(file.type)
+  );
+}
+
+/** Watches the screen the owner chooses in the browser picker. No audio, recording or upload.
+ * The display stream ends promptly on abort, track end, time limit or the frame limit. */
 export async function watchScreen(options: {
   limit: number;
   onFrame: (frame: Blob) => void;
   signal: AbortSignal;
   everyMs?: number;
+  mode?: "changes" | "manual";
+  takeFrame?: () => boolean;
+  onReady?: () => void;
 }) {
+  if (
+    !Number.isSafeInteger(options.limit) ||
+    options.limit < 1 ||
+    options.limit > SCREEN_CAPTURE_LIMIT ||
+    options.signal.aborted
+  )
+    return;
   const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+  let stopped = false;
+  let finish!: () => void;
+  const done = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  const stop = () => {
+    if (stopped) return;
+    stopped = true;
+    stream.getTracks().forEach((t) => t.stop());
+    finish();
+  };
+  const track = stream.getVideoTracks()[0];
+  const timer = setTimeout(stop, SCREEN_CAPTURE_MAX_MS);
+  options.signal.addEventListener("abort", stop, { once: true });
+  track?.addEventListener("ended", stop, { once: true });
+  let video: HTMLVideoElement | undefined;
   try {
-    const video = document.createElement("video");
+    if (options.signal.aborted || !track || track.readyState !== "live") return;
+    video = document.createElement("video");
     video.muted = true;
     video.srcObject = stream;
-    await video.play();
+    await Promise.race([video.play(), done]);
+    if (stopped || options.signal.aborted) return;
+    options.onReady?.();
     const small = document.createElement("canvas");
     small.width = 32;
     small.height = 18;
     const draw = small.getContext("2d", { willReadFrequently: true })!;
     let previous: Uint8ClampedArray | null = null;
     let taken = 0;
-    const track = stream.getVideoTracks()[0]!;
-    while (!options.signal.aborted && track.readyState === "live" && taken < options.limit) {
-      draw.drawImage(video, 0, 0, small.width, small.height);
-      const now = draw.getImageData(0, 0, small.width, small.height).data;
-      if (!previous || screenChanged(previous, now)) {
-        previous = now;
-        options.onFrame(await frameOf(video));
-        taken++;
+    while (
+      !stopped &&
+      !options.signal.aborted &&
+      track.readyState === "live" &&
+      taken < options.limit
+    ) {
+      let capture = options.mode === "manual" && options.takeFrame?.() === true;
+      if (options.mode !== "manual") {
+        draw.drawImage(video, 0, 0, small.width, small.height);
+        const now = draw.getImageData(0, 0, small.width, small.height).data;
+        capture = !previous || screenChanged(previous, now);
+        if (capture) previous = now;
       }
-      await new Promise((done) => setTimeout(done, options.everyMs ?? 1000));
+      if (capture) {
+        const frame = await Promise.race([frameOf(video), done]);
+        if (!frame || stopped || options.signal.aborted || track.readyState !== "live") break;
+        options.onFrame(frame);
+        taken++;
+        if (taken >= options.limit) break;
+      }
+      await Promise.race([
+        new Promise<void>((resolve) =>
+          setTimeout(resolve, options.everyMs ?? (options.mode === "manual" ? 250 : 1000)),
+        ),
+        done,
+      ]);
     }
   } finally {
-    stream.getTracks().forEach((t) => t.stop());
+    stop();
+    clearTimeout(timer);
+    options.signal.removeEventListener("abort", stop);
+    track?.removeEventListener("ended", stop);
+    if (video) video.srcObject = null;
   }
 }

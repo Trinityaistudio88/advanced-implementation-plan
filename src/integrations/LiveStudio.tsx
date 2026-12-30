@@ -134,6 +134,8 @@ export function LiveStudio() {
   const [demonstration, setDemonstration] = useState(false);
   const [review, setReview] = useState<Review | null>(null);
   const [frames, setFrames] = useState<Blob[]>([]);
+  const [capturing, setCapturing] = useState(false);
+  const [screensReviewed, setScreensReviewed] = useState(false);
   const [imported, setImported] = useState<ImportReport[]>([]);
   const [attached, setAttached] = useState<{ name: string; text: string } | null>(null);
   const [input, setInput] = useState("{}");
@@ -262,12 +264,42 @@ export function LiveStudio() {
             <input
               type="checkbox"
               checked={demonstration}
-              onChange={(e) => setDemonstration(e.target.checked)}
+              onChange={(e) => {
+                setDemonstration(e.target.checked);
+                setScreensReviewed(false);
+                if (!e.target.checked) {
+                  setFrames([]);
+                  setCapturing(false);
+                }
+              }}
             />
             {t("These are steps I did myself")}
           </label>
           {demonstration && (
-            <DemonstrationFrames frames={frames} onChange={setFrames} busy={busy} />
+            <>
+              <DemonstrationFrames
+                frames={frames}
+                onChange={(next) => {
+                  setFrames(next);
+                  setScreensReviewed(false);
+                }}
+                busy={busy}
+                onRecordingChange={setCapturing}
+              />
+              {!!frames.length && (
+                <label className="flex items-start gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={screensReviewed}
+                    disabled={capturing || busy}
+                    onChange={(e) => setScreensReviewed(e.target.checked)}
+                  />
+                  {t(
+                    "I reviewed these screenshots and authorize sending them with this draft request to the configured AI model.",
+                  )}
+                </label>
+              )}
+            </>
           )}
           <LiveComposerTools
             busy={busy}
@@ -277,7 +309,12 @@ export function LiveStudio() {
           />
           <div className="flex flex-wrap gap-2">
             <Button
-              disabled={busy || !objective.trim()}
+              disabled={
+                busy ||
+                capturing ||
+                !objective.trim() ||
+                (demonstration && frames.length > 0 && !screensReviewed)
+              }
               onClick={() =>
                 void run(async () => {
                   const result = await callApi("studio/generate", {
@@ -292,6 +329,7 @@ export function LiveStudio() {
                       : {}),
                   });
                   setFrames([]);
+                  setScreensReviewed(false);
                   setReview(result.review ? { ...result.review, objective } : null);
                   setImported([]);
                   if (editing) change(result.definition);
