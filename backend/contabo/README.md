@@ -27,3 +27,9 @@ Apply `studio-schema.sql` again and then `guardian-schema.sql` once, after the o
 
 Both only add tables, columns and indexes. Push devices registered before the upgrade stay quiet until their
 owner opens the app while signed in. Lock-screen messages show a count, never titles.
+
+## Sign-in links
+
+Each address can hold three links at a time. Requests for addresses without an account also share
+`TRINITY_NEW_SIGNINS_PER_HOUR` (default 30), so strangers cannot run up mail costs. When the ceiling
+is reached they get the same answer and no mail. Invitations sent after a purchase are not limited.

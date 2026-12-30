@@ -17,6 +17,7 @@ import { capabilities } from "./capabilities";
 import { artifacts } from "./artifacts";
 import { plugins } from "./plugins";
 import { metrics, workerHealth } from "./health";
+import { loginLinks } from "./login-links";
 import { failureRecord, hasUsableBody, sameSecret } from "./request-guard";
 import { hashActivationToken } from "../../src/server/activation.server";
 
@@ -77,34 +78,12 @@ async function identity(req: Request) {
     WHERE s.hash=${h} AND s.expires_at>now() AND s.revoked_at IS NULL`;
   return row ?? null;
 }
-async function invite(email: string) {
-  if (!env["AUTH_DELIVERY_URL"]?.startsWith("https://") || !env["AUTH_DELIVERY_TOKEN"])
-    return "not_configured" as const;
-  const token = randomToken(),
-    hash = await hashActivationToken(token);
-  const allowed = await db.begin(async (tx) => {
-    await tx`SELECT pg_advisory_xact_lock(hashtext(${email}))`;
-    const [r] =
-      await tx`SELECT count(*)::int AS n FROM login_tokens WHERE email=${email} AND expires_at>now()-interval '15 minutes'`;
-    if (r.n >= 3) return false;
-    await tx`INSERT INTO login_tokens(hash,email,expires_at) VALUES(${hash},${email},now()+interval '15 minutes')`;
-    return true;
-  });
-  if (allowed) {
-    const r = await fetch(env["AUTH_DELIVERY_URL"], {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        authorization: "Bearer " + env["AUTH_DELIVERY_TOKEN"],
-      },
-      body: JSON.stringify({ email, token, expiresInMinutes: 15, product: "TRINITY-ONE" }),
-      redirect: "error",
-      signal: AbortSignal.timeout(15000),
-    });
-    if (!r.ok) return "unavailable" as const;
-  }
-  return "sent" as const;
-}
+const links = loginLinks({
+  db,
+  url: env["AUTH_DELIVERY_URL"] ?? "",
+  secret: env["AUTH_DELIVERY_TOKEN"] ?? "",
+  strangersPerHour: Number(env["TRINITY_NEW_SIGNINS_PER_HOUR"]) || 30,
+});
 const sales = commerce({
   db,
   stripe,
@@ -114,7 +93,7 @@ const sales = commerce({
   appUrl,
   creditPacks: env["TRINITY_CREDIT_PACK_TEST_ENABLED"] === "true",
   ghlSecret: env["TRINITY_GHL_WEBHOOK_SECRET"] ?? "",
-  invite,
+  invite: (email) => links.invite(email),
 });
 
 const measured = metrics();
@@ -149,13 +128,13 @@ async function handle(req: Request) {
     return json("origin_denied", 403);
   if (!(await hasUsableBody(req))) return json("invalid_request", 400);
   if (path === "/v1/auth/request" && req.method === "POST") {
-    if (!env["AUTH_DELIVERY_URL"]?.startsWith("https://") || !env["AUTH_DELIVERY_TOKEN"])
-      return json("delivery_not_configured", 503);
+    if (!links.configured()) return json("delivery_not_configured", 503);
     const { email: raw } = await req.json();
     const email = typeof raw === "string" ? raw.trim().toLowerCase() : "";
     if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
       return json("invalid_email", 400);
-    if ((await invite(email)) === "unavailable") return json("delivery_unavailable", 503);
+    if ((await links.invite(email, true)) === "unavailable")
+      return json("delivery_unavailable", 503);
     return json("check_email", 202);
   }
   if (path === "/v1/auth/consume" && req.method === "POST") {

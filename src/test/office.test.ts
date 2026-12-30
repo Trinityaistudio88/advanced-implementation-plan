@@ -1,6 +1,6 @@
 import { strFromU8, unzipSync } from "fflate";
 import { describe, expect, it } from "vitest";
-import { toDocx, toXlsx } from "../domain/office";
+import { toDocx, toPptx, toXlsx } from "../domain/office";
 
 const parts = (file: Uint8Array) =>
   Object.fromEntries(Object.entries(unzipSync(file)).map(([k, v]) => [k, strFromU8(v)]));
@@ -60,5 +60,23 @@ describe("Excel export", () => {
   it("names columns past Z", () => {
     const wide = parts(toXlsx([Array.from({ length: 28 }, () => "x")]));
     expect(wide["xl/worksheets/sheet1.xml"]).toContain('r="AB1"');
+  });
+});
+
+describe("slide export", () => {
+  const items = Array.from({ length: 14 }, (_, i) => `- item ${i}`).join("\n");
+  const all = parts(toPptx(`# Plan <1>\n\nIntro\n\n## Steps\n\n${items}\n\n---\n\n- a\n  - b`));
+  const slide = (n: number) => all[`ppt/slides/slide${n}.xml`];
+  it("writes parts that all parse", () => wellFormed(all));
+  it("makes one slide per section and continues long ones", () => {
+    expect(slide(1)).toContain("Plan &lt;1&gt;");
+    expect(slide(2)).toContain("item 9");
+    expect(slide(3)).toContain("Steps");
+    expect(slide(3)).toContain("item 13");
+    expect(slide(4)).toContain('lvl="1"');
+    expect(slide(5)).toBeUndefined();
+  });
+  it("still opens when the document is empty", () => {
+    expect(parts(toPptx(""))["ppt/slides/slide1.xml"]).toBeTruthy();
   });
 });

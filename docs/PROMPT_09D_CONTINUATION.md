@@ -25,7 +25,7 @@ No new database schema, production deployment, provider credentials or paid serv
 | 09D.5   | MCP OAuth/stdio and SSE                                                                             | Built and tested against stand-ins; not live verified                                                                               |
 | 09D.6   | Executable plugin isolation and deeper repository inspection                                        | Partial; sandboxed code steps, known-vulnerability check of direct packages, pattern search of up to 30 source files (not an audit) |
 | 09D.7   | External n8n verification and semantic discovery; PR #27 adds JSON OpenAPI import                   | Partial                                                                                                                             |
-| 09D.8   | Rich artifact formats                                                                               | Partial; Markdown and CSV preview, Word and Excel export; no PDF or slides, no import                                               |
+| 09D.8   | Rich artifact formats                                                                               | Partial; Markdown and CSV preview, Word, Excel and slide export, PDF through the print window; no import                            |
 | 09D.9   | Continuous consent-based visual demonstrations                                                      | Partial; change-based screen stills, no click capture, not tried on a real screen                                                   |
 | 09D.10  | Dedicated UX, accessibility and device verification                                                 | Partial; Skills page, simulated phones only                                                                                         |
 | 09E     | Security, load and live production certification                                                    | Local checks only: load and bad-input probe; live certification pending                                                             |
@@ -57,4 +57,5 @@ The package inspector presents exact steps, destinations, dependencies, approval
 - Read load on a local copy with one tenant and little data: 500 requests per route, 20 at a time, no failures, 95th percentile 6 to 83 ms. This says nothing about the production server.
 - 936 malformed requests over 79 routes. Bad bodies were reported as server faults and unexpected failures left no log; both are fixed. The remaining 503 answers are services that are not configured.
 - Known and left: a denial-of-service advisory in `parse5`, used only by the test environment.
-- Not covered: per-address limits on sign-in mail, penetration testing, the deployed proxy.
+- Sign-in mail to unknown addresses now has an hourly ceiling.
+- Not covered: penetration testing, the deployed proxy.
