@@ -6,6 +6,12 @@ CREATE TABLE IF NOT EXISTS provider_connections (
  PRIMARY KEY(workspace_id,provider),
  FOREIGN KEY(customer_id,workspace_id) REFERENCES workspaces(customer_id,id) ON DELETE CASCADE
 );
+-- Read-only metadata probes are pinned to one credential version and throttled per connection.
+ALTER TABLE provider_connections ADD COLUMN IF NOT EXISTS metadata_check_id uuid;
+ALTER TABLE provider_connections ADD COLUMN IF NOT EXISTS metadata_started_at timestamptz;
+ALTER TABLE provider_connections ADD COLUMN IF NOT EXISTS metadata_checked_at timestamptz;
+ALTER TABLE provider_connections ADD COLUMN IF NOT EXISTS metadata_model text;
+ALTER TABLE provider_connections ADD COLUMN IF NOT EXISTS metadata_status text CHECK(metadata_status IN ('checking','available','denied','not_found','limited','unavailable','invalid_response'));
 ALTER TABLE provider_connections ENABLE ROW LEVEL SECURITY;
 ALTER TABLE provider_connections FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS tenant_provider_connections ON provider_connections;

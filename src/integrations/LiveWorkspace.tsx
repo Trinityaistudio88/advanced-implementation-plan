@@ -29,7 +29,12 @@ import type { WorkspaceView } from "@/domain/customer-workspace";
 type Plan = { id: string; title: string; status: string; scope: string; specialist: string };
 type Item = { id: string; title: string; completed_at: string | null; due_at: string | null };
 type Snapshot = { plans: Plan[]; items: Item[]; due: Item[] };
-type ProviderChoice = { provider: string; configured: boolean; models: string[] };
+type ProviderChoice = {
+  provider: string;
+  configured: boolean;
+  models: string[];
+  metadata?: { status: string; model: string; checkedAt: string | null } | null;
+};
 type CreditBalance = { available: string; held: string; spent: string; shortfall: string };
 const referenceUnits = (value: string) => (BigInt(value) / 1000n).toLocaleString();
 export function LiveWorkspace({
@@ -63,6 +68,20 @@ export function LiveWorkspace({
   const [provider, setProvider] = useState("openai");
   const [apiKey, setApiKey] = useState("");
   const [providerConsent, setProviderConsent] = useState(false);
+  const [checkModel, setCheckModel] = useState("");
+  const selectedProvider = providers.find((p) => p.provider === provider);
+  const selectedCheckModel = selectedProvider?.models.includes(checkModel)
+    ? checkModel
+    : (selectedProvider?.models[0] ?? "");
+  const metadataLabels: Record<string, string> = {
+    checking: t("Check pending"),
+    available: t("Model metadata accessible"),
+    denied: t("Provider denied access"),
+    not_found: t("Model not found"),
+    limited: t("Provider request limit reached"),
+    unavailable: t("Provider check unavailable"),
+    invalid_response: t("Provider metadata could not be verified"),
+  };
   const [credits, setCredits] = useState<CreditBalance | null>(null);
   const [creditCheckout, setCreditCheckout] = useState(false);
   const [memories, setMemories] = useState<{ id: string; content: string }[]>([]);
@@ -495,6 +514,7 @@ export function LiveWorkspace({
                   value={provider}
                   onChange={(e) => {
                     setProvider(e.target.value);
+                    setCheckModel("");
                     setApiKey("");
                     setProviderConsent(false);
                   }}
@@ -567,6 +587,62 @@ export function LiveWorkspace({
                     {t("Disconnect provider")}
                   </Button>
                 </div>
+                {selectedProvider?.configured && selectedCheckModel && (
+                  <div className="grid gap-2 rounded-md border p-3">
+                    <h4 className="font-medium">{t("Check provider connection")}</h4>
+                    <p className="text-sm text-muted-foreground">
+                      {t(
+                        "Checks model metadata, not inference, billing or accuracy. No generation request is sent; provider request limits may apply.",
+                      )}
+                    </p>
+                    <select
+                      aria-label={t("Model to check")}
+                      className="rounded-md border bg-background p-2"
+                      disabled={busy}
+                      value={selectedCheckModel}
+                      onChange={(e) => setCheckModel(e.target.value)}
+                    >
+                      {selectedProvider.models.map((m) => (
+                        <option key={m} value={m}>
+                          {m}
+                        </option>
+                      ))}
+                    </select>
+                    <Button
+                      variant="outline"
+                      disabled={busy || paused}
+                      onClick={() => {
+                        if (
+                          !window.confirm(
+                            t(
+                              "Send a read-only model metadata request using your saved provider key?",
+                            ),
+                          )
+                        )
+                          return;
+                        void run(async () => {
+                          await callApi("connections/verify", {
+                            provider,
+                            model: selectedCheckModel,
+                            consent: true,
+                          });
+                          await refresh();
+                        });
+                      }}
+                    >
+                      {t("Verify model metadata")}
+                    </Button>
+                    {selectedProvider.metadata && (
+                      <p role="status" className="text-sm">
+                        {selectedProvider.metadata.model} ·{" "}
+                        {metadataLabels[selectedProvider.metadata.status] ??
+                          t("Provider check unavailable")}
+                        {selectedProvider.metadata.checkedAt &&
+                          " · " + new Date(selectedProvider.metadata.checkedAt).toLocaleString()}
+                      </p>
+                    )}
+                  </div>
+                )}
                 {!providers.find((p) => p.provider === provider)?.models.length && (
                   <p className="text-sm text-muted-foreground">
                     {t("Provider not yet available.")}

@@ -2587,4 +2587,18 @@ export const es: Record<string, string> = {
   "Web app. Native device control and physical-device certification are pending.":
     "Aplicación web. El control nativo y la certificación de dispositivos físicos están pendientes.",
   "Manage your actual signed-in sessions.": "Administra tus sesiones reales iniciadas.",
+  "Check pending": "Comprobación pendiente",
+  "Model metadata accessible": "Metadatos del modelo accesibles",
+  "Provider denied access": "El proveedor denegó el acceso",
+  "Model not found": "Modelo no encontrado",
+  "Provider request limit reached": "Límite de solicitudes del proveedor alcanzado",
+  "Provider check unavailable": "Comprobación del proveedor no disponible",
+  "Provider metadata could not be verified": "No se pudieron verificar los metadatos del proveedor",
+  "Check provider connection": "Comprobar conexión del proveedor",
+  "Checks model metadata, not inference, billing or accuracy. No generation request is sent; provider request limits may apply.":
+    "Comprueba los metadatos del modelo, no la inferencia, la facturación ni la precisión. No se envía una solicitud de generación; pueden aplicarse límites de solicitudes.",
+  "Model to check": "Modelo para comprobar",
+  "Send a read-only model metadata request using your saved provider key?":
+    "¿Enviar una solicitud de lectura de metadatos del modelo usando tu clave guardada?",
+  "Verify model metadata": "Verificar metadatos del modelo",
 };

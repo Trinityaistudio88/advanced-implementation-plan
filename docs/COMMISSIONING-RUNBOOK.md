@@ -41,3 +41,6 @@ No native device companion should dispatch commands until pairing, per-device co
 
 ## Model-price gate
 Preflight requires an operator-reviewed price entry for each configured gateway and BYOK model. Missing or invalid entries fail the readiness gate rather than reporting that the environment is commissioned. The price file is configuration, not live billing evidence. Keep test-credit packing disabled until approved; no provider request is made by this check.
+
+## Provider metadata verification
+After an approved encrypted backup and schema review, apply the updated idempotent `connections-schema.sql` before deploying the API. The customer can explicitly request a model-metadata check for one of their configured models. It makes an authenticated GET to the fixed official provider endpoint, no prompt or inference, and is throttled per connection. A successful result means metadata access only; it does not certify inference, billing, balance, accuracy or permissions for generation. A real bounded inference smoke test still requires separate authorization.

@@ -4,6 +4,7 @@ import {
   connections,
   loadConnection,
   providerInference,
+  providerMetadata,
   seal,
   unseal,
   vaultConfig,
@@ -250,4 +251,86 @@ test("a picture reaches each provider in its own format", async () => {
       ),
     ).rejects.toThrow("provider_rejected");
   }
+});
+
+test("read-only metadata checks use only fixed official model endpoints and never send prompt content", async () => {
+  const cases = [
+    [
+      "openai",
+      "https://api.openai.com/v1/models/test-model",
+      { object: "model", id: "test-model" },
+    ],
+    [
+      "anthropic",
+      "https://api.anthropic.com/v1/models/test-model",
+      { type: "model", id: "test-model" },
+    ],
+    [
+      "google",
+      "https://generativelanguage.googleapis.com/v1beta/models/test-model",
+      { name: "models/test-model" },
+    ],
+  ] as const;
+  for (const [provider, url, body] of cases) {
+    const send = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      expect(String(input)).toBe(url);
+      expect(init?.method).toBe("GET");
+      expect(init?.body).toBeUndefined();
+      expect(init?.redirect).toBe("error");
+      return Response.json(body);
+    }) as typeof fetch;
+    expect(await providerMetadata(provider, "test-model", "synthetic-test-secret", send)).toBe(
+      "available",
+    );
+  }
+});
+test("model metadata verification is owner-consented, rate-limited, isolated, bound to credential rotation", async () => {
+  const a = await fixture(),
+    b = await fixture();
+  const save = (who: typeof a) =>
+    connections(
+      db,
+      request("POST", { provider: "openai", secret: "synthetic-test-secret", consent: true }),
+      who,
+      "/v1/connections",
+      cfg,
+    );
+  await save(a);
+  let calls = 0;
+  const send = (async () => {
+    calls++;
+    return Response.json({ id: "test-model", object: "model" });
+  }) as typeof fetch;
+  const verify = (who: typeof a, body: object, transport = send) =>
+    connections(db, request("POST", body), who, "/v1/connections/verify", cfg, transport);
+  expect((await verify(a, { provider: "openai", model: "test-model" }))?.status).toBe(400);
+  expect(
+    (await verify(b, { provider: "openai", model: "test-model", consent: true }))?.status,
+  ).toBe(404);
+  expect(
+    (await verify(a, { provider: "openai", model: "wrong-model", consent: true }))?.status,
+  ).toBe(403);
+  const result = await verify(a, { provider: "openai", model: "test-model", consent: true });
+  expect(result?.status).toBe(200);
+  expect(await result!.json()).toMatchObject({
+    metadata: { status: "available", model: "test-model" },
+    inferenceVerified: false,
+  });
+  expect(
+    (await verify(a, { provider: "openai", model: "test-model", consent: true }))?.status,
+  ).toBe(429);
+  expect(calls).toBe(1);
+  const list = await connections(db, request("GET"), a, "/v1/connections", cfg);
+  expect((await list!.json()).providers[0].metadata.status).toBe("available");
+  await save(a);
+  const rotating = (async () => {
+    calls++;
+    await save(a);
+    return Response.json({ id: "test-model", object: "model" });
+  }) as typeof fetch;
+  expect(
+    (await verify(a, { provider: "openai", model: "test-model", consent: true }, rotating))?.status,
+  ).toBe(409);
+  const rotated = await connections(db, request("GET"), a, "/v1/connections", cfg);
+  expect((await rotated!.json()).providers[0].metadata).toBeNull();
 });
