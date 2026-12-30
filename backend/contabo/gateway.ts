@@ -24,13 +24,13 @@ import { isBlocked, modelPreferences } from "./model-preferences";
 /** The single route to any model: chat and mission specialists both go through here, so
  * reservation, quota, settlement and ambiguity rules exist exactly once. */
 /** Dedicated self-hosted gateway; customer-owned providers have a separate credential vault. */
-export function inferenceConfiguration() {
+export function inferenceConfiguration(env: Record<string, string | undefined> = Bun.env) {
   try {
-    const url = new URL(Bun.env["TRINITY_INFERENCE_URL"] ?? "");
-    const token = Bun.env["TRINITY_INFERENCE_TOKEN"];
-    const models: unknown = Bun.env["TRINITY_INFERENCE_MODELS_JSON"]
-      ? JSON.parse(Bun.env["TRINITY_INFERENCE_MODELS_JSON"])
-      : [Bun.env["TRINITY_INFERENCE_MODEL"]];
+    const url = new URL(env["TRINITY_INFERENCE_URL"] ?? "");
+    const token = env["TRINITY_INFERENCE_TOKEN"];
+    const models: unknown = env["TRINITY_INFERENCE_MODELS_JSON"]
+      ? JSON.parse(env["TRINITY_INFERENCE_MODELS_JSON"])
+      : [env["TRINITY_INFERENCE_MODEL"]];
     if (
       url.protocol !== "https:" ||
       url.username ||
@@ -43,7 +43,7 @@ export function inferenceConfiguration() {
       new Set(models).size !== models.length
     )
       return null;
-    const daily = Number(Bun.env["TRINITY_INFERENCE_DAILY_LIMIT"] ?? 20);
+    const daily = Number(env["TRINITY_INFERENCE_DAILY_LIMIT"] ?? 20);
     if (!Number.isInteger(daily) || daily < 1 || daily > 100) return null;
     return { url: url.href, token, models: models as string[], daily };
   } catch {

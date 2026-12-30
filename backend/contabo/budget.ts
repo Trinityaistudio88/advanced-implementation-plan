@@ -63,14 +63,29 @@ async function limits(tx: SQL) {
 }
 
 /** USD per million tokens, which is also micro-USD per token. Set by the operator. */
-export function price(model: string): { input: number; output: number } | null {
+export function priceFor(
+  model: string,
+  raw: string | undefined,
+): { input: number; output: number } | null {
   try {
-    const p = JSON.parse(Bun.env["TRINITY_MODEL_PRICES_JSON"] ?? "{}")[model];
+    const catalog = JSON.parse(raw ?? "{}");
+    if (
+      !catalog ||
+      typeof catalog !== "object" ||
+      Array.isArray(catalog) ||
+      !Object.hasOwn(catalog, model)
+    )
+      return null;
+    const p = catalog[model];
     const ok = (v: unknown) => typeof v === "number" && Number.isFinite(v) && v >= 0;
     return p && ok(p.input) && ok(p.output) ? { input: p.input, output: p.output } : null;
   } catch {
     return null;
   }
+}
+
+export function price(model: string) {
+  return priceFor(model, Bun.env["TRINITY_MODEL_PRICES_JSON"]);
 }
 
 /** The most a reservation could cost: every token at the dearer of the two prices. */

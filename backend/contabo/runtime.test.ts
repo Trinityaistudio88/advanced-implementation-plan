@@ -6,7 +6,8 @@ import { search } from "./search";
 import { scoped } from "./gateway";
 import { plugins } from "./plugins";
 import { artifacts } from "./artifacts";
-import { commissioningReport } from "./preflight";
+import { commissioningReport, settingChecks } from "./preflight";
+import { priceFor } from "./budget";
 import { inferencePorts, intelligence } from "./intelligence";
 import { routeIntelligence } from "../../src/server/intelligence-router.server";
 import type { RoutableModel } from "../../src/domain/intelligence-router";
@@ -422,4 +423,40 @@ test("artifact version preconditions isolate concurrent devices, preserve histor
       })
     ).status,
   ).toBe(409);
+});
+
+test("commissioning refuses missing model price coverage and never assumes unknown models are free", () => {
+  const base = {
+    TRINITY_INFERENCE_URL: "https://gateway.test.invalid/chat",
+    TRINITY_INFERENCE_TOKEN: "fixture-only",
+    TRINITY_INFERENCE_MODELS_JSON: JSON.stringify(["local-a", "local-b"]),
+    TRINITY_BYOK_VAULT_KEY: "a".repeat(64),
+    TRINITY_BYOK_MODELS_JSON: JSON.stringify({ openai: ["customer-model"] }),
+  };
+  const status = (prices: unknown) =>
+    settingChecks({ ...base, TRINITY_MODEL_PRICES_JSON: JSON.stringify(prices) }).find(
+      (c) => c.name === "model_prices_for_money_limits",
+    );
+  expect(status({ "local-a": { input: 1, output: 2 } })).toMatchObject({
+    ok: false,
+    required: true,
+  });
+  expect(
+    status({
+      "local-a": { input: 1, output: 2 },
+      "local-b": { input: 0, output: 0 },
+      "byok/openai/customer-model": { input: 1, output: 2 },
+    }),
+  ).toMatchObject({ ok: true, required: true });
+  expect(priceFor("missing", "{}")).toBeNull();
+  expect(priceFor("m", JSON.stringify({ m: { input: -1, output: 2 } }))).toBeNull();
+  expect(priceFor("m", JSON.stringify({ m: { input: 0, output: 0 } }))).toEqual({
+    input: 0,
+    output: 0,
+  });
+  expect(
+    settingChecks({ ...base, TRINITY_INFERENCE_URL: "http://gateway.test.invalid" }).find(
+      (c) => c.name === "gateway_configuration",
+    ),
+  ).toMatchObject({ ok: false, required: true });
 });
