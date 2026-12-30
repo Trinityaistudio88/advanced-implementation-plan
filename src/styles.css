@@ -201,6 +201,24 @@
     border-color: var(--color-border);
   }
 
+  /* A fieldset is otherwise never narrower than its widest child, which pushes phones sideways. */
+  fieldset {
+    min-width: 0;
+  }
+
+  /* A percentage limit also lets a text box shrink below its built-in width inside grids. */
+  input,
+  select,
+  textarea {
+    max-width: 100%;
+  }
+
+  /* The browser's "choose file" control keeps its built-in width unless one is given. */
+  input[type="file"] {
+    width: 100%;
+    overflow: hidden;
+  }
+
   html {
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;

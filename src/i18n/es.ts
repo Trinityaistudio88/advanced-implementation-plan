@@ -2393,11 +2393,7 @@ export const es: Record<string, string> = {
     "Administra tus acciones autorizadas y la inteligencia conectada.",
   "Open your workspace to review live status.": "Abre tu espacio para consultar su estado en vivo.",
   "Import a document": "Importar un documento",
-  "Choose a UTF-8 Markdown, text, CSV or JSON file up to 100 KB. It stays on your device until you save.":
-    "Elige un archivo UTF-8 Markdown, texto, CSV o JSON de hasta 100 KB. Permanece en tu dispositivo hasta que lo guardes.",
   "Unsupported, empty or oversized document.": "Documento no compatible, vacío o demasiado grande.",
-  "The file could not be read as valid UTF-8 text.":
-    "No se pudo leer el archivo como texto UTF-8 válido.",
   characters: "caracteres",
   "This is a local preview. Using the file replaces the current draft, not a saved document.":
     "Esta es una vista previa local. Usar el archivo reemplaza el borrador actual, no un documento guardado.",
@@ -2680,4 +2676,10 @@ export const es: Record<string, string> = {
   "Source memory": "Memoria de origen",
   Supports: "Respalda",
   "Target memory": "Memoria de destino",
+  "Choose a Word or Excel file up to 2 MB, or a UTF-8 Markdown, text, CSV or JSON file up to 100 KB. It stays on your device until you save. Pictures and styling are not imported.":
+    "Elige un archivo de Word o Excel de hasta 2 MB, o un archivo UTF-8 de Markdown, texto, CSV o JSON de hasta 100 KB. Se queda en tu dispositivo hasta que lo guardes. No se importan imágenes ni estilos.",
+  "This file holds more than one document can. Split it and try again.":
+    "Este archivo contiene más de lo que cabe en un documento. Divídelo e inténtalo de nuevo.",
+  "The file could not be read.": "No se pudo leer el archivo.",
+  "Only the sheet “{name}” was imported.": "Solo se importó la hoja «{name}».",
 };
