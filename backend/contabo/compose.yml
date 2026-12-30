@@ -22,6 +22,7 @@ services:
       - ./studio-schema.sql:/opt/trinity-one/studio-schema.sql:ro
       - ./guardian-schema.sql:/opt/trinity-one/guardian-schema.sql:ro
       - ./companion-schema.sql:/opt/trinity-one/companion-schema.sql:ro
+      - ./upgrade.sh:/opt/trinity-one/upgrade.sh:ro
       - ./commerce-schema.sql:/opt/trinity-one/commerce-schema.sql:ro
     networks: [private]
     healthcheck:
