@@ -70,3 +70,7 @@ The package inspector presents exact steps, destinations, dependencies, approval
 ## 09D.8 — bounded local document import
 
 The Documents panel accepts only .md, .txt, .csv and .json files of at most 100 KB, decoding UTF-8 strictly and checking JSON and interactive-artifact structure. A local excerpt is shown first; the owner may replace the draft and separately save a version through the existing workspace-scoped API. No external model, HTML execution, decompression, provider transfer or automatic upload. Office and PDF import, and richer document round-trip fidelity, remain pending.
+
+## 09D.9 — Bounded visual demonstration and explicit image consent
+
+A customer may use automatic stills on screen changes or request each still manually while sharing an explicitly chosen screen. The browser capture ends after two minutes or the remaining four-image limit; stop, track end, workspace navigation and disabling the demonstration release the stream. No audio, video, hidden click logging, or OS input is captured. Stills are resized and remain in local component state. Image files are limited to supported types and 10 MB each. The owner must stop recording, review or discard the stills and explicitly consent before a draft request includes them; any change to stills resets consent, and switching off demonstration clears the frames. The existing draft model, approval and spending policies are unchanged. No native computer or phone control is implemented by this work; actual browser/device testing remains necessary.
