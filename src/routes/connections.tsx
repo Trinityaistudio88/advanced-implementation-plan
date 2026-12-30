@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { Check } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -12,7 +12,7 @@ import { ProviderConfig } from "@/integrations/ProviderConfig";
 import { TIER_NAME } from "@/licensing/Gate";
 import { services } from "@/services";
 import { openUpgrade } from "@/shell/ui-store";
-import { useApp } from "@/store/store";
+import { useApp, useLive } from "@/store/store";
 
 const TABS: IntegrationCategory[] = ["ai", "productivity", "communication", "business", "device"];
 const TAB_LABEL: Record<IntegrationCategory, string> = {
@@ -179,11 +179,35 @@ function IntegrationCard({ integration }: { integration: IntegrationConnection }
 }
 
 function Connections() {
+  const live = useLive();
   const { t } = useI18n();
   const { tab = "ai" } = Route.useSearch();
   const navigate = Route.useNavigate();
   const integrations = useApp((s) => s.integrations);
   const list = integrations.filter((i) => i.category === tab);
+
+  if (live)
+    return (
+      <>
+        <PageHeader
+          eyebrow={t("Connections")}
+          title={t("Apps and providers")}
+          description={t("Manage your authorized actions and connected intelligence.")}
+        />
+        <div className="surface grid gap-3 p-5 sm:grid-cols-2">
+          <Button asChild>
+            <Link to="/actions" search={{ view: "apps" }}>
+              {t("Connect your AI provider")}
+            </Link>
+          </Button>
+          <Button variant="outline" asChild>
+            <Link to="/actions" search={{ view: "tasks" }}>
+              {t("Tasks and approvals")}
+            </Link>
+          </Button>
+        </div>
+      </>
+    );
 
   return (
     <>

@@ -59,3 +59,10 @@ The package inspector presents exact steps, destinations, dependencies, approval
 - Known and left: a denial-of-service advisory in `parse5`, used only by the test environment.
 - Sign-in mail to unknown addresses now has an hourly ceiling.
 - Not covered: penetration testing, the deployed proxy.
+
+## Customer-first workspace — 09D.10 continuation
+
+- Real purchase-email and existing-code access now appear on the welcome screen, independent of the optional demonstration. Responses do not assert that an email was sent or that an account exists. The backend still decides session and license eligibility.
+- The live Actions page has seven deep-linkable sections: overview, assistant, tasks and approvals, apps and providers, automations, memory and artifacts, and safety and budget. Live home and Connections link into these sections. Demonstration actions are not shown on an authenticated Actions page.
+- Pause and sign-out remain visible across the live sections; sessions and support live under safety (or the inactive workspace). Voice capture is stopped when leaving its mounted panel. Existing backend approval, spending and entitlement checks are unchanged.
+- Added automated regressions for allowed navigation, translated labels, invalid email, real access request and code consumption, and rejected code. Live email delivery, customer purchase-to-activation, visual mobile accessibility and native-device certification require commissioning; no production calls or migration are included.

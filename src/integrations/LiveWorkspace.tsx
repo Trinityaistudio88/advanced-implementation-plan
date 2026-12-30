@@ -22,6 +22,9 @@ import { LiveSessions } from "./LiveSessions";
 import { disablePush } from "./push";
 import { callApi } from "./api";
 import { connectLive } from "./live/adapter";
+import { LiveAccess } from "./LiveAccess";
+import { WorkspaceNavigation } from "./WorkspaceNavigation";
+import type { WorkspaceView } from "@/domain/customer-workspace";
 
 type Plan = { id: string; title: string; status: string; scope: string; specialist: string };
 type Item = { id: string; title: string; completed_at: string | null; due_at: string | null };
@@ -29,14 +32,21 @@ type Snapshot = { plans: Plan[]; items: Item[]; due: Item[] };
 type ProviderChoice = { provider: string; configured: boolean; models: string[] };
 type CreditBalance = { available: string; held: string; spent: string; shortfall: string };
 const referenceUnits = (value: string) => (BigInt(value) / 1000n).toLocaleString();
-export function LiveWorkspace() {
+export function LiveWorkspace({
+  view = "overview",
+  onSelect,
+}: {
+  view?: WorkspaceView;
+  onSelect?: (view: WorkspaceView) => void;
+}) {
+  const [localView, setLocalView] = useState<WorkspaceView>("overview");
+  const active = onSelect ? view : localView;
+  const select = onSelect ?? setLocalView;
   const { t } = useI18n();
   const [state, setState] = useState<
     "loading" | "unavailable" | "signedout" | "inactive" | "ready"
   >("loading");
   const [paused, setPaused] = useState(false);
-  const [email, setEmail] = useState("");
-  const [token, setToken] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [snapshot, setSnapshot] = useState<Snapshot>({ plans: [], items: [], due: [] });
@@ -183,469 +193,490 @@ export function LiveWorkspace() {
           </Button>
         </div>
       )}
-      {(state === "ready" || state === "inactive") && <LiveSupport />}
-      {(state === "ready" || state === "inactive") && <LiveSessions />}
-      {state === "signedout" && (
-        <div className="grid gap-2 sm:grid-cols-2">
-          <Input
-            type="email"
-            aria-label={t("Email")}
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder={t("Email")}
-          />
-          <Button
-            disabled={busy || !email}
-            onClick={() =>
-              void run(async () => {
-                await callApi("auth/request", { email });
-                setMessage(t("Check your email for the access code."));
-              })
-            }
-          >
-            {t("Request access code")}
-          </Button>
-          <Input
-            type="password"
-            autoComplete="one-time-code"
-            aria-label={t("Access code")}
-            value={token}
-            onChange={(e) => setToken(e.target.value)}
-            placeholder={t("Access code")}
-          />
-          <Button
-            disabled={busy || !token}
-            onClick={() =>
-              void run(async () => {
-                await callApi("auth/consume", { token });
-                setToken("");
-                await refresh();
-              })
-            }
-          >
-            {t("Sign in")}
-          </Button>
-        </div>
-      )}
+      {state === "inactive" && <LiveSupport />}
+      {state === "inactive" && <LiveSessions />}
+      {state === "signedout" && <LiveAccess onAuthenticated={refresh} />}
       {state === "ready" && (
         <>
-          <LiveCommand />
-          <LiveWorkforce />
-          <LiveActions />
-          <LiveStudio />
-          <LiveCapabilities />
-          <LiveArtifacts />
-          <LiveObjectives />
-          <LiveBudget />
-          <div className="grid gap-2">
-            <h3 className="font-semibold">{t("Plan an action")}</h3>
-            <Input
-              value={command}
-              onChange={(e) => setCommand(e.target.value)}
-              aria-label={t("Command")}
-              placeholder={t("Task: prepare tomorrow's agenda")}
-              maxLength={400}
-            />
-            <div className="flex flex-wrap gap-2">
-              <select
-                className="rounded-md border bg-background p-2 text-sm"
-                aria-label={t("Workspace scope")}
-                value={scope}
-                onChange={(e) => setScope(e.target.value)}
-              >
-                <option value="personal">{t("Personal")}</option>
-                <option value="business">{t("Business")}</option>
-              </select>
-              <Input
-                className="max-w-64"
-                type="datetime-local"
-                aria-label={t("Due date")}
-                value={due}
-                onChange={(e) => setDue(e.target.value)}
-              />
-              <Button
-                disabled={busy || !command.trim()}
-                onClick={() =>
-                  void run(async () => {
-                    await callApi("operations/plan", {
-                      requestId: crypto.randomUUID(),
-                      command,
-                      scope,
-                      dueAt: due ? new Date(due).toISOString() : null,
-                    });
-                    setCommand("");
-                    await refresh();
-                  })
-                }
-              >
-                {t("Create plan")}
-              </Button>
-            </div>
-            <p className="text-xs text-muted-foreground">
-              {t("Use Task:, Goal: or Reminder:. Reminders require a due date.")}
-            </p>
-          </div>
-          {snapshot.plans
-            .filter((p) => p.status === "pending")
-            .map((p) => (
-              <div key={p.id} className="rounded-lg border p-3">
-                <p>{p.title}</p>
-                <p className="text-xs text-muted-foreground">
-                  {p.scope} · {p.specialist}
-                </p>
-                <div className="mt-2 flex gap-2">
+          <WorkspaceNavigation view={active} onSelect={select} />
+          {active === "overview" && (
+            <>
+              <LiveCommand />
+              <div className="grid gap-2 sm:grid-cols-3">
+                <Button variant="outline" onClick={() => select("tasks")}>
+                  {t("Pending plans")}:{" "}
+                  {snapshot.plans.filter((p) => p.status === "pending").length}
+                </Button>
+                <Button variant="outline" onClick={() => select("tasks")}>
+                  {t("Due now")}: {snapshot.due.length}
+                </Button>
+                <Button variant="outline" onClick={() => select("tasks")}>
+                  {t("Open tasks")}: {snapshot.items.filter((item) => !item.completed_at).length}
+                </Button>
+              </div>
+            </>
+          )}
+          {active === "tasks" && (
+            <>
+              <LiveActions />
+              <LiveObjectives />
+              <div className="grid gap-2">
+                <h3 className="font-semibold">{t("Plan an action")}</h3>
+                <Input
+                  value={command}
+                  onChange={(e) => setCommand(e.target.value)}
+                  aria-label={t("Command")}
+                  placeholder={t("Task: prepare tomorrow's agenda")}
+                  maxLength={400}
+                />
+                <div className="flex flex-wrap gap-2">
+                  <select
+                    className="rounded-md border bg-background p-2 text-sm"
+                    aria-label={t("Workspace scope")}
+                    value={scope}
+                    onChange={(e) => setScope(e.target.value)}
+                  >
+                    <option value="personal">{t("Personal")}</option>
+                    <option value="business">{t("Business")}</option>
+                  </select>
+                  <Input
+                    className="max-w-64"
+                    type="datetime-local"
+                    aria-label={t("Due date")}
+                    value={due}
+                    onChange={(e) => setDue(e.target.value)}
+                  />
                   <Button
-                    disabled={busy}
-                    size="sm"
+                    disabled={busy || !command.trim()}
                     onClick={() =>
                       void run(async () => {
-                        await callApi("operations/decision", { id: p.id, approve: true });
+                        await callApi("operations/plan", {
+                          requestId: crypto.randomUUID(),
+                          command,
+                          scope,
+                          dueAt: due ? new Date(due).toISOString() : null,
+                        });
+                        setCommand("");
                         await refresh();
                       })
                     }
                   >
-                    {t("Approve")}
-                  </Button>
-                  <Button
-                    disabled={busy}
-                    size="sm"
-                    variant="outline"
-                    onClick={() =>
-                      void run(async () => {
-                        await callApi("operations/decision", { id: p.id, approve: false });
-                        await refresh();
-                      })
-                    }
-                  >
-                    {t("Reject")}
+                    {t("Create plan")}
                   </Button>
                 </div>
+                <p className="text-xs text-muted-foreground">
+                  {t("Use Task:, Goal: or Reminder:. Reminders require a due date.")}
+                </p>
               </div>
-            ))}
-          {snapshot.due.length > 0 && (
-            <div role="status">
-              <h3 className="font-semibold">{t("Due now")}</h3>
-              {snapshot.due.map((item) => (
-                <p key={item.id}>{item.title}</p>
-              ))}
-            </div>
-          )}
-          <h3 className="font-semibold">{t("Saved tasks and goals")}</h3>
-          {snapshot.items.map((item) => (
-            <div key={item.id} className="flex items-center justify-between gap-3 border-b py-2">
-              <p>{item.title}</p>
-              {item.completed_at ? (
-                <span className="text-xs">{t("Completed")}</span>
-              ) : (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={busy}
-                  onClick={() =>
-                    void run(async () => {
-                      await callApi("operations/complete", { id: item.id });
-                      await refresh();
-                    })
-                  }
+              {snapshot.plans
+                .filter((p) => p.status === "pending")
+                .map((p) => (
+                  <div key={p.id} className="rounded-lg border p-3">
+                    <p>{p.title}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {p.scope} · {p.specialist}
+                    </p>
+                    <div className="mt-2 flex gap-2">
+                      <Button
+                        disabled={busy}
+                        size="sm"
+                        onClick={() =>
+                          void run(async () => {
+                            await callApi("operations/decision", { id: p.id, approve: true });
+                            await refresh();
+                          })
+                        }
+                      >
+                        {t("Approve")}
+                      </Button>
+                      <Button
+                        disabled={busy}
+                        size="sm"
+                        variant="outline"
+                        onClick={() =>
+                          void run(async () => {
+                            await callApi("operations/decision", { id: p.id, approve: false });
+                            await refresh();
+                          })
+                        }
+                      >
+                        {t("Reject")}
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              {snapshot.due.length > 0 && (
+                <div role="status">
+                  <h3 className="font-semibold">{t("Due now")}</h3>
+                  {snapshot.due.map((item) => (
+                    <p key={item.id}>{item.title}</p>
+                  ))}
+                </div>
+              )}
+              <h3 className="font-semibold">{t("Saved tasks and goals")}</h3>
+              {snapshot.items.map((item) => (
+                <div
+                  key={item.id}
+                  className="flex items-center justify-between gap-3 border-b py-2"
                 >
-                  {t("Mark complete")}
-                </Button>
-              )}
-            </div>
-          ))}
-          <LiveAutomation />
-          <section className="grid gap-2 rounded-xl border p-4">
-            <h3 className="font-semibold">{t("Personal Brain — live memory")}</h3>
-            <Input
-              value={memoryText}
-              maxLength={12000}
-              aria-label={t("Memory to save")}
-              onChange={(e) => setMemoryText(e.target.value)}
-            />
-            <label className="flex gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={memoryConsent}
-                onChange={(e) => setMemoryConsent(e.target.checked)}
-              />
-              {t("Save this nonsensitive personal memory with my consent.")}
-            </label>
-            <Button
-              disabled={busy || !memoryText.trim() || !memoryConsent}
-              onClick={() =>
-                void run(async () => {
-                  await callApi("memory", { content: memoryText, consent: true, sensitive: false });
-                  setMemoryText("");
-                  setMemoryConsent(false);
-                  await refresh();
-                })
-              }
-            >
-              {t("Save memory")}
-            </Button>
-            <p className="text-xs text-muted-foreground">
-              {t(
-                "Select up to five saved memories to send with your next AI request. Do not save passwords or sensitive information.",
-              )}
-            </p>
-            {memories.map((m) => (
-              <div key={m.id} className="flex items-start justify-between gap-2 border-b py-2">
+                  <p>{item.title}</p>
+                  {item.completed_at ? (
+                    <span className="text-xs">{t("Completed")}</span>
+                  ) : (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() =>
+                        void run(async () => {
+                          await callApi("operations/complete", { id: item.id });
+                          await refresh();
+                        })
+                      }
+                    >
+                      {t("Mark complete")}
+                    </Button>
+                  )}
+                </div>
+              ))}
+            </>
+          )}
+          {active === "automations" && (
+            <>
+              <LiveWorkforce />
+              <LiveStudio />
+              <LiveAutomation />
+            </>
+          )}
+          {active === "library" && (
+            <>
+              <LiveArtifacts />
+              <section className="grid gap-2 rounded-xl border p-4">
+                <h3 className="font-semibold">{t("Personal Brain — live memory")}</h3>
+                <Input
+                  value={memoryText}
+                  maxLength={12000}
+                  aria-label={t("Memory to save")}
+                  onChange={(e) => setMemoryText(e.target.value)}
+                />
                 <label className="flex gap-2 text-sm">
                   <input
                     type="checkbox"
-                    checked={memoryIds.includes(m.id)}
-                    disabled={!memoryIds.includes(m.id) && memoryIds.length >= 5}
-                    onChange={(e) =>
-                      setMemoryIds((ids) =>
-                        e.target.checked ? [...ids, m.id] : ids.filter((id) => id !== m.id),
-                      )
-                    }
+                    checked={memoryConsent}
+                    onChange={(e) => setMemoryConsent(e.target.checked)}
                   />
-                  <span className="break-all">{m.content}</span>
+                  {t("Save this nonsensitive personal memory with my consent.")}
                 </label>
                 <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={busy}
+                  disabled={busy || !memoryText.trim() || !memoryConsent}
                   onClick={() =>
                     void run(async () => {
-                      await callApi("memory", { id: m.id }, "DELETE");
+                      await callApi("memory", {
+                        content: memoryText,
+                        consent: true,
+                        sensitive: false,
+                      });
+                      setMemoryText("");
+                      setMemoryConsent(false);
                       await refresh();
                     })
                   }
                 >
-                  {t("Delete memory")}
+                  {t("Save memory")}
                 </Button>
-              </div>
-            ))}
-          </section>
-          {credits && (
-            <section className="grid gap-3 rounded-xl border p-4">
-              <h3 className="font-semibold">{t("Intelligence credits — sandbox")}</h3>
-              <div className="grid grid-cols-2 gap-2 text-sm">
-                <div>
-                  <p className="text-muted-foreground">{t("Available reference units")}</p>
-                  <p className="font-semibold">{referenceUnits(credits.available)}</p>
-                </div>
-                <div>
-                  <p className="text-muted-foreground">{t("Reserved reference units")}</p>
-                  <p className="font-semibold">{referenceUnits(credits.held)}</p>
-                </div>
-                <div>
-                  <p className="text-muted-foreground">{t("Consumed reference units")}</p>
-                  <p className="font-semibold">{referenceUnits(credits.spent)}</p>
-                </div>
-                <div>
-                  <p className="text-muted-foreground">{t("Credit shortfall")}</p>
-                  <p className="font-semibold">{referenceUnits(credits.shortfall)}</p>
-                </div>
-              </div>
-              <p className="text-xs text-muted-foreground">
-                {t(
-                  "Test credits only. Premium paid inference is not enabled. Reference units vary by model.",
-                )}
-              </p>
-              {creditCheckout && (
-                <Button
-                  variant="outline"
-                  disabled={busy}
-                  onClick={() =>
-                    void run(async () => {
-                      const checkout = await callApi("checkout", {
-                        targetTier: null,
-                        packs: [],
-                        creditPack: true,
-                      });
-                      const url = new URL(checkout.url);
-                      if (url.protocol !== "https:" || url.hostname !== "checkout.stripe.com")
-                        throw new Error("invalid_checkout_url");
-                      window.location.assign(url.href);
-                    })
-                  }
-                >
-                  {t("Test checkout — $69 / 625M reference units")}
-                </Button>
-              )}
-            </section>
-          )}
-          <section className="grid gap-3 rounded-xl border p-4">
-            <h3 className="font-semibold">{t("Connect your AI provider")}</h3>
-            <p className="text-sm text-muted-foreground">
-              {t("Use a provider API key, not a ChatGPT, Claude or Gemini subscription password.")}
-            </p>
-            <select
-              className="rounded-md border bg-background p-2"
-              aria-label={t("AI provider")}
-              value={provider}
-              onChange={(e) => {
-                setProvider(e.target.value);
-                setApiKey("");
-                setProviderConsent(false);
-              }}
-            >
-              {providers.map((p) => (
-                <option key={p.provider} value={p.provider}>
-                  {p.provider === "openai"
-                    ? "OpenAI"
-                    : p.provider === "anthropic"
-                      ? "Claude"
-                      : "Gemini"}
-                  {p.configured ? " · " + t("Key saved") : ""}
-                </option>
-              ))}
-            </select>
-            <Input
-              type="password"
-              autoComplete="off"
-              aria-label={t("Provider API key")}
-              value={apiKey}
-              maxLength={512}
-              onChange={(e) => setApiKey(e.target.value)}
-            />
-            <label className="flex gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={providerConsent}
-                onChange={(e) => setProviderConsent(e.target.checked)}
-              />
-              {t(
-                "I authorize requests to this provider and understand that it may charge my API account.",
-              )}
-            </label>
-            <div className="flex flex-wrap gap-2">
-              <Button
-                disabled={
-                  busy ||
-                  !apiKey.trim() ||
-                  !providerConsent ||
-                  !providers.find((p) => p.provider === provider)?.models.length
-                }
-                onClick={() =>
-                  void run(async () => {
-                    const secret = apiKey;
-                    setApiKey("");
-                    setProviderConsent(false);
-                    await callApi("connections", { provider, secret, consent: true });
-                    setMessage(
-                      t("Key saved. Its validity is not verified until a successful request."),
-                    );
-                    await refresh();
-                  })
-                }
-              >
-                {t("Save encrypted key")}
-              </Button>
-              <Button
-                variant="outline"
-                disabled={busy || !providers.find((p) => p.provider === provider)?.configured}
-                onClick={() =>
-                  void run(async () => {
-                    await callApi("connections", { provider }, "DELETE");
-                    setApiKey("");
-                    setProviderConsent(false);
-                    setAnswer("");
-                    await refresh();
-                  })
-                }
-              >
-                {t("Disconnect provider")}
-              </Button>
-            </div>
-            {!providers.find((p) => p.provider === provider)?.models.length && (
-              <p className="text-sm text-muted-foreground">{t("Provider not yet available.")}</p>
-            )}
-          </section>
-          <h3 className="font-semibold">{t("Live intelligence")}</h3>
-          {model ? (
-            <>
-              <select
-                className="rounded-md border bg-background p-2"
-                aria-label={t("Choose model")}
-                value={model}
-                onChange={(e) => setModel(e.target.value)}
-              >
-                {(models.length ? models : [model]).map((m) => (
-                  <option key={m} value={m}>
-                    {m}
-                  </option>
-                ))}
-              </select>
-              {model.startsWith("byok/") && (
-                <p className="text-sm text-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                   {t(
-                    "Your request, attachment and selected memories will be sent to the chosen provider. Provider charges may apply.",
+                    "Select up to five saved memories to send with your next AI request. Do not save passwords or sensitive information.",
                   )}
                 </p>
-              )}
-              <Textarea
-                aria-label={t("Ask a question")}
-                value={question}
-                onChange={(e) => setQuestion(e.target.value)}
-                maxLength={6000}
-              />
-              <LiveComposerTools
-                busy={busy}
-                document={document}
-                onDocument={setDocument}
-                image={image}
-                onImage={setImage}
-                onTranscript={(transcript) => {
-                  setQuestion((draft) =>
-                    (draft ? draft + " " + transcript : transcript).slice(0, 6000),
-                  );
-                }}
-              />
-              <LiveVoice
-                disabled={busy}
-                ask={async (prompt, history) =>
-                  (
-                    await callApi("intelligence/chat", {
-                      requestId: crypto.randomUUID(),
-                      prompt: prompt.slice(0, 6000),
-                      modelId: model,
-                      history,
-                    })
-                  ).text
-                }
-              />
-              <Button
-                disabled={busy || !question.trim()}
-                onClick={() =>
-                  void run(async () => {
-                    const r = await callApi("intelligence/chat", {
-                      requestId: crypto.randomUUID(),
-                      prompt: question,
-                      modelId: model,
-                      memoryIds,
-                      documentText: document?.text ?? "",
-                      image,
-                    });
-                    setAnswer(r.text);
-                    setDocument(null);
-                    setImage(null);
-                    setMemoryIds([]);
-                  })
-                }
-              >
-                {t("Send")}
-              </Button>
-              {answer && (
-                <>
-                  <p className="whitespace-pre-wrap text-sm">{answer}</p>
-                  <Button
-                    variant="outline"
-                    disabled={busy}
-                    onClick={() => speak(answer, speechLanguage())}
-                  >
-                    {t("Read answer aloud")}
-                  </Button>
-                </>
+                {memories.map((m) => (
+                  <div key={m.id} className="flex items-start justify-between gap-2 border-b py-2">
+                    <label className="flex gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={memoryIds.includes(m.id)}
+                        disabled={!memoryIds.includes(m.id) && memoryIds.length >= 5}
+                        onChange={(e) =>
+                          setMemoryIds((ids) =>
+                            e.target.checked ? [...ids, m.id] : ids.filter((id) => id !== m.id),
+                          )
+                        }
+                      />
+                      <span className="break-all">{m.content}</span>
+                    </label>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() =>
+                        void run(async () => {
+                          await callApi("memory", { id: m.id }, "DELETE");
+                          await refresh();
+                        })
+                      }
+                    >
+                      {t("Delete memory")}
+                    </Button>
+                  </div>
+                ))}
+              </section>
+            </>
+          )}
+          {active === "control" && (
+            <>
+              <LiveSessions />
+              <LiveSupport />
+              <LiveBudget />
+              {credits && (
+                <section className="grid gap-3 rounded-xl border p-4">
+                  <h3 className="font-semibold">{t("Intelligence credits — sandbox")}</h3>
+                  <div className="grid grid-cols-2 gap-2 text-sm">
+                    <div>
+                      <p className="text-muted-foreground">{t("Available reference units")}</p>
+                      <p className="font-semibold">{referenceUnits(credits.available)}</p>
+                    </div>
+                    <div>
+                      <p className="text-muted-foreground">{t("Reserved reference units")}</p>
+                      <p className="font-semibold">{referenceUnits(credits.held)}</p>
+                    </div>
+                    <div>
+                      <p className="text-muted-foreground">{t("Consumed reference units")}</p>
+                      <p className="font-semibold">{referenceUnits(credits.spent)}</p>
+                    </div>
+                    <div>
+                      <p className="text-muted-foreground">{t("Credit shortfall")}</p>
+                      <p className="font-semibold">{referenceUnits(credits.shortfall)}</p>
+                    </div>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    {t(
+                      "Test credits only. Premium paid inference is not enabled. Reference units vary by model.",
+                    )}
+                  </p>
+                  {creditCheckout && (
+                    <Button
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() =>
+                        void run(async () => {
+                          const checkout = await callApi("checkout", {
+                            targetTier: null,
+                            packs: [],
+                            creditPack: true,
+                          });
+                          const url = new URL(checkout.url);
+                          if (url.protocol !== "https:" || url.hostname !== "checkout.stripe.com")
+                            throw new Error("invalid_checkout_url");
+                          window.location.assign(url.href);
+                        })
+                      }
+                    >
+                      {t("Test checkout — $69 / 625M reference units")}
+                    </Button>
+                  )}
+                </section>
               )}
             </>
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              {t("No authorized inference service configured.")}
-            </p>
+          )}
+          {active === "apps" && (
+            <>
+              <LiveCapabilities />
+              <section className="grid gap-3 rounded-xl border p-4">
+                <h3 className="font-semibold">{t("Connect your AI provider")}</h3>
+                <p className="text-sm text-muted-foreground">
+                  {t(
+                    "Use a provider API key, not a ChatGPT, Claude or Gemini subscription password.",
+                  )}
+                </p>
+                <select
+                  className="rounded-md border bg-background p-2"
+                  aria-label={t("AI provider")}
+                  value={provider}
+                  onChange={(e) => {
+                    setProvider(e.target.value);
+                    setApiKey("");
+                    setProviderConsent(false);
+                  }}
+                >
+                  {providers.map((p) => (
+                    <option key={p.provider} value={p.provider}>
+                      {p.provider === "openai"
+                        ? "OpenAI"
+                        : p.provider === "anthropic"
+                          ? "Claude"
+                          : "Gemini"}
+                      {p.configured ? " · " + t("Key saved") : ""}
+                    </option>
+                  ))}
+                </select>
+                <Input
+                  type="password"
+                  autoComplete="off"
+                  aria-label={t("Provider API key")}
+                  value={apiKey}
+                  maxLength={512}
+                  onChange={(e) => setApiKey(e.target.value)}
+                />
+                <label className="flex gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={providerConsent}
+                    onChange={(e) => setProviderConsent(e.target.checked)}
+                  />
+                  {t(
+                    "I authorize requests to this provider and understand that it may charge my API account.",
+                  )}
+                </label>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    disabled={
+                      busy ||
+                      !apiKey.trim() ||
+                      !providerConsent ||
+                      !providers.find((p) => p.provider === provider)?.models.length
+                    }
+                    onClick={() =>
+                      void run(async () => {
+                        const secret = apiKey;
+                        setApiKey("");
+                        setProviderConsent(false);
+                        await callApi("connections", { provider, secret, consent: true });
+                        setMessage(
+                          t("Key saved. Its validity is not verified until a successful request."),
+                        );
+                        await refresh();
+                      })
+                    }
+                  >
+                    {t("Save encrypted key")}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    disabled={busy || !providers.find((p) => p.provider === provider)?.configured}
+                    onClick={() =>
+                      void run(async () => {
+                        await callApi("connections", { provider }, "DELETE");
+                        setApiKey("");
+                        setProviderConsent(false);
+                        setAnswer("");
+                        await refresh();
+                      })
+                    }
+                  >
+                    {t("Disconnect provider")}
+                  </Button>
+                </div>
+                {!providers.find((p) => p.provider === provider)?.models.length && (
+                  <p className="text-sm text-muted-foreground">
+                    {t("Provider not yet available.")}
+                  </p>
+                )}
+              </section>
+            </>
+          )}
+          {active === "assistant" && (
+            <>
+              <h3 className="font-semibold">{t("Live intelligence")}</h3>
+              <div className="flex flex-wrap gap-2">
+                <Button variant="outline" size="sm" onClick={() => select("library")}>
+                  {t("Choose memories")} ({memoryIds.length}/5)
+                </Button>
+                <Button variant="outline" size="sm" onClick={() => select("apps")}>
+                  {t("Apps and providers")}
+                </Button>
+              </div>
+              {model ? (
+                <>
+                  <select
+                    className="rounded-md border bg-background p-2"
+                    aria-label={t("Choose model")}
+                    value={model}
+                    onChange={(e) => setModel(e.target.value)}
+                  >
+                    {(models.length ? models : [model]).map((m) => (
+                      <option key={m} value={m}>
+                        {m}
+                      </option>
+                    ))}
+                  </select>
+                  {model.startsWith("byok/") && (
+                    <p className="text-sm text-muted-foreground">
+                      {t(
+                        "Your request, attachment and selected memories will be sent to the chosen provider. Provider charges may apply.",
+                      )}
+                    </p>
+                  )}
+                  <Textarea
+                    aria-label={t("Ask a question")}
+                    value={question}
+                    onChange={(e) => setQuestion(e.target.value)}
+                    maxLength={6000}
+                  />
+                  <LiveComposerTools
+                    busy={busy}
+                    document={document}
+                    onDocument={setDocument}
+                    image={image}
+                    onImage={setImage}
+                    onTranscript={(transcript) => {
+                      setQuestion((draft) =>
+                        (draft ? draft + " " + transcript : transcript).slice(0, 6000),
+                      );
+                    }}
+                  />
+                  <LiveVoice
+                    disabled={busy}
+                    ask={async (prompt, history) =>
+                      (
+                        await callApi("intelligence/chat", {
+                          requestId: crypto.randomUUID(),
+                          prompt: prompt.slice(0, 6000),
+                          modelId: model,
+                          history,
+                        })
+                      ).text
+                    }
+                  />
+                  <Button
+                    disabled={busy || !question.trim()}
+                    onClick={() =>
+                      void run(async () => {
+                        const r = await callApi("intelligence/chat", {
+                          requestId: crypto.randomUUID(),
+                          prompt: question,
+                          modelId: model,
+                          memoryIds,
+                          documentText: document?.text ?? "",
+                          image,
+                        });
+                        setAnswer(r.text);
+                        setDocument(null);
+                        setImage(null);
+                        setMemoryIds([]);
+                      })
+                    }
+                  >
+                    {t("Send")}
+                  </Button>
+                  {answer && (
+                    <>
+                      <p className="whitespace-pre-wrap text-sm">{answer}</p>
+                      <Button
+                        variant="outline"
+                        disabled={busy}
+                        onClick={() => speak(answer, speechLanguage())}
+                      >
+                        {t("Read answer aloud")}
+                      </Button>
+                    </>
+                  )}
+                </>
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  {t("No authorized inference service configured.")}
+                </p>
+              )}
+            </>
           )}
         </>
       )}
