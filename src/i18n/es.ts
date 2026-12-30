@@ -2392,4 +2392,15 @@ export const es: Record<string, string> = {
   "Manage your authorized actions and connected intelligence.":
     "Administra tus acciones autorizadas y la inteligencia conectada.",
   "Open your workspace to review live status.": "Abre tu espacio para consultar su estado en vivo.",
+  "Import a document": "Importar un documento",
+  "Choose a UTF-8 Markdown, text, CSV or JSON file up to 100 KB. It stays on your device until you save.":
+    "Elige un archivo UTF-8 Markdown, texto, CSV o JSON de hasta 100 KB. Permanece en tu dispositivo hasta que lo guardes.",
+  "Unsupported, empty or oversized document.": "Documento no compatible, vacío o demasiado grande.",
+  "The file could not be read as valid UTF-8 text.":
+    "No se pudo leer el archivo como texto UTF-8 válido.",
+  characters: "caracteres",
+  "This is a local preview. Using the file replaces the current draft, not a saved document.":
+    "Esta es una vista previa local. Usar el archivo reemplaza el borrador actual, no un documento guardado.",
+  "Replace the current unsaved draft?": "¿Reemplazar el borrador actual sin guardar?",
+  "Use imported file": "Usar archivo importado",
 };

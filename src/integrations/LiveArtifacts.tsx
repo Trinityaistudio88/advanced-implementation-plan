@@ -1,6 +1,7 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ARTIFACT_TYPES, artifactFileName, parseCsv, type ArtifactType } from "@/domain/artifacts";
+import { importableArtifact, importArtifact, type ArtifactDraft } from "@/domain/artifact-import";
 import { useI18n } from "@/i18n";
 import { callApi } from "./api";
 import { inspectInteractiveArtifact, INTERACTIVE_FORMAT } from "@/domain/interactive-artifact";
@@ -27,6 +28,8 @@ export function LiveArtifacts() {
   const [query, setQuery] = useState("");
   const [opened, setOpened] = useState<Opened | null>(null);
   const [form, setForm] = useState(blank);
+  const [imported, setImported] = useState<ArtifactDraft | null>(null);
+  const importSequence = useRef(0);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const preview = useMemo(
@@ -134,6 +137,88 @@ export function LiveArtifacts() {
           ))}
           {list?.length === 0 && <li>{t("No documents yet.")}</li>}
         </ul>
+        <section className="grid gap-2 rounded-lg border p-3">
+          <label className="font-medium" htmlFor="artifact-import">
+            {t("Import a document")}
+          </label>
+          <p className="text-xs text-muted-foreground">
+            {t(
+              "Choose a UTF-8 Markdown, text, CSV or JSON file up to 100 KB. It stays on your device until you save.",
+            )}
+          </p>
+          <input
+            id="artifact-import"
+            type="file"
+            accept=".md,.txt,.csv,.json"
+            className={field}
+            disabled={busy}
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = "";
+              const sequence = ++importSequence.current;
+              setImported(null);
+              setMessage("");
+              if (!file) return;
+              if (!importableArtifact(file.name, file.size)) {
+                setMessage(t("Unsupported, empty or oversized document."));
+                return;
+              }
+              void file
+                .arrayBuffer()
+                .then((bytes) => {
+                  if (sequence !== importSequence.current) return;
+                  setImported(importArtifact(file.name, new Uint8Array(bytes)));
+                })
+                .catch(() => {
+                  if (sequence === importSequence.current)
+                    setMessage(t("The file could not be read as valid UTF-8 text."));
+                });
+            }}
+          />
+          {imported && (
+            <div className="grid gap-2">
+              <p>
+                {imported.name} · {imported.content.length.toLocaleString()} {t("characters")}
+              </p>
+              <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded border p-2 text-xs">
+                {imported.content.slice(0, 1000)}
+              </pre>
+              <p className="text-xs text-muted-foreground">
+                {t(
+                  "This is a local preview. Using the file replaces the current draft, not a saved document.",
+                )}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => {
+                    if (
+                      (form.content || form.name) &&
+                      !window.confirm(t("Replace the current unsaved draft?"))
+                    )
+                      return;
+                    setOpened(null);
+                    setForm(imported);
+                    setImported(null);
+                  }}
+                >
+                  {t("Use imported file")}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    ++importSequence.current;
+                    setImported(null);
+                  }}
+                >
+                  {t("Cancel")}
+                </Button>
+              </div>
+            </div>
+          )}
+        </section>
         <input
           className={field}
           aria-label={t("Document name")}
