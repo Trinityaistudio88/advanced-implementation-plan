@@ -14,7 +14,7 @@ describe("document import", () => {
     expect(importArtifact("data.csv", bytes("Name,Amount\nA,2")).mime).toBe("text/csv");
   });
   it("rejects unsupported and oversized files before reading", () => {
-    for (const name of ["data.exe", "data.docx", "data.html", "txt"])
+    for (const name of ["data.exe", "data.doc", "data.html", "txt"])
       expect(importableArtifact(name, 10)).toBe(false);
     expect(importableArtifact("notes.txt", IMPORT_BYTE_LIMIT + 1)).toBe(false);
     expect(importableArtifact("notes.txt", 0)).toBe(false);

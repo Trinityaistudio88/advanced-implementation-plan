@@ -7,7 +7,12 @@ import {
   type ArtifactType,
   type ArtifactExpectation,
 } from "@/domain/artifacts";
-import { importableArtifact, importArtifact, type ArtifactDraft } from "@/domain/artifact-import";
+import {
+  IMPORT_ACCEPT,
+  importableArtifact,
+  importArtifact,
+  type ArtifactDraft,
+} from "@/domain/artifact-import";
 import { useI18n } from "@/i18n";
 import { callApi } from "./api";
 import { inspectInteractiveArtifact, INTERACTIVE_FORMAT } from "@/domain/interactive-artifact";
@@ -246,13 +251,13 @@ export function LiveArtifacts() {
           </label>
           <p className="text-xs text-muted-foreground">
             {t(
-              "Choose a UTF-8 Markdown, text, CSV or JSON file up to 100 KB. It stays on your device until you save.",
+              "Choose a Word or Excel file up to 2 MB, or a UTF-8 Markdown, text, CSV or JSON file up to 100 KB. It stays on your device until you save. Pictures and styling are not imported.",
             )}
           </p>
           <input
             id="artifact-import"
             type="file"
-            accept=".md,.txt,.csv,.json"
+            accept={IMPORT_ACCEPT}
             className={field}
             disabled={busy}
             onChange={(event) => {
@@ -272,9 +277,13 @@ export function LiveArtifacts() {
                   if (sequence !== importSequence.current) return;
                   setImported(importArtifact(file.name, new Uint8Array(bytes)));
                 })
-                .catch(() => {
-                  if (sequence === importSequence.current)
-                    setMessage(t("The file could not be read as valid UTF-8 text."));
+                .catch((error: unknown) => {
+                  if (sequence !== importSequence.current) return;
+                  setMessage(
+                    error instanceof Error && error.message === "too_large"
+                      ? t("This file holds more than one document can. Split it and try again.")
+                      : t("The file could not be read."),
+                  );
                 });
             }}
           />
@@ -283,7 +292,15 @@ export function LiveArtifacts() {
               <p>
                 {imported.name} · {imported.content.length.toLocaleString()} {t("characters")}
               </p>
-              <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded border p-2 text-xs">
+              {imported.onlySheet && (
+                <p role="status">
+                  {t("Only the sheet “{name}” was imported.", { name: imported.onlySheet })}
+                </p>
+              )}
+              <pre
+                className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded border p-2 text-xs"
+                tabIndex={0}
+              >
                 {imported.content.slice(0, 1000)}
               </pre>
               <p className="text-xs text-muted-foreground">
@@ -304,7 +321,8 @@ export function LiveArtifacts() {
                     setOpened(null);
                     setConflict(false);
                     setServerVersion(null);
-                    setForm(imported);
+                    const { onlySheet: _, ...draft } = imported;
+                    setForm(draft);
                     setImported(null);
                   }}
                 >
