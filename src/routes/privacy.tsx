@@ -32,7 +32,8 @@ import { AutonomyPicker } from "@/personalization/pickers";
 import { Devices } from "@/security/Devices";
 import { services } from "@/services";
 import { PauseControl } from "@/shell/PauseControl";
-import { useApp } from "@/store/store";
+import { LiveSessions } from "@/integrations/LiveSessions";
+import { useApp, useLive } from "@/store/store";
 
 export const Route = createFileRoute("/privacy")({
   head: () => ({
@@ -67,6 +68,75 @@ const SENSITIVE_LABEL: Record<ActionKind, string> = {
 };
 
 function Privacy() {
+  const live = useLive();
+  return live ? <LivePrivacy /> : <DemoPrivacy />;
+}
+
+function LivePrivacy() {
+  const { t } = useI18n();
+  const paused = useApp((s) => s.paused);
+  return (
+    <>
+      <PageHeader
+        eyebrow={t("Privacy & autonomy")}
+        title={t("You are in control")}
+        description={t(
+          "Manage actual account sessions, the emergency pause, and authorized actions.",
+        )}
+      />
+      <Surface className="mb-6 grid gap-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+        <div>
+          <p className="font-semibold">
+            {paused ? t("Emergency pause is on") : t("Stop everything with one tap")}
+          </p>
+          <p className="text-sm text-muted-foreground">
+            {t(
+              "New autonomous work is blocked when paused. Already dispatched external actions may still finish.",
+            )}
+          </p>
+        </div>
+        <PauseControl variant="full" className="sm:w-52" />
+      </Surface>
+      <Section title={t("Active sessions")}>
+        <LiveSessions />
+      </Section>
+      <Section title={t("Account controls")}>
+        <Surface className="grid gap-3">
+          <Link to="/brain" className="text-sm font-medium text-primary-text">
+            {t("Memory controls")}
+          </Link>
+          <Link to="/connections" className="text-sm font-medium text-primary-text">
+            {t("Integration permissions")}
+          </Link>
+          <Link
+            to="/actions"
+            search={{ view: "tasks" }}
+            className="text-sm font-medium text-primary-text"
+          >
+            {t("Review pending approvals")}
+          </Link>
+          <Link to="/health" className="text-sm font-medium text-primary-text">
+            {t("Usage limits")}
+          </Link>
+          <Link to="/activity" className="text-sm font-medium text-primary-text">
+            {t("Activity history")}
+          </Link>
+        </Surface>
+      </Section>
+      <Section title={t("Account data")}>
+        <StateView
+          kind="empty"
+          title={t("Full account export and deletion are not available yet")}
+          description={t(
+            "Individual memory controls and session revocation are available. This screen does not claim to erase your account.",
+          )}
+        />
+      </Section>
+    </>
+  );
+}
+
+function DemoPrivacy() {
   const { t, tx, lang } = useI18n();
   const navigate = useNavigate();
   const paused = useApp((s) => s.paused);

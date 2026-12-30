@@ -14,6 +14,7 @@ import { demoServices } from "@/services/demo";
 import { createSeed } from "@/store/seed";
 import { enterLive, getState, isLive, nowIso, setState, uid } from "@/store/store";
 import { callApi } from "../api";
+import { requestLivePause } from "./safety";
 
 export const LIVE_BUSINESS_ID = "business";
 const b = (en: string, es: string) => ({ en, es });
@@ -369,15 +370,7 @@ export const liveServices: Services = {
   safety: {
     ...demoServices.safety,
     setPaused(paused) {
-      const before = getState().paused;
-      setState({ paused });
-      void callApi("guardian/pause", { paused }).then(
-        () => void connectLive(),
-        () => {
-          setState({ paused: before });
-          failed();
-        },
-      );
+      void requestLivePause(paused).catch(failed);
     },
   },
   license: {

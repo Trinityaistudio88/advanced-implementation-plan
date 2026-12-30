@@ -2506,4 +2506,33 @@ export const es: Record<string, string> = {
   "Open notification center": "Abrir centro de notificaciones",
   "Approved routines run on the server. Results arrive in your current context’s notification center.":
     "Las rutinas aprobadas se ejecutan en el servidor. Los resultados llegan al centro de notificaciones del contexto actual.",
+  "New autonomous work is blocked. Already dispatched external actions may still finish.":
+    "El nuevo trabajo autónomo está bloqueado. Las acciones externas ya enviadas aún pueden finalizar.",
+  "The pause change could not be confirmed. Refresh to check the server status.":
+    "No se pudo confirmar el cambio de pausa. Actualiza para comprobar el estado del servidor.",
+  "Could not load AI limits": "No se pudieron cargar los límites de IA",
+  "Loading AI limits": "Cargando límites de IA",
+  "Enter valid nonnegative limits and between 1 and 20 agents.":
+    "Introduce límites válidos no negativos y entre 1 y 20 agentes.",
+  "This increases or removes an existing AI limit. Confirm you want to raise the permitted usage.":
+    "Esto aumenta o elimina un límite de IA existente. Confirma que deseas aumentar el uso permitido.",
+  "This server version does not report monetary limits. Existing ceilings will not be changed by this form.":
+    "Esta versión del servidor no informa los límites monetarios. Este formulario no modificará los límites existentes.",
+  "Limits saved on your server.": "Límites guardados en tu servidor.",
+  "Could not load system diagnostics": "No se pudieron cargar los diagnósticos del sistema",
+  "Loading system diagnostics": "Cargando diagnósticos del sistema",
+  "Real server diagnostics and enforceable AI usage limits. Changes apply to the signed-in account.":
+    "Diagnósticos reales del servidor y límites de uso de IA aplicables. Los cambios se aplican a la cuenta conectada.",
+  "More controls": "Más controles",
+  "Manage connections": "Administrar conexiones",
+  "Manage actual account sessions, the emergency pause, and authorized actions.":
+    "Administra las sesiones reales de la cuenta, la pausa de emergencia y las acciones autorizadas.",
+  "New autonomous work is blocked when paused. Already dispatched external actions may still finish.":
+    "El trabajo autónomo nuevo está bloqueado durante la pausa. Las acciones externas ya enviadas aún pueden finalizar.",
+  "Account controls": "Controles de la cuenta",
+  "Account data": "Datos de la cuenta",
+  "Full account export and deletion are not available yet":
+    "La exportación y eliminación completas de la cuenta aún no están disponibles",
+  "Individual memory controls and session revocation are available. This screen does not claim to erase your account.":
+    "Están disponibles los controles de memoria individual y la revocación de sesiones. Esta pantalla no afirma eliminar tu cuenta.",
 };

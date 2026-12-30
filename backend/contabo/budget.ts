@@ -126,13 +126,31 @@ export async function budget(
   const fields = ["daily", "monthly", "dailyCents", "monthlyCents"].map((k) => body?.[k]);
   if (!body || !("daily" in body) || !("monthly" in body) || !fields.every(amount))
     return json("invalid_budget", 400);
-  const [daily, monthly, dailyCents, monthlyCents] = fields.map(
-    (v) => (v ?? null) as number | null,
-  );
+  const [daily, monthly] = fields.map((v) => (v ?? null) as number | null);
+  const expected = body["expectedLimits"];
+  const keys = ["daily", "monthly", "dailyCents", "monthlyCents"] as const;
+  if (
+    expected !== undefined &&
+    (!expected ||
+      typeof expected !== "object" ||
+      Array.isArray(expected) ||
+      keys.some((key) => !(key in expected) || !amount((expected as Record<string, unknown>)[key])))
+  )
+    return json("invalid_budget", 400);
   const preferences = parsePreferences(body);
   if (!preferences) return json("invalid_budget", 400);
   return scoped(db, who, async (tx) => {
     await tx`SELECT id FROM workspaces WHERE id=${who.workspace_id} AND customer_id=${who.customer_id} FOR UPDATE`;
+    // Older clients send only token ceilings. Omission must never silently remove a money ceiling.
+    const current = await limits(tx);
+    if (expected && keys.some((key) => (expected as Record<string, unknown>)[key] !== current[key]))
+      return json("budget_changed", 409);
+    const dailyCents =
+      body["dailyCents"] === undefined ? current.dailyCents : (body["dailyCents"] as number | null);
+    const monthlyCents =
+      body["monthlyCents"] === undefined
+        ? current.monthlyCents
+        : (body["monthlyCents"] as number | null);
     await tx`INSERT INTO workspace_budgets(workspace_id,customer_id,daily_tokens,monthly_tokens,daily_cents,monthly_cents)
       VALUES(${who.workspace_id},${who.customer_id},${daily!},${monthly!},${dailyCents!},${monthlyCents!})
       ON CONFLICT(workspace_id) DO UPDATE SET daily_tokens=excluded.daily_tokens,

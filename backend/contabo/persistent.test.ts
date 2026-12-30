@@ -952,3 +952,32 @@ test("proactive dated-task alerts are scoped, one-time and stop after completion
     (await inbox(who)).map((n: { title: string; body: string }) => `${n.title}: ${n.body}`).sort(),
   ).toEqual(["business: This item is overdue.", "personal: This item is due within 24 hours."]);
 });
+
+test("legacy token budget updates preserve configured monetary ceilings", async () => {
+  const who = await fixture();
+  const initial = await call(budget, who, "/v1/budget", {
+    daily: 10000,
+    monthly: 20000,
+    dailyCents: 50,
+    monthlyCents: 100,
+  });
+  expect(initial.status).toBe(200);
+  const legacy = await call(budget, who, "/v1/budget", { daily: 15000, monthly: 25000 });
+  expect(legacy.status).toBe(200);
+  expect(legacy.body).toMatchObject({
+    limits: { daily: 15000, monthly: 25000, dailyCents: 50, monthlyCents: 100 },
+  });
+  const stale = await call(budget, who, "/v1/budget", {
+    daily: 10000,
+    monthly: 20000,
+    dailyCents: null,
+    expectedLimits: { daily: 10000, monthly: 20000, dailyCents: 50, monthlyCents: 100 },
+  });
+  expect(stale.status).toBe(409);
+  const explicit = await call(budget, who, "/v1/budget", {
+    daily: 15000,
+    monthly: 25000,
+    dailyCents: null,
+  });
+  expect(explicit.body).toMatchObject({ limits: { dailyCents: null, monthlyCents: 100 } });
+});

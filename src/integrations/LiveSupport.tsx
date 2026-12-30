@@ -18,12 +18,31 @@ export function LiveSupport() {
   const [question, setQuestion] = useState("");
   const [reply, setReply] = useState("");
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   async function load() {
-    setData(await callApi("success").catch(() => null));
+    try {
+      setData(await callApi("success"));
+      setFailed(false);
+    } catch {
+      setData(null);
+      setFailed(true);
+    }
   }
   useEffect(() => void load(), []);
-  if (!data) return null;
+  if (!data)
+    return (
+      <div className="grid gap-2">
+        <p role="status">
+          {failed ? t("Could not load system diagnostics") : t("Loading system diagnostics")}
+        </p>
+        {failed ? (
+          <Button size="sm" variant="outline" onClick={() => void load()}>
+            {t("Try again")}
+          </Button>
+        ) : null}
+      </div>
+    );
   const left = data.steps.filter((s) => !s.done).length;
 
   return (

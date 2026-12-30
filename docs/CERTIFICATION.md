@@ -114,3 +114,9 @@ covers every combination, including the 31 that must be refused.
 - `/v1/automation/inbox`, `/inbox/count`, `/inbox/read`, `/inbox/read-all` and `/activity` (under `/v1/automation`) enforce tenant/customer, workspace, context, tier and pause. Bulk read excludes quiet-held notices; no external action is authorized by reading. Delivery settings remain account-wide.
 - Activity projects scoped approved/pending/rejected plans, currently completed items and internal routine executions; it is not a complete audit log. Workflow/external-action evidence remains in Actions. Lists are bounded to 100 records; unread totals count all released unread notices. Actual push/email delivery still requires configured infrastructure and device tests.
 - Isolated PostgreSQL coverage verifies tenant and context isolation, quiet-hour holds, read-all idempotency, tier/pause denial and actual activity. No migration or changes to live credentials, billing or spending.
+
+### Live security and usage settings
+
+- The Health and Privacy routes now use real diagnostics, workspace budget controls, active-session revocation, confirmed emergency pause and navigation to real memory, approval and connection screens rather than demo policy switches. Full account export/deletion are not implemented here.
+- Pause is acknowledged by the authenticated API before updating the visible state; simultaneous toggles are refused. In-flight external actions are not represented as guaranteed cancelled.
+- Budget forms reject malformed amounts instead of serializing them as unlimited, require confirmation to raise/remove a finite ceiling, and submit expected limits to reject stale overwrites. Older clients omitting monetary fields preserve existing ceilings under the workspace lock. Tests cover legacy updates, stale requests, numeric validation and pause acknowledgements. No customer limits, production infrastructure or spending were changed.
