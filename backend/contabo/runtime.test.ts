@@ -1,3 +1,5 @@
+import { companion, companionClient } from "./companion";
+import { knowledge } from "./knowledge";
 import { SQL } from "bun";
 import { expect, test } from "bun:test";
 import { operations } from "./operations";
@@ -459,4 +461,153 @@ test("commissioning refuses missing model price coverage and never assumes unkno
       (c) => c.name === "gateway_configuration",
     ),
   ).toMatchObject({ ok: false, required: true });
+});
+
+test("paired companion uses one-time codes, rotates credentials, isolates tenants and requires local consent", async () => {
+  const a = await fixture(),
+    b = await fixture();
+  const [session] =
+    await db`INSERT INTO sessions(hash,customer_id,expires_at) VALUES(${crypto.randomUUID().replaceAll("-", "").repeat(2)},${a.customer_id},now()+interval '1 hour') RETURNING id`;
+  const owner = { ...a, session_id: session.id };
+  const control = async (who: typeof a, suffix: string, body?: object) =>
+    (await companion(
+      db,
+      request("/v1/companion/owner" + suffix, body),
+      who,
+      "/v1/companion/owner" + suffix,
+    ))!;
+  const client = async (suffix: string, body: object) =>
+    (await companionClient(
+      db,
+      request("/v1/companion/client/" + suffix, body),
+      "/v1/companion/client/" + suffix,
+    ))!;
+  expect((await control(owner, "/pair", { label: "Laptop" })).status).toBe(400);
+  const created = await control(owner, "/pair", { label: "Laptop", consent: true });
+  expect(created.status).toBe(201);
+  const { pairingCode } = await created.json();
+  expect((await client("pair", { credential: pairingCode, platform: "desktop" })).status).toBe(400);
+  const paired = await client("pair", {
+    credential: pairingCode,
+    platform: "desktop",
+    consent: true,
+  });
+  expect(paired.status).toBe(200);
+  const { credential } = await paired.json();
+  expect(
+    (await client("pair", { credential: pairingCode, platform: "desktop", consent: true })).status,
+  ).toBe(401);
+  expect((await client("poll", { credential: pairingCode })).status).toBe(401);
+  const roster = await (await control(owner, "")).json(),
+    deviceId = roster.devices[0].id;
+  expect(JSON.stringify(roster)).not.toContain(credential);
+  expect((await (await control(b, "")).json()).devices).toHaveLength(0);
+  const payload = {
+    deviceId,
+    kind: "link",
+    payload: "https://example.test/path",
+    consent: true,
+    requestId: crypto.randomUUID(),
+  };
+  expect((await control(b, "/send", payload)).status).toBe(404);
+  expect(
+    (await control(owner, "/send", { ...payload, payload: "javascript:alert(1)" })).status,
+  ).toBe(400);
+  const queued = await control(owner, "/send", payload);
+  expect(queued.status).toBe(201);
+  expect((await control(owner, "/send", payload)).status).toBe(409);
+  const { id } = await queued.json();
+  expect((await (await client("poll", { credential })).json()).requests[0].id).toBe(id);
+  expect((await client("decide", { credential, id })).status).toBe(400);
+  expect((await client("decide", { credential, id, accept: true })).status).toBe(200);
+  expect((await client("decide", { credential, id, accept: true })).status).toBe(409);
+  await db`UPDATE workspaces SET paused=true WHERE id=${a.workspace_id}`;
+  expect((await client("poll", { credential })).status).toBe(403);
+  expect((await control(owner, "/revoke", { id: deviceId })).status).toBe(200);
+  await db`UPDATE workspaces SET paused=false WHERE id=${a.workspace_id}`;
+  expect((await client("poll", { credential })).status).toBe(401);
+});
+test("companion credentials expire, owner session revocation stops pairing and pending requests cannot be accepted twice", async () => {
+  const a = await fixture();
+  const [session] =
+    await db`INSERT INTO sessions(hash,customer_id,expires_at) VALUES(${crypto.randomUUID().replaceAll("-", "").repeat(2)},${a.customer_id},now()+interval '1 hour') RETURNING id`;
+  const owner = { ...a, session_id: session.id };
+  const pair = async () => {
+    const path = "/v1/companion/owner/pair";
+    return (await companion(db, request(path, { label: "Phone", consent: true }), owner, path))!;
+  };
+  const { pairingCode } = await (await pair()).json();
+  const firstId = pairingCode.split(".")[2];
+  await scoped(db, a, async (tx) => {
+    await tx`UPDATE companion_devices SET expires_at=now()-interval '1 minute' WHERE id=${firstId}`;
+  });
+  const path = "/v1/companion/client/pair";
+  expect(
+    (
+      await companionClient(
+        db,
+        request(path, { credential: pairingCode, consent: true, platform: "mobile-web" }),
+        path,
+      )
+    )?.status,
+  ).toBe(401);
+  const { pairingCode: next } = await (await pair()).json();
+  await db`UPDATE sessions SET revoked_at=now() WHERE id=${session.id}`;
+  expect(
+    (
+      await companionClient(
+        db,
+        request(path, { credential: next, consent: true, platform: "mobile-web" }),
+        path,
+      )
+    )?.status,
+  ).toBe(401);
+});
+test("personal knowledge graph retrieves bilingual evidence and consented neighbors, isolates private and foreign memory, cascades deletions", async () => {
+  const a = await fixture(),
+    b = await fixture(),
+    basic = await fixture("essential");
+  const note = async (who: typeof a, content: string, sensitive = false) =>
+    scoped(db, who, async (tx) => {
+      const [r] =
+        await tx`INSERT INTO memory_records(customer_id,workspace_id,content,consent,sensitive) VALUES(${who.customer_id},${who.workspace_id},${content},true,${sensitive}) RETURNING id`;
+      return r.id as string;
+    });
+  const invoice = await note(a, "Factura de oficina"),
+    neighbor = await note(a, "Office preferences"),
+    hidden = await note(a, "Factura sensitive", true),
+    foreign = await note(b, "Factura foreign");
+  const api = async (who: typeof a, suffix: string, body?: object) =>
+    (await knowledge(db, request("/v1/knowledge" + suffix, body), who, "/v1/knowledge" + suffix))!;
+  expect((await api(basic, "")).status).toBe(403);
+  const link = (targetId: string) =>
+    api(a, "/link", { sourceId: invoice, targetId, relation: "supports", consent: true });
+  expect((await link(hidden)).status).toBe(409);
+  expect((await link(foreign)).status).toBe(409);
+  expect((await link(neighbor)).status).toBe(201);
+  expect((await link(neighbor)).status).toBe(409);
+  const { results } = await (await api(a, "/retrieve", { q: "invoice" })).json();
+  expect(results.map((r: { id: string }) => r.id)).toEqual([invoice, neighbor]);
+  expect(results[1].match).toBe("relationship");
+  expect(results[1].via).toBe(invoice);
+  expect((await (await api(b, "")).json()).edges).toHaveLength(0);
+  await scoped(db, a, async (tx) => {
+    await tx`DELETE FROM memory_records WHERE id=${neighbor}`;
+  });
+  expect((await (await api(a, "")).json()).edges).toHaveLength(0);
+  const task = await op(a, "/plan", {
+    requestId: crypto.randomUUID(),
+    command: "Task: review personal invoice",
+    scope: "personal",
+    dueAt: new Date(Date.now() + 3600000).toISOString(),
+  });
+  const { plan } = await task.json();
+  expect(
+    (await (await api(a, "/brief")).json()).approvals.map((r: { id: string }) => r.id),
+  ).toContain(plan.id);
+  await op(a, "/decision", { id: plan.id, approve: true });
+  expect((await (await api(a, "/brief")).json()).due).toHaveLength(1);
+  expect((await (await api(b, "/brief")).json()).due).toHaveLength(0);
+  await db`UPDATE workspaces SET paused=true WHERE id=${a.workspace_id}`;
+  expect((await api(a, "/retrieve", { q: "invoice" })).status).toBe(403);
 });

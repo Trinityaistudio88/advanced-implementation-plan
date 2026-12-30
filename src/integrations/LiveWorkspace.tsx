@@ -18,6 +18,10 @@ import { LiveBudget } from "./LiveBudget";
 import { LiveObjectives } from "./LiveObjectives";
 import { LiveWorkforce } from "./LiveWorkforce";
 import { renewPush } from "./push";
+import { LiveCompanion } from "./LiveCompanion";
+import { LiveKnowledge, LivePersonalBrief } from "./LiveKnowledge";
+import { hasFeature } from "@/domain/entitlements";
+import type { Tier } from "@/domain/types";
 import { LiveSessions } from "./LiveSessions";
 import { disablePush } from "./push";
 import { callApi } from "./api";
@@ -52,6 +56,7 @@ export function LiveWorkspace({
     "loading" | "unavailable" | "signedout" | "inactive" | "ready"
   >("loading");
   const [paused, setPaused] = useState(false);
+  const [tier, setTier] = useState<Tier | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [snapshot, setSnapshot] = useState<Snapshot>({ plans: [], items: [], due: [] });
@@ -94,6 +99,7 @@ export function LiveWorkspace({
       const me = await callApi("me");
       await connectLive();
       setPaused(Boolean(me.paused));
+      setTier(me.tier ?? null);
       if (!me.tier || me.paused) {
         setState("inactive");
         return;
@@ -214,6 +220,7 @@ export function LiveWorkspace({
       )}
       {state === "inactive" && <LiveSupport />}
       {state === "inactive" && <LiveSessions />}
+      {state === "inactive" && <LiveCompanion paused />}
       {state === "signedout" && <LiveAccess onAuthenticated={refresh} />}
       {state === "ready" && (
         <>
@@ -221,6 +228,9 @@ export function LiveWorkspace({
           {active === "overview" && (
             <>
               <LiveCommand />
+              {tier && hasFeature(tier, "insights.proactive") && (
+                <LivePersonalBrief onTasks={() => select("tasks")} />
+              )}
               <div className="grid gap-2 sm:grid-cols-3">
                 <Button variant="outline" onClick={() => select("tasks")}>
                   {t("Pending plans")}:{" "}
@@ -372,6 +382,18 @@ export function LiveWorkspace({
             className={active === "library" ? "grid gap-4" : "hidden"}
           >
             <LiveArtifacts />
+            {active === "library" && tier && hasFeature(tier, "memory.advanced") && (
+              <LiveKnowledge
+                selectedIds={memoryIds}
+                memoryRevision={memories.map((m) => m.id).join(",")}
+                onSelect={(id) => {
+                  if (memories.some((m) => m.id === id))
+                    setMemoryIds((ids) =>
+                      ids.includes(id) || ids.length >= 5 ? ids : [...ids, id],
+                    );
+                }}
+              />
+            )}
             <section className="grid gap-2 rounded-xl border p-4">
               <h3 className="font-semibold">{t("Personal Brain — live memory")}</h3>
               <Input
@@ -445,6 +467,7 @@ export function LiveWorkspace({
           {active === "control" && (
             <>
               <LiveSessions />
+              <LiveCompanion />
               <LiveSupport />
               <LiveBudget />
               {credits && (

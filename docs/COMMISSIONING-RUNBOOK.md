@@ -44,3 +44,7 @@ Preflight requires an operator-reviewed price entry for each configured gateway 
 
 ## Provider metadata verification
 After an approved encrypted backup and schema review, apply the updated idempotent `connections-schema.sql` before deploying the API. The customer can explicitly request a model-metadata check for one of their configured models. It makes an authenticated GET to the fixed official provider endpoint, no prompt or inference, and is throttled per connection. A successful result means metadata access only; it does not certify inference, billing, balance, accuracy or permissions for generation. A real bounded inference smoke test still requires separate authorization.
+
+
+## Phase 10–11 device companion and knowledge graph
+After a separately authorized backup and migration review, apply `backend/contabo/companion-schema.sql` after `guardian-schema.sql` and before deploying the new API. New installations apply it via the existing init script. Preflight verifies both the tables and forced tenant policies. See [Phase 10–11 guide](PHASE-10-11.md) for explicit device qualification steps. Do not treat companion pairing as blanket remote-control permission or a physical certification.

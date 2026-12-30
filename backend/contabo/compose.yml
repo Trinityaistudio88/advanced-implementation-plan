@@ -21,6 +21,7 @@ services:
       - ./actions-schema.sql:/opt/trinity-one/actions-schema.sql:ro
       - ./studio-schema.sql:/opt/trinity-one/studio-schema.sql:ro
       - ./guardian-schema.sql:/opt/trinity-one/guardian-schema.sql:ro
+      - ./companion-schema.sql:/opt/trinity-one/companion-schema.sql:ro
       - ./commerce-schema.sql:/opt/trinity-one/commerce-schema.sql:ro
     networks: [private]
     healthcheck:
@@ -236,3 +237,4 @@ networks:
   web:
   browserlink:
     internal: true
+

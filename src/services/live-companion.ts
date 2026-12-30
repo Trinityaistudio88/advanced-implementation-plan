@@ -1,0 +1,53 @@
+import { callApi } from "@/integrations/api";
+export type CompanionDevice = {
+  id: string;
+  label: string;
+  platform: string | null;
+  paired_at: string | null;
+  last_seen_at: string | null;
+  active: boolean;
+  expires_at: string;
+};
+export type CompanionRequest = {
+  id: string;
+  device_id: string;
+  kind: string;
+  status: string;
+  created_at: string;
+  decided_at: string | null;
+};
+export type IncomingRequest = {
+  id: string;
+  kind: "note" | "link";
+  payload: string;
+  expires_at: string;
+};
+export const companionService = {
+  list: (): Promise<{ devices: CompanionDevice[]; requests: CompanionRequest[] }> =>
+    callApi("companion/owner"),
+  pair: (label: string): Promise<{ pairingCode: string; expiresAt: string }> =>
+    callApi("companion/owner/pair", { label, consent: true }),
+  revoke: (id: string) => callApi("companion/owner/revoke", { id }),
+  cancel: (id: string) => callApi("companion/owner/cancel", { id }),
+  send: (deviceId: string, kind: "note" | "link", payload: string) =>
+    callApi("companion/owner/send", {
+      deviceId,
+      kind,
+      payload,
+      requestId: crypto.randomUUID(),
+      consent: true,
+    }),
+  connect: (
+    credential: string,
+    platform: "mobile-web" | "desktop-web",
+  ): Promise<{ credential: string; expiresAt: string }> =>
+    callApi("companion/client/pair", { credential, platform, consent: true }),
+  poll: (credential: string): Promise<{ requests: IncomingRequest[] }> =>
+    callApi("companion/client/poll", { credential }),
+  decide: (
+    credential: string,
+    id: string,
+    accept: boolean,
+  ): Promise<{ request?: IncomingRequest }> =>
+    callApi("companion/client/decide", { credential, id, accept }),
+};
