@@ -77,6 +77,9 @@ export async function conversations(
     const w = await lockWorkspace(tx, who);
     if (!w?.tier || w.paused || !scopeAllowed(w.tier, scope))
       return { status: 403, code: "not_authorized" };
+    // Refuse a replay before anything is written, or it leaves an empty conversation behind.
+    const [duplicate] = await tx`SELECT request_id FROM chat_turns WHERE request_id=${requestId}`;
+    if (duplicate) return { status: 409, code: "duplicate_request" };
     const [existing] = await tx`SELECT id,scope FROM chat_conversations WHERE id=${conversationId}`;
     if (existing && existing.scope !== scope) return { status: 404, code: "not_found" };
     if (!existing) {
@@ -87,8 +90,6 @@ export async function conversations(
         VALUES(${conversationId},${who.customer_id},${who.workspace_id},${scope},${prompt.slice(0, 48)}) ON CONFLICT DO NOTHING RETURNING id`;
       if (!created) return { status: 404, code: "not_found" };
     }
-    const [duplicate] = await tx`SELECT request_id FROM chat_turns WHERE request_id=${requestId}`;
-    if (duplicate) return { status: 409, code: "duplicate_request" };
     const [count] =
       await tx`SELECT count(*)::int AS n FROM chat_turns WHERE conversation_id=${conversationId}`;
     if (count.n >= 100) return { status: 409, code: "conversation_turn_limit" };

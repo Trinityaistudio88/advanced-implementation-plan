@@ -7,7 +7,7 @@ This is a new GHL-sold digital-product service. It does not reuse any prior Trin
 - Confirm VPS access and capacity, choose a dedicated path and an unused loopback port. Never replace existing services, Docker projects, networks, volumes or reverse proxy settings.
 - Copy .env.example to .env locally on the server, supply two distinct random database passwords, authorized HTTPS delivery configuration, and test-only Stripe credentials/mapped price IDs. Do not commit secrets.
 - From this directory: docker compose config --quiet; docker compose up -d --build. The new database has its own named volume and private network. The API binds to 127.0.0.1:8185, not to a public interface. Configure HTTPS reverse proxy on a dedicated app origin only after checking the existing proxy. Do not expose PostgreSQL.
-- This first schema is executed only on a new empty volume. Future updates need versioned migrations, backups, rollbacks, health checks. Never delete the volume to apply updates.
+- This first schema is executed only on a new empty volume. Existing databases are updated with `upgrade.sh` (below), after a backup. Never delete the volume to apply updates.
 - Verify /health, explicit unconfigured auth/checkout failure, and the PostgreSQL RLS test. Run sandbox checkout through every SKU path, refund, and negative cross-tenant tests before enablement. Stripe live keys are deliberately refused.
 - Current implementation includes email challenge + one-time session, one workspace, server-controlled test checkout, signed webhook fulfillment, refund reconciliation and elementary private memory with explicit consent. Frontend must be adapted to these API routes via same-origin reverse proxy; there is no claim that GHL delivery, real Stripe checkout, or AI gateway is commissioned. Prompt 05 router domain remains separate until an authorized inference gateway + durable reservation ledger are integrated.
 - The checkout failure recovery and cancellation path needs a reconciliation worker before accepting payments: a failed external checkout creation leaves a pending order locked (fail-closed); do not manually clear without confirming processor status.
@@ -19,13 +19,23 @@ Run `docker compose run --rm api bun backend/contabo/push-keys.ts` once, copy th
 `.env`, set `TRINITY_PUSH_SUBJECT` to a contact address you read, and restart. Keep the private key
 secret. Replacing the keys means every device has to turn notifications on again.
 
-## Upgrading to device-bound sessions
+## Updating an existing server
 
-Apply `studio-schema.sql` again and then `guardian-schema.sql` once, after the other schema files, on an existing database:
+Run these from this directory, after backing up (see RECOVERY.md):
 
-`docker compose exec -T database sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f /opt/trinity-one/studio-schema.sql -f /opt/trinity-one/guardian-schema.sql'`
+```sh
+git pull
+docker compose up -d --force-recreate --wait database
+docker compose exec -T database sh /opt/trinity-one/upgrade.sh
+docker compose up -d --build --wait
+docker compose exec -T api bun backend/contabo/preflight.ts
+```
 
-Both only add tables, columns and indexes. Push devices registered before the upgrade stay quiet until their
+The database container is recreated so it sees the new files; its data volume is kept. `upgrade.sh`
+applies every schema file that `init.sh` lists, except the first one, and can be run again safely.
+Stop if any step fails.
+
+After the change to device-bound sessions, push devices registered earlier stay quiet until their
 owner opens the app while signed in. Lock-screen messages show a count, never titles.
 
 ## Sign-in links
