@@ -74,7 +74,8 @@ describe("operation handler authorization and evidence", () => {
       "/v1/operations/update",
     );
     expect(res?.status).toBe(200);
-    expect((await res?.json()).item.title).toBe("Updated");
+    if (!res) throw new Error("Missing operation response");
+    expect((await res.json()).item.title).toBe("Updated");
     expect(first.calls.some((c) => c.sql.includes("'operation_updated'"))).toBe(true);
     const reminder = fixture("pro", false, true, "reminder");
     expect(

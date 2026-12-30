@@ -51,7 +51,11 @@ describe("backend proxy", () => {
     const send = vi.fn(async (_url: unknown, _init?: unknown) => {
       return new Response("{}", { headers: { "set-cookie": "s=1", "x-internal": "1" } });
     });
-    const response = await proxyToBackend(post(), "https://api.example", send as typeof fetch);
+    const response = await proxyToBackend(
+      post(),
+      "https://api.example",
+      send as unknown as typeof fetch,
+    );
     const [url, init] = send.mock.calls[0]!;
     expect(String(url)).toBe("https://api.example/v1/memory?x=1");
     const headers = (init as { headers: Headers }).headers;

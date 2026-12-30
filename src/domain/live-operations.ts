@@ -23,30 +23,33 @@ export function parseOperationUpdate(value: unknown): OperationUpdate | null {
   if (Object.keys(o).some((k) => !["id", "scope", "title", "dueAt", "completed"].includes(k)))
     return null;
   if (
-    typeof o.id !== "string" ||
-    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(o.id)
+    typeof o["id"] !== "string" ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(o["id"])
   )
     return null;
-  if (o.scope !== "personal" && o.scope !== "business") return null;
-  const patch: OperationUpdate = { id: o.id, scope: o.scope };
+  if (o["scope"] !== "personal" && o["scope"] !== "business") return null;
+  const patch: OperationUpdate = { id: o["id"], scope: o["scope"] };
   if ("title" in o) {
     if (
-      typeof o.title !== "string" ||
-      !o.title.trim() ||
-      o.title.trim().length > OPERATION_TITLE_LIMIT ||
-      /[\r\n]/.test(o.title)
+      typeof o["title"] !== "string" ||
+      !o["title"].trim() ||
+      o["title"].trim().length > OPERATION_TITLE_LIMIT ||
+      /[\r\n]/.test(o["title"])
     )
       return null;
-    patch.title = o.title.trim();
+    patch.title = o["title"].trim();
   }
   if ("dueAt" in o) {
-    if (o.dueAt !== null && (typeof o.dueAt !== "string" || !Number.isFinite(Date.parse(o.dueAt))))
+    if (
+      o["dueAt"] !== null &&
+      (typeof o["dueAt"] !== "string" || !Number.isFinite(Date.parse(o["dueAt"])))
+    )
       return null;
-    patch.dueAt = o.dueAt === null ? null : new Date(o.dueAt as string).toISOString();
+    patch.dueAt = o["dueAt"] === null ? null : new Date(o["dueAt"] as string).toISOString();
   }
   if ("completed" in o) {
-    if (typeof o.completed !== "boolean") return null;
-    patch.completed = o.completed;
+    if (typeof o["completed"] !== "boolean") return null;
+    patch.completed = o["completed"];
   }
   return Object.keys(patch).length > 2 ? patch : null;
 }
