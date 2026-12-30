@@ -2549,4 +2549,13 @@ export const es: Record<string, string> = {
   Memory: "Memoria",
   "Text chat is saved to your account. Delete it from conversation history.":
     "El chat de texto se guarda en tu cuenta. Elimínalo desde el historial de conversaciones.",
+  "Search related English and Spanish terms, even when the wording is different.":
+    "Busca términos relacionados en español e inglés, incluso si las palabras son diferentes.",
+  "Related concept": "Concepto relacionado",
+  "Matched content": "Contenido coincidente",
+  "Curated skill marketplace": "Catálogo de habilidades seleccionadas",
+  "Starter kits install as skills, not running automations. AI steps may use your existing budget when you run them.":
+    "Los kits se instalan como habilidades, no como automatizaciones activas. Los pasos de IA pueden usar tu presupuesto existente al ejecutarlos.",
+  Installed: "Instalado",
+  "Review starter kit": "Revisar kit inicial",
 };

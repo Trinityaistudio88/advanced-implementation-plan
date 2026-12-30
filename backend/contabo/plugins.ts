@@ -1,6 +1,7 @@
 /** Installs declarative skill packages. Skills are written through the skill library's own
  * path, so a package gets the same validation and versioning as a skill saved by hand. */
 import type { SQL } from "bun";
+import { curatedCatalog } from "../../src/domain/workflow/catalog";
 import type { Tier } from "../../src/domain/types";
 import { canonical } from "../../src/domain/actions/registry";
 import { describeSkill } from "../../src/domain/workflow/skill";
@@ -71,6 +72,19 @@ export async function plugins(
   path: string,
 ): Promise<Response | null> {
   if (path !== "/v1/plugins" && !path.startsWith("/v1/plugins/")) return null;
+  if (req.method === "GET" && path === "/v1/plugins/catalog")
+    return scoped(db, who, async (tx) => {
+      const w = await lockWorkspace(tx, who);
+      if (!w?.tier) return json("not_authorized", 403);
+      const installed = await packageStates(tx);
+      return json("ok", 200, {
+        packages: curatedCatalog().map((manifest) => ({
+          manifest,
+          provenance: provenance(manifest),
+          installed: installed.some((p) => p.key === manifest.key),
+        })),
+      });
+    });
   if (req.method === "GET" && path === "/v1/plugins")
     return scoped(db, who, async (tx) => {
       const rows =

@@ -36,6 +36,9 @@ export function LivePlugins({
   onChanged: () => Promise<void>;
 }) {
   const { t } = useI18n();
+  const [catalog, setCatalog] = useState<
+    { manifest: PluginManifest; provenance: Provenance; installed: boolean }[]
+  >([]);
   const [list, setList] = useState<Installed[] | null>(null);
   const [pending, setPending] = useState<PluginManifest | null>(null);
   const [error, setError] = useState("");
@@ -46,7 +49,18 @@ export function LivePlugins({
     dependencyIssues: string[];
     provenance: Provenance;
   } | null>(null);
-  const load = async () => setList((await callApi("plugins")).plugins);
+  const load = async () => {
+    const [installed, curated] = await Promise.all([
+      callApi("plugins"),
+      callApi("plugins/catalog"),
+    ]);
+    setList(installed.plugins);
+    setCatalog(curated.packages);
+  };
+  const inspect = async (manifest: PluginManifest, sequence: number) => {
+    const result = await callApi("plugins/inspect", { manifest });
+    if (sequence === fileSequence.current) setReview(result);
+  };
   const act = (work: () => Promise<unknown>) =>
     void run(async () => {
       await work();
@@ -61,6 +75,38 @@ export function LivePlugins({
     >
       <summary className="cursor-pointer font-medium">{t("Skill packages")}</summary>
       <div className="mt-2 grid gap-2">
+        <div className="grid gap-2">
+          <h3 className="font-medium">{t("Curated skill marketplace")}</h3>
+          <p className="text-xs text-muted-foreground">
+            {t(
+              "Starter kits install as skills, not running automations. AI steps may use your existing budget when you run them.",
+            )}
+          </p>
+          {catalog.map((entry) => (
+            <div key={entry.manifest.key} className="rounded-md border p-3">
+              <p className="font-medium">{entry.manifest.name}</p>
+              <p className="text-xs text-muted-foreground">{entry.manifest.description}</p>
+              <ProvenanceLabel value={entry.provenance} />
+              <Button
+                size="sm"
+                variant="outline"
+                className="mt-2"
+                disabled={
+                  busy || !canWrite || entry.installed || entry.provenance.status === "blocked"
+                }
+                onClick={() => {
+                  const sequence = ++fileSequence.current;
+                  setError("");
+                  setReview(null);
+                  setPending(entry.manifest);
+                  void run(() => inspect(entry.manifest, sequence));
+                }}
+              >
+                {entry.installed ? t("Installed") : t("Review starter kit")}
+              </Button>
+            </div>
+          ))}
+        </div>
         <label className="grid gap-1">
           {t("Open a package file")}
           <input
@@ -117,11 +163,7 @@ export function LivePlugins({
                 size="sm"
                 variant="outline"
                 disabled={busy || !canWrite}
-                onClick={() =>
-                  void run(async () =>
-                    setReview(await callApi("plugins/inspect", { manifest: pending })),
-                  )
-                }
+                onClick={() => void run(() => inspect(pending, fileSequence.current))}
               >
                 {t("Inspect package execution and permissions")}
               </Button>
@@ -155,6 +197,7 @@ export function LivePlugins({
                     reviewDigest: review?.reviewDigest,
                   });
                   setPending(null);
+                  setReview(null);
                 })
               }
             >

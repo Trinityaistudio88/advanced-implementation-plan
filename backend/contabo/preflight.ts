@@ -30,6 +30,21 @@ export function settingChecks(env: Record<string, string | undefined>): Check[] 
   ];
 }
 
+/** An evidence envelope, not a certification: no hostnames, credentials or tenant data. */
+export function commissioningReport(checks: Check[], at = new Date()) {
+  return {
+    format: "trinity.commissioning/1",
+    observedAt: at.toISOString(),
+    scope: "configuration_and_database_only",
+    readyForAuthorizedSmokeTests:
+      checks.filter((c) => c.required).length > 0 && checks.every((c) => !c.required || c.ok),
+    checks: checks.map(({ name, ok, required }) => ({ name, ok, required })),
+    liveProviderCallsVerified: false,
+    livePurchasesVerified: false,
+    physicalDevicesVerified: false,
+  };
+}
+
 if (import.meta.main) {
   const checks = settingChecks(Bun.env);
   const db = workerDatabase(1);
@@ -59,7 +74,10 @@ if (import.meta.main) {
     checks.push({ name: "database_schema", ok: false, required: true });
   }
   await db.close();
-  for (const c of checks)
-    console.info(`${c.ok ? "ok     " : c.required ? "MISSING" : "off    "} ${c.name}`);
+  if (Bun.argv.includes("--json"))
+    console.info(JSON.stringify(commissioningReport(checks), null, 2));
+  else
+    for (const c of checks)
+      console.info(`${c.ok ? "ok     " : c.required ? "MISSING" : "off    "} ${c.name}`);
   process.exit(checks.some((c) => c.required && !c.ok) ? 1 : 0);
 }
