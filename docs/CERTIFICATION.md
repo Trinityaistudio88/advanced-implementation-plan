@@ -100,3 +100,10 @@ covers every combination, including the 31 that must be refused.
 | Emergency stop                                          |        |         |
 | Lose the network, reopen: an error, not stale data      |        |         |
 | VoiceOver / TalkBack reads the main screen              |        |         |
+
+### Live workspace and daily briefing wiring
+
+- Personal and business workspace routes and Today use the same authenticated, scoped operations board, with server-confirmed creation, title/deadline editing, completion and reopening. Creation retains the bounded plan/decision approval flow; approved plan history is unchanged by item edits.
+- `/v1/operations?scope=personal|business` filters server-side; `/v1/operations/update` validates the shared patch contract, locks the workspace and item, rechecks tier and pause, applies tenant/workspace/scope predicates, and records an audit event.
+- Only the latest 100 items are shown; reminders are stored deadlines, not confirmed push delivery. Other categories, multiple business profiles, archive/delete and production commissioning remain outside this change. No schema changes or live billing operations are required.
+- Regression coverage includes contract validation, scope predicates, pause/tier denial, missing items and reminder date integrity. Handler tests use a mocked SQL boundary; real deployed database and device verification remain commissioning gates.

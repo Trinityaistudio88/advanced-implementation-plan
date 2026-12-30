@@ -1,4 +1,5 @@
 import type { SQL } from "bun";
+import { parseOperationUpdate } from "../../src/domain/live-operations";
 export type OperationIdentity = { customer_id: string; workspace_id: string; session_id?: string };
 const uuid = (v: unknown): v is string =>
   typeof v === "string" &&
@@ -23,12 +24,16 @@ export async function operations(
     if (!workspace?.tier || workspace.paused) return json("not_authorized", 403);
     await tx`SELECT set_config('trinity.customer_id',${who.customer_id},true),set_config('trinity.workspace_id',${who.workspace_id},true)`;
     if (path === "/v1/operations" && req.method === "GET") {
+      const scope = new URL(req.url).searchParams.get("scope") ?? "all";
+      if (!["all", "personal", "business"].includes(scope)) return json("invalid_scope", 400);
+      if (scope === "business" && workspace.tier === "essential")
+        return json("upgrade_required", 403);
       const plans =
-        await tx`SELECT id,scope,kind,specialist,title,status,due_at,created_at FROM operation_plans WHERE (scope='personal' OR ${workspace.tier}<>'essential') ORDER BY created_at DESC LIMIT 100`;
+        await tx`SELECT id,scope,kind,specialist,title,status,due_at,created_at FROM operation_plans WHERE customer_id=${who.customer_id} AND workspace_id=${who.workspace_id} AND (${scope}='all' OR scope=${scope}) AND (scope='personal' OR ${workspace.tier}<>'essential') ORDER BY created_at DESC LIMIT 100`;
       const items =
-        await tx`SELECT id,plan_id,scope,kind,title,due_at,completed_at,created_at FROM operation_items WHERE (scope='personal' OR ${workspace.tier}<>'essential') ORDER BY created_at DESC LIMIT 100`;
+        await tx`SELECT id,plan_id,scope,kind,title,due_at,completed_at,created_at FROM operation_items WHERE customer_id=${who.customer_id} AND workspace_id=${who.workspace_id} AND (${scope}='all' OR scope=${scope}) AND (scope='personal' OR ${workspace.tier}<>'essential') ORDER BY created_at DESC LIMIT 100`;
       const due =
-        await tx`SELECT id,title,scope,due_at FROM operation_items WHERE completed_at IS NULL AND due_at<=now() AND (scope='personal' OR ${workspace.tier}<>'essential') ORDER BY due_at LIMIT 20`;
+        await tx`SELECT id,title,scope,due_at FROM operation_items WHERE customer_id=${who.customer_id} AND workspace_id=${who.workspace_id} AND (${scope}='all' OR scope=${scope}) AND completed_at IS NULL AND due_at<=now() AND (scope='personal' OR ${workspace.tier}<>'essential') ORDER BY due_at LIMIT 20`;
       return json("ok", 200, { plans, items, due });
     }
     if (req.method !== "POST" || !input || typeof input !== "object")
@@ -85,6 +90,29 @@ export async function operations(
       await tx`UPDATE operation_plans SET status='approved' WHERE id=${id}`;
       await tx`INSERT INTO audit_events(customer_id,workspace_id,kind) VALUES(${who.customer_id},${who.workspace_id},'operation_executed')`;
       return json("completed", 200, { itemId: item.id });
+    }
+    if (path === "/v1/operations/update") {
+      const patch = parseOperationUpdate(input);
+      if (!patch) return json("invalid_update", 400);
+      if (patch.scope === "business" && workspace.tier === "essential")
+        return json("upgrade_required", 403);
+      const [current] =
+        await tx`SELECT id,kind,title,due_at,completed_at FROM operation_items WHERE id=${patch.id} AND customer_id=${who.customer_id} AND workspace_id=${who.workspace_id} AND scope=${patch.scope} FOR UPDATE`;
+      if (!current) return json("not_found", 404);
+      const dueAt = patch.dueAt === undefined ? current.due_at : patch.dueAt;
+      if (current.kind === "reminder" && !dueAt) return json("invalid_due_date", 400);
+      const completedAt =
+        patch.completed === undefined
+          ? current.completed_at
+          : patch.completed
+            ? (current.completed_at ?? new Date())
+            : null;
+      const [item] =
+        await tx`UPDATE operation_items SET title=${patch.title ?? current.title},due_at=${dueAt},completed_at=${completedAt}
+        WHERE id=${patch.id} AND customer_id=${who.customer_id} AND workspace_id=${who.workspace_id} AND scope=${patch.scope}
+        RETURNING id,scope,kind,title,due_at,completed_at`;
+      await tx`INSERT INTO audit_events(customer_id,workspace_id,kind) VALUES(${who.customer_id},${who.workspace_id},'operation_updated')`;
+      return json("ok", 200, { item });
     }
     if (path === "/v1/operations/complete") {
       if (!uuid(input.id)) return json("invalid_id", 400);

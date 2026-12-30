@@ -2451,4 +2451,27 @@ export const es: Record<string, string> = {
   "Clear screenshots": "Borrar capturas",
   "I reviewed these screenshots and authorize sending them with this draft request to the configured AI model.":
     "Revisé estas capturas y autorizo enviarlas con esta solicitud de borrador al modelo de IA configurado.",
+  Goal: "Meta",
+  Reminder: "Recordatorio",
+  Task: "Tarea",
+  "Saved on your server. Only tasks, goals and reminders are connected here.":
+    "Guardado en tu servidor. Aquí solo están conectadas las tareas, metas y recordatorios.",
+  "The change could not be confirmed. Check the refreshed list before trying again.":
+    "No se pudo confirmar el cambio. Revisa la lista actualizada antes de intentarlo de nuevo.",
+  "Loading your workspace": "Cargando tu espacio de trabajo",
+  "Could not load your workspace": "No se pudo cargar tu espacio de trabajo",
+  "Check your connection, active plan and pause status.":
+    "Revisa tu conexión, plan activo y estado de pausa.",
+  "Due or overdue": "Vencen o están vencidos",
+  Type: "Tipo",
+  "No items yet": "Aún no hay elementos",
+  Reopen: "Reabrir",
+  Complete: "Completar",
+  "Showing up to 100 recent server items. Reminders are stored deadlines, not guaranteed push alerts.":
+    "Se muestran hasta 100 elementos recientes del servidor. Los recordatorios son fechas guardadas, no alertas push garantizadas.",
+  "Open your business workspace": "Abre tu espacio de trabajo empresarial",
+  "Your real workspace priorities and deadlines, without sample data.":
+    "Tus prioridades y fechas límite reales, sin datos de muestra.",
+  "Your business tasks, goals and deadlines stay separate from personal items.":
+    "Tus tareas, metas y fechas límite empresariales se mantienen separadas de los elementos personales.",
 };

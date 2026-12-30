@@ -25,7 +25,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { DemoTag, PageHeader, Pill, Section, Surface } from "@/design-system/ui";
+import { DemoTag, PageHeader, Pill, Section, StateView, Surface } from "@/design-system/ui";
 import { maxBusinesses } from "@/domain/entitlements";
 import type { Business } from "@/domain/types";
 import { useI18n } from "@/i18n";
@@ -33,7 +33,9 @@ import { Gate } from "@/licensing/Gate";
 import { cn } from "@/lib/utils";
 import { services } from "@/services";
 import { openUpgrade } from "@/shell/ui-store";
-import { useApp } from "@/store/store";
+import { LiveOperationsBoard } from "@/workspaces/LiveOperationsBoard";
+import { LIVE_BUSINESS_ID } from "@/integrations/live/adapter";
+import { useApp, useLive } from "@/store/store";
 import { BUSINESS_CATEGORIES } from "@/workspaces/categories";
 import { ItemBoard } from "@/workspaces/ItemBoard";
 
@@ -135,14 +137,19 @@ function BusinessDialog({ business, onClose }: { business: Business | null; onCl
 
 function BusinessWorkspace() {
   const { t } = useI18n();
+  const live = useLive();
   return (
     <>
       <PageHeader
         eyebrow={t("Workspace")}
         title={t("Business")}
-        description={t(
-          "Each business has its own separate workspace. Personal and business information are never mixed without your explicit authorization.",
-        )}
+        description={
+          live
+            ? t("Your business tasks, goals and deadlines stay separate from personal items.")
+            : t(
+                "Each business has its own separate workspace. Personal and business information are never mixed without your explicit authorization.",
+              )
+        }
       />
       <Gate feature="workspace.business">
         <BusinessContent />
@@ -152,6 +159,33 @@ function BusinessWorkspace() {
 }
 
 function BusinessContent() {
+  const live = useLive();
+  return live ? <LiveBusinessContent /> : <DemoBusinessContent />;
+}
+
+function LiveBusinessContent() {
+  const { t } = useI18n();
+  const context = useApp((s) => s.context);
+  if (context.mode !== "business" || context.businessId !== LIVE_BUSINESS_ID)
+    return (
+      <StateView
+        kind="empty"
+        title={t("Open your business workspace")}
+        action={
+          <Button
+            onClick={() =>
+              services.workspace.setContext({ mode: "business", businessId: LIVE_BUSINESS_ID })
+            }
+          >
+            {t("Open workspace")}
+          </Button>
+        }
+      />
+    );
+  return <LiveOperationsBoard scope="business" />;
+}
+
+function DemoBusinessContent() {
   const { t, tx } = useI18n();
   const businesses = useApp((s) => s.businesses);
   const context = useApp((s) => s.context);
