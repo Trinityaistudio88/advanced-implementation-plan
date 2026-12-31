@@ -1,0 +1,7 @@
+# Phase 26A — Android signed release candidate
+
+A manually dispatched workflow builds and lints the exact main commit, then signs an APK with owner-controlled release credentials, verifies APK signature and alignment, and compares the single signer certificate's SHA-256 fingerprint against an independently established environment variable. It uploads only the signed candidate, its SHA-256 checksum and non-secret evidence. It never publishes or sends an installer to a customer.
+
+Before the first run, an authorized release administrator must configure the protected GitHub environment `android-release`, require reviewers where supported, and set the following environment secrets outside the repository: `JARVIS_ANDROID_KEYSTORE_B64`, `JARVIS_ANDROID_STORE_PASSWORD`, `JARVIS_ANDROID_KEY_PASSWORD`, `JARVIS_ANDROID_KEY_ALIAS`. Set environment variable `JARVIS_ANDROID_CERT_SHA256` from the independently verified release signing certificate; preserve a secure offline backup of the release key. Do not reuse a debug key. Run the workflow from main with confirmation `SIGN-ANDROID-CANDIDATE`.
+
+The candidate must then pass installation and update on physical Android devices, pairing, biometrics, account activation, revocation, and private notification acceptance. A signed APK is not evidence of backend readiness. Never distribute debug builds. iOS distribution and Windows/macOS signing have distinct platform requirements and are not built by this workflow. This first signing run has not been executed; no secrets, customer files, or paid services were created.
