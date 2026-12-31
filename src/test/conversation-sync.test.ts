@@ -41,6 +41,23 @@ describe("cross-device history reconciliation", () => {
       activeConversationId: null,
     });
   });
+  it("keeps messages the server never stored, in place, without reviving deleted history", () => {
+    const local = (id: string) => ({ ...conversation(id, 1).messages[0]!, id, localOnly: true });
+    const server = conversation("a", 2);
+    const [first, second] = server.messages;
+    const device = { ...server, messages: [local("before"), first!, local("error"), second!] };
+    expect(
+      reconcileHistory([server], [device], "a", server).conversations[0]!.messages.map((m) => m.id),
+    ).toEqual(["before", "a0", "error", "a1"]);
+    // A safety command typed into a new chat stays open although no server record exists.
+    const unsaved = { ...conversation("s", 0), messages: [local("stop"), local("stopped")] };
+    expect(reconcileHistory([], [unsaved], "s", null)).toEqual({
+      conversations: [unsaved],
+      activeConversationId: "s",
+    });
+    // Saved history that disappeared was deleted on another device, local notes included.
+    expect(reconcileHistory([], [device], "a", null).conversations).toEqual([]);
+  });
   it("does not duplicate a draft when the same identifier is present on the server", () => {
     const server = conversation("a");
     expect(reconcileHistory([server], [conversation("a", 0)], "a", server).conversations).toEqual([

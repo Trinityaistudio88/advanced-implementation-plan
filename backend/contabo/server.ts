@@ -22,7 +22,7 @@ import { artifacts } from "./artifacts";
 import { plugins } from "./plugins";
 import { metrics, workerHealth } from "./health";
 import { loginLinks } from "./login-links";
-import { failureRecord, hasUsableBody, sameSecret } from "./request-guard";
+import { failureRecord, hasUsableBody, sameSecret, unstorableText } from "./request-guard";
 import { hashActivationToken } from "../../src/server/activation.server";
 
 const env = Bun.env;
@@ -276,6 +276,7 @@ Bun.serve({
   fetch: async (req) => {
     const started = performance.now();
     const response = await handle(req).catch((error) => {
+      if (unstorableText(error)) return json("invalid_input", 400);
       const id = crypto.randomUUID();
       console.error(failureRecord(error, req, id));
       return json("request_failed", 503, { requestId: id });

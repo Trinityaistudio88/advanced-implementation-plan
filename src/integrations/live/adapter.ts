@@ -6,7 +6,7 @@ import { disablePush } from "../push";
 import { parseSafetyCommand, type SafetyCommand } from "@/domain/safety-commands";
 import { toast } from "sonner";
 import { activeScope } from "@/domain/context";
-import { reconcileHistory } from "@/domain/conversation-sync";
+import { keepLocalMessages, reconcileHistory } from "@/domain/conversation-sync";
 import {
   PERSONAL_SCOPE,
   type Conversation,
@@ -182,6 +182,20 @@ function append(conversationId: string, message: Message) {
   }));
 }
 
+/** Used when the server did not take the message; a server copy of the same id still wins. */
+function markLocalOnly(conversationId: string, messageId: string) {
+  setState((s) => ({
+    conversations: s.conversations.map((c) =>
+      c.id === conversationId
+        ? {
+            ...c,
+            messages: c.messages.map((m) => (m.id === messageId ? { ...m, localOnly: true } : m)),
+          }
+        : c,
+    ),
+  }));
+}
+
 /** Returns the reply for a recognized safety command, after the server has carried it out. */
 async function runSafetyCommand(command: SafetyCommand): Promise<string> {
   try {
@@ -252,9 +266,13 @@ function fromServerConversation(row: ServerConversation): Conversation {
 function replaceConversation(row: ServerConversation) {
   const conversation = fromServerConversation(row);
   setState((s) => ({
-    conversations: [conversation, ...s.conversations.filter((c) => c.id !== conversation.id)].sort(
-      (a, b) => b.updatedAt.localeCompare(a.updatedAt),
-    ),
+    conversations: [
+      keepLocalMessages(
+        conversation,
+        s.conversations.find((c) => c.id === conversation.id),
+      ),
+      ...s.conversations.filter((c) => c.id !== conversation.id),
+    ].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
   }));
 }
 
@@ -391,6 +409,7 @@ const assistant: Services["assistant"] = {
     try {
       if (command) {
         // Emergency controls are not prompts, and never go to a model or stored chat history.
+        markLocalOnly(id, requestId + "-user");
         reply = await runSafetyCommand(command);
       } else {
         const result = await callApi("conversations/send", {
@@ -412,6 +431,7 @@ const assistant: Services["assistant"] = {
       }
     } catch (e) {
       reply = say(CHAT_ERRORS[e instanceof Error ? e.message : ""] ?? CHAT_FAILED);
+      markLocalOnly(id, requestId + "-user");
       if (!command) {
         toast.error(reply);
         void refreshConversation(id, scope).catch(() => undefined);
@@ -427,6 +447,7 @@ const assistant: Services["assistant"] = {
       text: reply,
       simulated: false,
       createdAt: nowIso(),
+      localOnly: true,
     };
     append(id, message);
     return message;
