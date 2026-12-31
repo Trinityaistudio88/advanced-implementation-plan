@@ -722,7 +722,9 @@ test("visual companion enforces local image consent, device binding, single-use 
   };
   const phone = await pair("mobile-web"),
     other = await pair("desktop-web"),
-    cli = await pair("desktop");
+    cli = await pair("desktop"),
+    android = await pair("android-native"),
+    ios = await pair("ios-native");
   const queue = async (deviceId: string) =>
     control(owner, "/send", {
       deviceId,
@@ -732,6 +734,21 @@ test("visual companion enforces local image consent, device binding, single-use 
       requestId: crypto.randomUUID(),
     });
   expect((await queue(cli.deviceId)).status).toBe(403);
+  expect((await queue(android.deviceId)).status).toBe(403);
+  expect((await queue(ios.deviceId)).status).toBe(403);
+  for (const device of [android, ios]) {
+    const sent = await control(owner, "/send", {
+      deviceId: device.deviceId,
+      kind: "note",
+      payload: "Native handoff",
+      consent: true,
+      requestId: crypto.randomUUID(),
+    });
+    expect(sent.status).toBe(201);
+    const { id } = await sent.json();
+    expect((await (await client("poll", { credential: device.credential })).json()).requests).toHaveLength(1);
+    expect((await (await client("decide", { credential: device.credential, id, accept: true })).json()).request.payload).toBe("Native handoff");
+  }
   const { id } = await (await queue(phone.deviceId)).json();
   const image = {
     mediaType: "image/jpeg",
