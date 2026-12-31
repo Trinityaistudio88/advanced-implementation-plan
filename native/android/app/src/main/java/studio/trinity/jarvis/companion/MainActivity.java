@@ -154,7 +154,8 @@ public final class MainActivity extends Activity {
         dictateButton = button("Dictate on this device", () -> confirm("Use on-device speech recognition?",
             "The microphone is used only during this dictation. Review the resulting text before sending it to JARVIS.", this::dictate));
         chatPanel.addView(dictateButton);
-        stopVoiceButton = button("Stop voice", () -> { stopVoice(); status.setText("Voice stopped"); updateControls(); });
+        // Not built with button(): stopping must work while a request is in flight.
+        stopVoiceButton = new Button(this); stopVoiceButton.setText("Stop voice");
         stopVoiceButton.setOnClickListener(v -> { stopVoice(); status.setText("Voice stopped"); updateControls(); });
         chatPanel.addView(stopVoiceButton);
         chatPanel.addView(label("Dictation requires an installed on-device speech service. You can always type.", 12));
@@ -237,11 +238,15 @@ public final class MainActivity extends Activity {
                 if (started != generation) { busy = false; updateControls(); return; }
                 try {
                     if (error != null) {
-                        requests.removeAllViews();
-                        if (error instanceof ApiError && (((ApiError)error).http == 401 || ((ApiError)error).http == 403))
-                            clearDevice();
+                        // A chat can be refused (blocked model, paused workspace) while the pairing is still
+                        // good, so only an invalid credential erases it. The next poll enforces revocation.
+                        boolean chat = operation.startsWith("chat/");
+                        int http = error instanceof ApiError ? ((ApiError)error).http : 0;
+                        if (!chat) requests.removeAllViews();
+                        if (http == 401 || (http == 403 && !chat)) clearDevice();
                         if (validating) lockDevice();
-                        status.setText("Request unavailable. Verify pairing, server and permissions.");
+                        status.setText(chat ? "Chat request unavailable. Refresh history before trying again."
+                            : "Request unavailable. Verify pairing, server and permissions.");
                     } else done.result(answer);
                 } catch (Exception e) { requests.removeAllViews(); if (validating) lockDevice(); status.setText("Invalid server response."); }
                 finally { busy = false; if (after != null) after.run(); updateControls(); }
@@ -485,9 +490,9 @@ public final class MainActivity extends Activity {
         try {
             JSONObject data = body(credential).put("conversationId", id)
                 .put("requestId", java.util.UUID.randomUUID().toString()).put("prompt", text);
-            prompt.setText("");
             status.setText("Sending once. If interrupted, refresh history before trying again.");
-            call(origin, "chat/send", data, result -> showConversation(id, result), null);
+            // The draft stays until the server confirms, so a failed send loses no typing.
+            call(origin, "chat/send", data, result -> { showConversation(id, result); prompt.setText(""); }, null);
         } catch (Exception e) { status.setText("Message unavailable. Refresh before retrying."); }
     }
     private void disconnect() {
