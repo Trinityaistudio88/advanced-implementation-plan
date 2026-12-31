@@ -221,3 +221,54 @@ test("scoped history returns only owned plans and actual completed items", async
   expect(data.completed.map((p: { title: string }) => p.title)).toEqual(["Personal plan"]);
   expect(data.runs).toHaveLength(0);
 });
+
+test("approved personal daily briefing runs once with scoped priorities and rejects duplicate subscriptions", async () => {
+  const a = await fixture(),
+    b = await fixture(),
+    start = new Date(Date.now() + 3600000);
+  const plan = async (who: typeof a, scope: string, title: string) => {
+    const res = await operations(
+      db,
+      request("/v1/operations/plan", {
+        requestId: crypto.randomUUID(),
+        command: "Task: " + title,
+        scope,
+      }),
+      who,
+      "/v1/operations/plan",
+    );
+    expect(res!.status).toBe(201);
+  };
+  await plan(a, "personal", "Personal review");
+  await plan(a, "business", "Business secret");
+  await plan(b, "personal", "Foreign secret");
+  const payload = {
+    requestId: crypto.randomUUID(),
+    template: "daily_brief",
+    title: "Daily personal briefing",
+    scope: "personal",
+    cadenceHours: 24,
+    startAt: start.toISOString(),
+    uniquePersonalBrief: true,
+    approved: true,
+  };
+  expect((await call(a, "/create", { ...payload, approved: false })).status).toBe(400);
+  const first = await call(a, "/create", payload);
+  expect(first.status).toBe(201);
+  expect((await call(a, "/create", { ...payload, requestId: crypto.randomUUID() })).status).toBe(
+    409,
+  );
+  const results = await Promise.all([
+    processWorkspace(db, a, start),
+    processWorkspace(db, a, start),
+  ]);
+  expect(results.reduce((n, r) => n + r.runs, 0)).toBe(1);
+  const data = await (await call(a, "")).json();
+  const notice = data.notifications.find((n: { title: string }) => n.title === payload.title);
+  expect(notice.body).toContain("Pending approval: Personal review");
+  expect(notice.body).not.toContain("Business secret");
+  expect(notice.body).not.toContain("Foreign secret");
+  const { id } = await first.json();
+  expect((await call(a, "/cancel", { id })).status).toBe(200);
+  expect((await processWorkspace(db, a, new Date(start.getTime() + 86400000))).runs).toBe(0);
+});

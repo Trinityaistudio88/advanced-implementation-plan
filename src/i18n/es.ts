@@ -3,6 +3,30 @@
  * src/test/i18n.test.ts fails when an interface string is missing here.
  */
 export const es: Record<string, string> = {
+  "Due within 7 days": "Vence en 7 días",
+  "No deadline": "Sin fecha límite",
+  "Following six days": "Siguientes seis días",
+  "Last refreshed": "Última actualización",
+  "Recommended focus": "Enfoque recomendado",
+  "No personal priorities found": "No se encontraron prioridades personales",
+  "Daily personal briefing": "Informe personal diario",
+  "An approved daily briefing delivers priorities to your private inbox. It does not approve tasks or call AI providers.":
+    "Un informe diario aprobado entrega prioridades a tu bandeja privada. No aprueba tareas ni llama a proveedores de IA.",
+  "Next briefing": "Próximo informe",
+  "Cancel briefing": "Cancelar informe",
+  "First briefing time": "Hora del primer informe",
+  "I approve a recurring private daily briefing": "Apruebo un informe privado diario recurrente",
+  "Activate daily briefing": "Activar informe diario",
+  "Memory quality review": "Revisión de calidad de memoria",
+  "Reviews compare your latest 100 consented personal notes. Nothing is merged or deleted automatically.":
+    "Las revisiones comparan tus últimas 100 notas personales autorizadas. Nada se combina ni elimina automáticamente.",
+  "No duplicate candidates or declared conflicts found":
+    "No se encontraron posibles duplicados ni conflictos declarados",
+  "Owner-declared contradiction": "Contradicción declarada por el propietario",
+  "Review relationship": "Revisar relación",
+  "Review or remove the existing conflict link below. No fact is treated as true automatically.":
+    "Revisa o elimina el vínculo de conflicto existente abajo. Ningún dato se considera verdadero automáticamente.",
+
   "Allow and activate reviewed version": "Permitir y activar la versión revisada",
   "Installed version": "Versión instalada",
   "New permissions": "Permisos nuevos",

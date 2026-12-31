@@ -50,7 +50,7 @@ export async function search(
         FROM chat_conversations c LEFT JOIN chat_turns t ON t.conversation_id=c.id WHERE c.scope=${scope}
         UNION ALL SELECT 'task',id,title,'' FROM operation_items WHERE scope=${scope}
         UNION ALL SELECT 'notification',id,title,'' FROM workspace_notifications WHERE scope=${scope}
-        UNION ALL SELECT 'memory',id,left(content,120),content FROM memory_records WHERE ${scope}='personal' AND NOT sensitive AND workflow_id IS NULL
+        UNION ALL SELECT 'memory',id,left(content,120),content FROM memory_records WHERE ${scope}='personal' AND consent AND scope='personal' AND NOT sensitive AND workflow_id IS NULL
     ), normalized AS (
       SELECT kind,id,title,body,
         translate(lower(title),'áéíóúüñ','aeiouun') AS nt,
