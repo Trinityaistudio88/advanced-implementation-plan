@@ -1,3 +1,4 @@
+import { documentKnowledge } from "./document-knowledge";
 import type { SQL } from "bun";
 import { hasFeature } from "../../src/domain/entitlements";
 import { conceptSearch } from "../../src/domain/knowledge-search";
@@ -18,6 +19,7 @@ const relations = ["related", "preference", "supports", "contradicts"];
  * Nothing is sent to a model, and search never imports business or skill-private memories. */
 export async function knowledge(db: SQL, req: Request, who: OperationIdentity, path: string) {
   if (!path.startsWith("/v1/knowledge")) return null;
+  if (path === "/v1/knowledge/documents") return documentKnowledge(db, req, who);
   const body = req.method === "POST" ? await req.json().catch(() => null) : {};
   return scoped(db, who, async (tx) => {
     const w = await lockWorkspace(tx, who);

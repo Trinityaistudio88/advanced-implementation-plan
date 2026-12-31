@@ -1,3 +1,4 @@
+import { selectedDocumentPassage } from "./document-knowledge";
 import type { SQL } from "bun";
 import { validDocumentContext } from "../../src/domain/document-context";
 import { validHistory, validImage } from "../../src/domain/media";
@@ -58,17 +59,21 @@ export async function intelligence(
     memoryIds = [],
     modelId,
     documentText = "",
+    documentRef = null,
     image = null,
     history = [],
   } = await req.json();
   if (!uuid(requestId) || typeof prompt !== "string" || !prompt.trim() || prompt.length > 6000)
     return json("invalid_prompt", 400);
+  if (documentRef !== null && documentText !== "") return json("invalid_document", 400);
   if (!validDocumentContext(documentText)) return json("invalid_document", 400);
   if (image !== null && !validImage(image)) return json("invalid_image", 400);
   if (!validHistory(history)) return json("invalid_history", 400);
   if (!validMemorySelection(memoryIds)) return json("invalid_memory_selection", 400);
   const context = await selectedMemory(db, who, memoryIds);
   if (context === null) return json("memory_selection_denied", 403);
+  const passage = documentRef === null ? null : await selectedDocumentPassage(db, who, documentRef);
+  if (documentRef !== null && !passage) return json("document_selection_denied", 409);
   const result = await complete(db, who, w.tier, {
     requestId,
     modelId: modelId ?? undefined,
@@ -78,6 +83,7 @@ export async function intelligence(
       request: prompt,
       selectedPersonalMemory: context.map((x) => x.content),
       documentText,
+      selectedWorkspaceDocument: passage,
       recentConversation: history,
     }),
     image: image ?? undefined,
@@ -90,6 +96,9 @@ export async function intelligence(
       text: result.text,
       usage: result.usage,
       memoryCount: context.length,
+      documentSource: passage
+        ? { id: passage.id, version: passage.version, start: passage.start }
+        : null,
     });
   const status = { model_not_authorized: 403, budget_exceeded: 429 } as Record<string, number>;
   return json(result.code, status[result.code] ?? 503);

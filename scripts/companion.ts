@@ -3,7 +3,7 @@ import { createInterface } from "node:readline/promises";
 import { spawn } from "node:child_process";
 import process from "node:process";
 
-const ui = createInterface({ input: process.stdin, output: process.stdout });
+const VERSION = "0.3.0";
 const clean = (value: string) =>
   Array.from(value)
     .filter((c) => {
@@ -17,9 +17,17 @@ const clean = (value: string) =>
     })
     .join("");
 type Item = { id: string; kind: "note" | "link"; payload: string };
+function safeLink(value: string) {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && !url.username && !url.password ? url : null;
+  } catch {
+    return null;
+  }
+}
 function launch(value: string): Promise<boolean> {
-  const url = new URL(value);
-  if (url.protocol !== "https:" || url.username || url.password) return Promise.resolve(false);
+  const url = safeLink(value);
+  if (!url) return Promise.resolve(false);
   const name =
     process.platform === "darwin"
       ? "open"
@@ -35,7 +43,43 @@ function launch(value: string): Promise<boolean> {
     child.once("spawn", () => resolve(true));
   });
 }
-async function main() {
+/** Write-only local clipboard action, never reads clipboard or runs a supplied command. */
+async function copyNote(value: string): Promise<boolean> {
+  if (value.length > 2000) return false;
+  const options: [string, string[]][] =
+    process.platform === "darwin"
+      ? [["pbcopy", []]]
+      : process.platform === "win32"
+        ? [["clip.exe", []]]
+        : process.platform === "linux"
+          ? [
+              ["wl-copy", []],
+              ["xclip", ["-selection", "clipboard"]],
+            ]
+          : [];
+  for (const [name, args] of options) {
+    const result = await new Promise<boolean>((resolve) => {
+      const child = spawn(name, args, {
+        shell: false,
+        stdio: ["pipe", "ignore", "ignore"],
+        windowsHide: true,
+      });
+      child.once("error", () => resolve(false));
+      child.once("close", (code) => resolve(code === 0));
+      child.stdin?.on("error", () => resolve(false));
+      child.stdin?.end(value);
+      const timeout = setTimeout(() => {
+        child.kill();
+        resolve(false);
+      }, 5000);
+      child.once("close", () => clearTimeout(timeout));
+      child.once("error", () => clearTimeout(timeout));
+    });
+    if (result) return true;
+  }
+  return false;
+}
+async function main(ui: ReturnType<typeof createInterface>) {
   const origin = new URL((await ui.question("JARVIS HTTPS server origin: ")).trim());
   if (
     origin.protocol !== "https:" ||
@@ -89,6 +133,19 @@ async function main() {
         id: item.id,
         accept: decision === "y",
       })) as { request?: Item };
+      if (result.request?.kind === "note") {
+        const copy = (
+          await ui.question("Copy the accepted note to this computer’s clipboard? [y/N] ")
+        )
+          .trim()
+          .toLowerCase();
+        if (copy === "y")
+          console.log(
+            (await copyNote(result.request.payload))
+              ? "Clipboard write completed."
+              : "Clipboard write unavailable.",
+          );
+      }
       if (result.request?.kind === "link") {
         // A second, local, explicit decision opens the already accepted link.
         const open = (await ui.question("Open the accepted HTTPS link in your browser? [y/N] "))
@@ -104,13 +161,28 @@ async function main() {
     }
   }
 }
-try {
-  await main();
-} catch {
-  console.error(
-    "Companion stopped. Check the trusted server, pairing expiry or revocation. No automatic retry.",
-  );
-  process.exitCode = 1;
-} finally {
-  ui.close();
+if (process.argv.includes("--version")) console.log("JARVIS Companion " + VERSION);
+else if (process.argv.includes("--self-test")) {
+  // No network, no OS action, no credentials. Runtime packaging smoke test only.
+  if (
+    !safeLink("https://example.test/path") ||
+    safeLink("http://example.test") ||
+    safeLink("https://u:p@example.test") ||
+    safeLink("javascript:alert(1)") ||
+    clean("x" + String.fromCharCode(27) + "y") !== "xy"
+  )
+    process.exitCode = 1;
+  else console.log("JARVIS companion offline self-test passed");
+} else {
+  const ui = createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    await main(ui);
+  } catch {
+    console.error(
+      "Companion stopped. Check the trusted server, pairing expiry or revocation. No automatic retry.",
+    );
+    process.exitCode = 1;
+  } finally {
+    ui.close();
+  }
 }

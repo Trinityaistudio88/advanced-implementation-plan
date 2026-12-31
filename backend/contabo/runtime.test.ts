@@ -1,3 +1,4 @@
+import { selectedDocumentPassage } from "./document-knowledge";
 import { companion, companionClient, scrubCompanion } from "./companion";
 import { knowledge } from "./knowledge";
 import { SQL } from "bun";
@@ -750,4 +751,83 @@ test("knowledge suggestions identify duplicates and bilingual relations without 
     const [r] = await tx`SELECT count(*)::int AS n FROM knowledge_relations`;
     expect(r.n).toBe(0);
   });
+});
+
+test("document passage retrieval searches beyond first page, cites exact version, and denies stale or foreign selections", async () => {
+  const a = await fixture(),
+    b = await fixture(),
+    basic = await fixture("essential");
+  const path = "/v1/artifacts";
+  const save = async (who: typeof a, body: object) =>
+    (await artifacts(db, request(path, body), who, path))!;
+  const result = await save(a, {
+    name: "Quarterly notes",
+    project: "Finance",
+    mime: "text/markdown",
+    content: "Unrelated material. ".repeat(160) + "Factura aprobada para diciembre.",
+  });
+  expect(result.status).toBe(201);
+  const { id, version } = await result.json();
+  await save(b, { name: "Foreign", content: "Invoice confidential" });
+  const retrieve = async (who: typeof a, q: string) =>
+    (await knowledge(
+      db,
+      request("/v1/knowledge/documents", { q }),
+      who,
+      "/v1/knowledge/documents",
+    ))!;
+  expect((await retrieve(basic, "invoice")).status).toBe(403);
+  const { results } = await (await retrieve(a, "invoice")).json();
+  expect(results.length).toBeGreaterThan(0);
+  expect(results.every((r: { id: string }) => r.id === id)).toBe(true);
+  const found = results.find((r: { excerpt: string }) => r.excerpt.includes("Factura aprobada"));
+  expect(found.start).toBeGreaterThan(1);
+  expect(found.version).toBe(version);
+  const ref = { artifactId: id, version, start: found.start, consent: true };
+  expect(await selectedDocumentPassage(db, a, ref)).toMatchObject({
+    id,
+    version,
+    excerpt: found.excerpt,
+    start: found.start,
+  });
+  expect(await selectedDocumentPassage(db, b, ref)).toBeNull();
+  expect(await selectedDocumentPassage(db, a, { ...ref, consent: false })).toBeNull();
+  expect(await selectedDocumentPassage(db, a, { ...ref, start: ref.start + 1 })).toBeNull();
+  expect(
+    (
+      await save(a, {
+        name: "Quarterly notes",
+        content: "New invoice version",
+        expected: { id, version },
+      })
+    ).status,
+  ).toBe(201);
+  expect(await selectedDocumentPassage(db, a, ref)).toBeNull();
+  const stale = await intelligence(
+    db,
+    request("/v1/intelligence/chat", {
+      requestId: crypto.randomUUID(),
+      prompt: "Read this",
+      documentRef: ref,
+    }),
+    a,
+    "/v1/intelligence/chat",
+  );
+  expect(stale?.status).toBe(409);
+  const latest = { artifactId: id, version: version + 1, start: 1, consent: true };
+  expect(await selectedDocumentPassage(db, a, latest)).toMatchObject({
+    excerpt: "New invoice version",
+  });
+  expect(
+    (
+      await artifacts(
+        db,
+        request(path + "/" + id + "/archive", { expected: { id, version: version + 1 } }),
+        a,
+        path + "/" + id + "/archive",
+      )
+    )?.status,
+  ).toBe(200);
+  expect(await selectedDocumentPassage(db, a, latest)).toBeNull();
+  expect((await (await retrieve(a, "invoice")).json()).results).toHaveLength(0);
 });
