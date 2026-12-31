@@ -1,3 +1,4 @@
+import { personalBrief, briefNotification } from "./personal-brief";
 import type { SQL } from "bun";
 import { parseInbox } from "../../src/domain/quiet-hours";
 import { heldSince, inboxPreferences, saveInboxPreferences, sendDigest } from "./inbox-preferences";
@@ -159,6 +160,13 @@ export async function automation(
         start > Date.now() + 366 * 86400000
       )
         return json("invalid_schedule", 400);
+      if (input.uniquePersonalBrief === true) {
+        if (scope !== "personal" || template !== "daily_brief" || cadenceHours !== 24)
+          return json("invalid_schedule", 400);
+        const [existing] =
+          await tx`SELECT id FROM automation_schedules WHERE scope='personal' AND template='daily_brief' AND cadence_hours=24 AND enabled LIMIT 1`;
+        if (existing) return json("already_scheduled", 409);
+      }
       const [count] = await tx`SELECT count(*)::int n FROM automation_schedules WHERE enabled`;
       if (count.n >= 25) return json("schedule_limit", 409);
       const [s] =
@@ -204,12 +212,16 @@ export async function processWorkspace(db: SQL, who: OperationIdentity, at = new
     for (const s of schedules) {
       const items =
         await tx`SELECT id,title,due_at FROM operation_items WHERE scope=${s.scope} AND completed_at IS NULL AND (${s.template}='daily_brief' OR due_at<=${now}) ORDER BY due_at NULLS LAST,created_at LIMIT 10`;
-      const summary = items.length
-        ? items.map((i: { title: string }) => i.title).join("\n")
-        : "No matching open tasks.";
+      const brief =
+        s.scope === "personal" && s.template === "daily_brief" ? await personalBrief(tx, at) : null;
+      const summary = brief
+        ? briefNotification(brief)
+        : items.length
+          ? items.map((i: { title: string }) => i.title).join("\n")
+          : "No matching open tasks.";
       const scheduled = new Date(s.next_at).toISOString();
       const [r] =
-        await tx`INSERT INTO automation_runs(customer_id,workspace_id,schedule_id,scheduled_at,outcome) VALUES(${who.customer_id},${who.workspace_id},${s.id},${scheduled},${JSON.stringify({ itemCount: items.length, template: s.template })}::text::jsonb) ON CONFLICT(schedule_id,scheduled_at) DO NOTHING RETURNING id`;
+        await tx`INSERT INTO automation_runs(customer_id,workspace_id,schedule_id,scheduled_at,outcome) VALUES(${who.customer_id},${who.workspace_id},${s.id},${scheduled},${JSON.stringify({ itemCount: brief ? brief.focus.length : items.length, template: s.template })}::text::jsonb) ON CONFLICT(schedule_id,scheduled_at) DO NOTHING RETURNING id`;
       if (r) {
         await tx`INSERT INTO workspace_notifications(customer_id,workspace_id,scope,source_key,title,body) VALUES(${who.customer_id},${who.workspace_id},${s.scope},${"routine:" + r.id},${s.title},${summary}) ON CONFLICT(workspace_id,source_key) DO NOTHING`;
         runs++;

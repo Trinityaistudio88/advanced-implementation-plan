@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import type { MemoryReview } from "@/domain/personal-intelligence";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useI18n } from "@/i18n";
@@ -14,7 +15,23 @@ import {
 export function LivePersonalBrief({ onTasks }: { onTasks: () => void }) {
   const { t } = useI18n();
   const [brief, setBrief] = useState<Brief | null>(null);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [startAt, setStartAt] = useState("");
+  const [consent, setConsent] = useState(false);
+  async function refresh(work?: () => Promise<unknown>) {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      if (work) await work();
+      setBrief(await knowledgeService.brief());
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "request_failed");
+    } finally {
+      setBusy(false);
+    }
+  }
   useEffect(() => {
     let active = true;
     void knowledgeService
@@ -23,39 +40,136 @@ export function LivePersonalBrief({ onTasks }: { onTasks: () => void }) {
         if (active) setBrief(data);
       })
       .catch(() => {
-        if (active) setError(true);
+        if (active) setError("unavailable");
       });
     return () => {
       active = false;
     };
   }, []);
+  const labels = {
+    overdue: t("Overdue"),
+    due_today: t("Due within 24 hours"),
+    approval: t("Pending approval"),
+    due_week: t("Due within 7 days"),
+    unscheduled: t("No deadline"),
+  };
+  const start = new Date(startAt);
+  const validStart =
+    Number.isFinite(start.getTime()) &&
+    start.getTime() > Date.now() &&
+    start.getTime() <= Date.now() + 366 * 86400000;
   return (
-    <section className="grid gap-2 rounded-xl border p-4">
-      <h3 className="font-semibold">{t("Personal intelligence briefing")}</h3>
-      {error ? (
-        <p role="status">{t("Intelligence briefing unavailable")}</p>
-      ) : !brief ? (
+    <section className="grid gap-3 rounded-xl border p-4">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="font-semibold">{t("Personal intelligence briefing")}</h3>
+        <Button variant="outline" size="sm" disabled={busy} onClick={() => void refresh()}>
+          {t("Refresh")}
+        </Button>
+      </div>
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          {t("Intelligence briefing unavailable")}: {error}
+        </p>
+      )}
+      {!brief ? (
         <p role="status">{t("Loading")}</p>
       ) : (
         <>
-          {!brief.due.length && !brief.approvals.length && (
-            <p>{t("No personal tasks due within 24 hours or pending approvals.")}</p>
-          )}
-          {brief.due.map((r) => (
-            <p key={r.id}>
-              {r.overdue ? t("Overdue") : t("Due within 24 hours")}: {r.title} ·{" "}
-              {new Date(r.due_at).toLocaleString()}
-            </p>
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+            {(
+              [
+                ["overdue", labels.overdue],
+                ["dueToday", labels.due_today],
+                ["dueWeek", t("Following six days")],
+                ["approvals", labels.approval],
+                ["unscheduled", labels.unscheduled],
+              ] as const
+            ).map(([key, label]) => (
+              <div key={key} className="rounded-lg border p-3">
+                <p className="text-xs text-muted-foreground">{label}</p>
+                <p className="text-2xl font-semibold tabular-nums">{brief.counts[key]}</p>
+              </div>
+            ))}
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {t("Last refreshed")}: {new Date(brief.generatedAt).toLocaleString()}
+          </p>
+          <h4 className="font-medium">{t("Recommended focus")}</h4>
+          {!brief.focus.length && <p>{t("No personal priorities found")}</p>}
+          {brief.focus.map((item) => (
+            <div key={item.reason + item.id} className="rounded-lg border p-3">
+              <p className="text-xs font-medium text-muted-foreground">{labels[item.reason]}</p>
+              <p className="font-medium break-words">{item.title}</p>
+              {item.at && <p className="text-xs">{new Date(item.at).toLocaleString()}</p>}
+            </div>
           ))}
-          {brief.approvals.map((r) => (
-            <p key={r.id}>
-              {t("Pending approval")}: {r.title}
-            </p>
-          ))}
-          {(brief.due.length > 0 || brief.approvals.length > 0) && (
+          {!!brief.focus.length && (
             <Button variant="outline" onClick={onTasks}>
               {t("Review tasks and approvals")}
             </Button>
+          )}
+          <h4 className="font-medium">{t("Daily personal briefing")}</h4>
+          <p className="text-xs text-muted-foreground">
+            {t(
+              "An approved daily briefing delivers priorities to your private inbox. It does not approve tasks or call AI providers.",
+            )}
+          </p>
+          {brief.schedules.length ? (
+            brief.schedules.map((s) => (
+              <div
+                key={s.id}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3"
+              >
+                <div>
+                  <p>{s.title}</p>
+                  <p className="text-xs">
+                    {t("Next briefing")}: {new Date(s.next_at).toLocaleString()}
+                  </p>
+                </div>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => void refresh(() => knowledgeService.cancelBrief(s.id))}
+                >
+                  {t("Cancel briefing")}
+                </Button>
+              </div>
+            ))
+          ) : (
+            <>
+              <label className="grid gap-1 text-sm">
+                {t("First briefing time")}
+                <Input
+                  type="datetime-local"
+                  value={startAt}
+                  onChange={(e) => setStartAt(e.target.value)}
+                />
+              </label>
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={consent}
+                  onChange={(e) => setConsent(e.target.checked)}
+                />
+                {t("I approve a recurring private daily briefing")}
+              </label>
+              <Button
+                disabled={busy || !consent || !validStart}
+                onClick={() =>
+                  void refresh(async () => {
+                    await knowledgeService.scheduleBrief(
+                      start.toISOString(),
+                      t("Daily personal briefing"),
+                    );
+                    setConsent(false);
+                    setStartAt("");
+                  })
+                }
+              >
+                {t("Activate daily briefing")}
+              </Button>
+            </>
           )}
         </>
       )}
@@ -75,6 +189,7 @@ export function LiveKnowledge({
   const { t } = useI18n();
   const [notes, setNotes] = useState<KnowledgeNote[]>([]);
   const [edges, setEdges] = useState<KnowledgeEdge[]>([]);
+  const [review, setReview] = useState<MemoryReview[]>([]);
   const [matches, setMatches] = useState<KnowledgeMatch[] | null>(null);
   const [suggestions, setSuggestions] = useState<KnowledgeSuggestion[] | null>(null);
   const [source, setSource] = useState("");
@@ -99,6 +214,7 @@ export function LiveKnowledge({
     const data = await knowledgeService.load();
     setNotes(data.notes);
     setEdges(data.edges);
+    setReview(data.review);
     setMatches(null);
     setSuggestions(null);
   }
@@ -110,6 +226,7 @@ export function LiveKnowledge({
         if (active) {
           setNotes(data.notes);
           setEdges(data.edges);
+          setReview(data.review);
         }
       })
       .catch(() => {
@@ -191,7 +308,54 @@ export function LiveKnowledge({
           ))}
         </div>
       )}
-      <h4 className="font-medium">{t("Connect two personal notes")}</h4>
+      <section className="grid gap-2 rounded-lg border p-3">
+        <h4 className="font-medium">{t("Memory quality review")}</h4>
+        <p className="text-xs text-muted-foreground">
+          {t(
+            "Reviews compare your latest 100 consented personal notes. Nothing is merged or deleted automatically.",
+          )}
+        </p>
+        {!review.length && <p>{t("No duplicate candidates or declared conflicts found")}</p>}
+        {review.map((item) => (
+          <div key={item.id} className="grid gap-2 rounded-lg border p-2">
+            <p className="font-medium text-sm">
+              {item.reason === "duplicate"
+                ? t("Exact duplicate candidate")
+                : t("Owner-declared contradiction")}
+            </p>
+            <p className="whitespace-pre-wrap break-words">{item.source}</p>
+            <p className="whitespace-pre-wrap break-words border-t pt-2">{item.target}</p>
+            {item.reason === "duplicate" && (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={busy}
+                onClick={() => {
+                  setSource(item.sourceId);
+                  setTarget(item.targetId);
+                  setRelation("related");
+                  setSuggestions(null);
+                  document
+                    .getElementById("memory-link-editor")
+                    ?.scrollIntoView({ block: "nearest" });
+                }}
+              >
+                {t("Review relationship")}
+              </Button>
+            )}
+            {item.reason === "contradiction" && (
+              <p className="text-xs text-muted-foreground">
+                {t(
+                  "Review or remove the existing conflict link below. No fact is treated as true automatically.",
+                )}
+              </p>
+            )}
+          </div>
+        ))}
+      </section>
+      <h4 id="memory-link-editor" className="font-medium">
+        {t("Connect two personal notes")}
+      </h4>
       <select
         className="rounded-md border bg-background p-2"
         aria-label={t("Source memory")}

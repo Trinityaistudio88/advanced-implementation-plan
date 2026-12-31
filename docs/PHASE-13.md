@@ -1,0 +1,7 @@
+# Phase 13 — personal intelligence and proactive agenda
+
+The existing consented personal graph now returns a bounded review queue from the latest 100 eligible notes and up to 200 links. Exact duplicates normalize whitespace and case; declared contradiction links are surfaced for human review. Neither mechanism infers a person's identity, rewrites memories, chooses between conflicting facts, or sends them to AI. Private, unconsented, sensitive, workflow-specific and foreign memories remain excluded.
+
+A deterministic personal agenda shows complete counts for overdue, next 24 hours, following six days, pending approvals and open unscheduled items. Up to ten ranked recommendations carry the actual item ID, title, reason and relevant timestamp. Ranking is overdue, imminent, pending approval, upcoming, then unscheduled. No task is executed or approved by ranking. The customer can refresh and navigate to the task area.
+
+The same agenda drives existing approved personal daily-brief routines. An explicit recurring approval and first delivery time are required; the card uses a duplicate guard under the workspace lock, shows the next delivery and supports cancellation. Existing worker transactions, quiet hours, inbox and email/push preferences are preserved. Delivery repeats every 24 hours from the chosen start, not a timezone-aware civil-time recurrence; the server inbox summary uses English labels. No new provider calls, migrations, model inference, or charges are required. Production delivery and device certification require separate commissioning.

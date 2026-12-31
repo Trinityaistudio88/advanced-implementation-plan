@@ -831,3 +831,94 @@ test("document passage retrieval searches beyond first page, cites exact version
   expect(await selectedDocumentPassage(db, a, latest)).toBeNull();
   expect((await (await retrieve(a, "invoice")).json()).results).toHaveLength(0);
 });
+
+test("personal intelligence review and focus do not expose hidden memory, business tasks or other tenants", async () => {
+  const a = await fixture(),
+    b = await fixture(),
+    basic = await fixture("essential");
+  const note = async (who: typeof a, content: string, consent = true, sensitive = false) =>
+    scoped(db, who, async (tx) => {
+      const [r] =
+        await tx`INSERT INTO memory_records(customer_id,workspace_id,content,consent,sensitive) VALUES(${who.customer_id},${who.workspace_id},${content},${consent},${sensitive}) RETURNING id`;
+      return r.id;
+    });
+  const first = await note(a, "Morning walk"),
+    second = await note(a, " morning   walk "),
+    conflict = await note(a, "Evening walk");
+  await note(a, "Morning walk", true, true);
+  await expect(note(a, "Morning walk", false)).rejects.toThrow();
+  await note(b, "Morning walk");
+  const api = async (who: typeof a, suffix: string, body?: object) =>
+    (await knowledge(db, request("/v1/knowledge" + suffix, body), who, "/v1/knowledge" + suffix))!;
+  expect(
+    (
+      await api(a, "/link", {
+        sourceId: second,
+        targetId: conflict,
+        relation: "contradicts",
+        consent: true,
+      })
+    ).status,
+  ).toBe(201);
+  const graph = await (await api(a, "")).json();
+  expect(graph.review).toHaveLength(2);
+  expect(graph.review.map((r: { reason: string }) => r.reason)).toEqual([
+    "contradiction",
+    "duplicate",
+  ]);
+  expect(
+    graph.review.some(
+      (r: { sourceId: string; targetId: string }) => r.sourceId === first || r.targetId === first,
+    ),
+  ).toBe(true);
+  expect((await (await api(b, "")).json()).review).toHaveLength(0);
+  const found = await search(
+    db,
+    request("/v1/search", { q: "morning walk", scope: "personal" }),
+    a,
+    "/v1/search",
+  );
+  const searchIds = (await found!.json()).results
+    .filter((r: { kind: string }) => r.kind === "memory")
+    .map((r: { id: string }) => r.id);
+  expect(new Set(searchIds)).toEqual(new Set([first, second]));
+  const create = async (
+    who: typeof a,
+    scope: string,
+    title: string,
+    dueAt?: string,
+    approve = true,
+  ) => {
+    const { plan } = await (
+      await op(who, "/plan", {
+        requestId: crypto.randomUUID(),
+        command: "Task: " + title,
+        scope,
+        dueAt,
+      })
+    ).json();
+    if (approve) await op(who, "/decision", { id: plan.id, approve: true });
+  };
+  const ahead = (hours: number) => new Date(Date.now() + hours * 3600000).toISOString();
+  await create(a, "personal", "Overdue task", ahead(-1));
+  await create(a, "personal", "Upcoming task", ahead(48));
+  await create(a, "personal", "Unscheduled task");
+  await create(a, "personal", "Approval task", undefined, false);
+  await create(a, "business", "Business secret", ahead(-1));
+  await create(b, "personal", "Foreign secret", ahead(-1));
+  const result = await (await api(a, "/brief")).json();
+  expect(result.counts).toEqual({
+    overdue: 1,
+    dueToday: 0,
+    dueWeek: 1,
+    unscheduled: 1,
+    approvals: 1,
+  });
+  expect(result.focus.map((i: { title: string }) => i.title)).toEqual([
+    "Overdue task",
+    "Approval task",
+    "Upcoming task",
+    "Unscheduled task",
+  ]);
+  expect((await api(basic, "/brief")).status).toBe(403);
+});

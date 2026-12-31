@@ -1,3 +1,5 @@
+import { reviewMemory } from "../../src/domain/personal-intelligence";
+import { personalBrief } from "./personal-brief";
 import { documentKnowledge } from "./document-knowledge";
 import type { SQL } from "bun";
 import { hasFeature } from "../../src/domain/entitlements";
@@ -26,11 +28,10 @@ export async function knowledge(db: SQL, req: Request, who: OperationIdentity, p
     if (!w?.tier || w.paused) return json("not_authorized", 403);
     if (path === "/v1/knowledge/brief" && req.method === "GET") {
       if (!hasFeature(w.tier, "insights.proactive")) return json("upgrade_required", 403);
-      const due = await tx`SELECT id,title,due_at,due_at<=now() AS overdue FROM operation_items
-        WHERE scope='personal' AND completed_at IS NULL AND due_at<=now()+interval '24 hours' ORDER BY due_at LIMIT 10`;
-      const approvals =
-        await tx`SELECT id,title,created_at FROM operation_plans WHERE scope='personal' AND status='pending' ORDER BY created_at LIMIT 10`;
-      return json("ok", 200, { due, approvals });
+      const snapshot = await personalBrief(tx);
+      const schedules =
+        await tx`SELECT id,title,next_at FROM automation_schedules WHERE scope='personal' AND template='daily_brief' AND cadence_hours=24 AND enabled ORDER BY next_at LIMIT 25`;
+      return json("ok", 200, { ...snapshot, schedules });
     }
     if (!hasFeature(w.tier, "memory.advanced")) return json("upgrade_required", 403);
     if (path === "/v1/knowledge" && req.method === "GET") {
@@ -41,7 +42,7 @@ export async function knowledge(db: SQL, req: Request, who: OperationIdentity, p
         JOIN memory_records a ON a.id=r.source_id JOIN memory_records b ON b.id=r.target_id
         WHERE a.consent AND b.consent AND NOT a.sensitive AND NOT b.sensitive AND a.scope='personal' AND b.scope='personal'
          AND a.workflow_id IS NULL AND b.workflow_id IS NULL ORDER BY r.created_at DESC LIMIT 200`;
-      return json("ok", 200, { notes, edges });
+      return json("ok", 200, { notes, edges, review: reviewMemory(notes, edges) });
     }
     if (req.method !== "POST") return json("method_not_allowed", 405);
     if (path === "/v1/knowledge/link") {
