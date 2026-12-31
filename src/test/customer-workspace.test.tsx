@@ -65,4 +65,14 @@ describe("real access", () => {
     expect(await screen.findByRole("alert")).toBeTruthy();
     expect(authenticated).not.toHaveBeenCalled();
   });
+  it("says when the site has no server instead of blaming the customer's details", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json({ code: "backend_not_configured" }, { status: 503 })),
+    );
+    render(<LiveAccess onAuthenticated={vi.fn(async () => {})} />);
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "buyer@example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: "Request access code" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("not set up on this site");
+  });
 });

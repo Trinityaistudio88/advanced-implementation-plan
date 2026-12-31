@@ -1,3 +1,4 @@
+import { companionText } from "../../src/domain/companion-text";
 import { validImage } from "../../src/domain/media";
 import type { SQL } from "bun";
 import { hashActivationToken } from "../../src/server/activation.server";
@@ -35,7 +36,7 @@ function parseToken(value: unknown) {
 }
 export function companionPayload(kind: unknown, value: unknown) {
   if (typeof value !== "string" || !value.trim() || value.length > 2000) return null;
-  if (kind === "note" || kind === "visual") return value.trim();
+  if (kind === "note" || kind === "visual") return companionText(value).trim() || null;
   if (kind !== "link") return null;
   try {
     const url = new URL(value.trim());

@@ -2799,4 +2799,6 @@ export const es: Record<string, string> = {
   "Desktop qualification builds are unsigned and for authorized testers only. They require physical-device certification before customer distribution.":
     "Las compilaciones de prueba de escritorio no están firmadas y son solo para evaluadores autorizados. Requieren certificación en dispositivos físicos antes de distribuirlas a clientes.",
   "View desktop qualification builds": "Ver compilaciones de prueba de escritorio",
+  "Sign-in is not set up on this site yet. You can explore the demonstration.":
+    "El inicio de sesión aún no está configurado en este sitio. Puedes explorar la demostración.",
 };

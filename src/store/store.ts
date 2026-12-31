@@ -85,7 +85,8 @@ export const STORAGE_KEY = "trinity-one.demo.v1";
 /** Fixed timestamp for the pre-hydration state, so server and first client render agree. */
 const EPOCH = "2026-01-01T09:00:00.000Z";
 
-let state: AppState = createSeed(EPOCH);
+const initial: AppState = createSeed(EPOCH);
+let state: AppState = initial;
 let hydrated = false;
 const listeners = new Set<() => void>();
 
@@ -213,7 +214,9 @@ export function useApp<T>(selector: (s: AppState) => T): T {
   return useSyncExternalStore(
     subscribe,
     () => selector(state),
-    () => selector(state),
+    // What the server rendered. A lazily loaded page can hydrate after hydrate() has run, and
+    // must still match the server markup before it switches to the saved data.
+    () => selector(initial),
   );
 }
 
