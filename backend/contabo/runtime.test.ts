@@ -569,13 +569,15 @@ test("companion credentials expire, owner session revocation stops pairing and p
   ).toBe(401);
 });
 test("emergency stop and device disconnect revoke credentials without crossing workspaces", async () => {
-  const a = await fixture(), b = await fixture();
+  const a = await fixture(),
+    b = await fixture();
   const session = async (who: typeof a) => {
     const [s] = await db`INSERT INTO sessions(hash,customer_id,expires_at)
       VALUES(${crypto.randomUUID().replaceAll("-", "").repeat(2)},${who.customer_id},now()+interval '1 hour') RETURNING id`;
     return { ...who, session_id: s.id };
   };
-  const owner = await session(a), foreign = await session(b);
+  const owner = await session(a),
+    foreign = await session(b);
   const control = async (who: typeof owner, suffix: string, body?: object) => {
     const path = "/v1/companion/owner" + suffix;
     return (await companion(db, request(path, body), who, path))!;
@@ -585,17 +587,32 @@ test("emergency stop and device disconnect revoke credentials without crossing w
     return (await companionClient(db, request(path, body), path))!;
   };
   const pair = async (who: typeof owner) => {
-    const { pairingCode } = await (await control(who, "/pair", { label: "Device", consent: true })).json();
-    const { credential } = await (await client("pair", { credential: pairingCode, platform: "desktop", consent: true })).json();
+    const { pairingCode } = await (
+      await control(who, "/pair", { label: "Device", consent: true })
+    ).json();
+    const { credential } = await (
+      await client("pair", { credential: pairingCode, platform: "desktop", consent: true })
+    ).json();
     return { credential, deviceId: pairingCode.split(".")[2] };
   };
-  const first = await pair(owner), second = await pair(owner), other = await pair(foreign);
-  const { pairingCode } = await (await control(owner, "/pair", { label: "Unpaired", consent: true })).json();
+  const first = await pair(owner),
+    second = await pair(owner),
+    other = await pair(foreign);
+  const { pairingCode } = await (
+    await control(owner, "/pair", { label: "Unpaired", consent: true })
+  ).json();
   for (const device of [first, second]) {
-    expect((await control(owner, "/send", {
-      deviceId: device.deviceId, kind: "note", payload: "private note",
-      consent: true, requestId: crypto.randomUUID(),
-    })).status).toBe(201);
+    expect(
+      (
+        await control(owner, "/send", {
+          deviceId: device.deviceId,
+          kind: "note",
+          payload: "private note",
+          consent: true,
+          requestId: crypto.randomUUID(),
+        })
+      ).status,
+    ).toBe(201);
   }
   expect((await control(owner, "/emergency-stop", {})).status).toBe(400);
   expect((await client("disconnect", { credential: first.credential })).status).toBe(200);
@@ -604,18 +621,25 @@ test("emergency stop and device disconnect revoke credentials without crossing w
   const stopped = await control(owner, "/emergency-stop", { confirm: true });
   expect(stopped.status).toBe(200);
   expect(await stopped.json()).toMatchObject({ revoked: 2, cancelled: 1 });
-  expect((await (await control(owner, "/emergency-stop", { confirm: true })).json())).toMatchObject({
-    revoked: 0, cancelled: 0,
+  expect(await (await control(owner, "/emergency-stop", { confirm: true })).json()).toMatchObject({
+    revoked: 0,
+    cancelled: 0,
   });
   await db`UPDATE workspaces SET paused=false WHERE id=${a.workspace_id}`;
   expect((await client("poll", { credential: second.credential })).status).toBe(401);
-  expect((await client("pair", { credential: pairingCode, platform: "desktop", consent: true })).status).toBe(401);
+  expect(
+    (await client("pair", { credential: pairingCode, platform: "desktop", consent: true })).status,
+  ).toBe(401);
   expect((await client("poll", { credential: other.credential })).status).toBe(200);
   await scoped(db, a, async (tx) => {
     const rows = await tx`SELECT status,payload FROM companion_requests`;
     expect(rows).toHaveLength(2);
-    expect(rows.every((r: { status: string; payload: string }) =>
-      r.status === "cancelled" && r.payload === "[redacted]")).toBe(true);
+    expect(
+      rows.every(
+        (r: { status: string; payload: string }) =>
+          r.status === "cancelled" && r.payload === "[redacted]",
+      ),
+    ).toBe(true);
   });
 });
 

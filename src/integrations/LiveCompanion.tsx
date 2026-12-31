@@ -188,6 +188,8 @@ export function LiveCompanion({ paused = false }: { paused?: boolean }) {
       } catch {
         if (active) {
           setWatch(false);
+          setIncoming([]);
+          setAccepted(null);
           setError("poll_unavailable");
         }
         return;
@@ -522,7 +524,11 @@ export function LiveCompanion({ paused = false }: { paused?: boolean }) {
           disabled={busy}
           onClick={() =>
             void run(async () => {
-              if (!window.confirm(t("Revoke every companion pairing and cancel all pending device requests?")))
+              if (
+                !window.confirm(
+                  t("Revoke every companion pairing and cancel all pending device requests?"),
+                )
+              )
                 return;
               await companionService.emergencyStop();
               clearLocal();
