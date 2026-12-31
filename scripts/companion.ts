@@ -4,20 +4,9 @@ import { spawn } from "node:child_process";
 import process from "node:process";
 import { writeFile } from "node:fs/promises";
 import { isAbsolute, extname } from "node:path";
+import { companionText } from "../src/domain/companion-text";
 
-const VERSION = "0.5.0";
-const clean = (value: string) =>
-  Array.from(value)
-    .filter((c) => {
-      const n = c.charCodeAt(0);
-      return (
-        (n === 9 || n === 10 || n >= 32) &&
-        !(n >= 127 && n <= 159) &&
-        !(n >= 0x202a && n <= 0x202e) &&
-        !(n >= 0x2066 && n <= 0x2069)
-      );
-    })
-    .join("");
+const VERSION = "0.5.1";
 type Item = { id: string; kind: "note" | "link"; payload: string };
 function safeLink(value: string) {
   try {
@@ -44,7 +33,7 @@ function reviewedItem(value: unknown): value is Item {
     typeof item.payload === "string" &&
     item.payload.length > 0 &&
     item.payload.length <= 2000 &&
-    clean(item.payload) === item.payload &&
+    companionText(item.payload) === item.payload &&
     (item.kind === "note" || (item.kind === "link" && !!safeLink(item.payload)))
   );
 }
@@ -171,7 +160,9 @@ async function main(ui: ReturnType<typeof createInterface>) {
     throw new Error("Invalid pairing response.");
   const credential = paired.credential;
   console.log(
-    "Paired until " + clean(String(paired.expiresAt)) + ". Credential is held in memory only.",
+    "Paired until " +
+      companionText(String(paired.expiresAt)) +
+      ". Credential is held in memory only.",
   );
   for (;;) {
     const input = (await ui.question("Enter to check for requests, q to disconnect: "))
@@ -254,7 +245,7 @@ else if (process.argv.includes("--self-test")) {
     safeLink("http://example.test") ||
     safeLink("https://u:p@example.test") ||
     safeLink("javascript:alert(1)") ||
-    clean("x" + String.fromCharCode(27) + "y") !== "xy" ||
+    companionText("x" + String.fromCharCode(27) + "y") !== "xy" ||
     safeLink("https://example.test/ path") ||
     safeLink("https://example.test/\\\\evil") ||
     !sameReviewedItem(

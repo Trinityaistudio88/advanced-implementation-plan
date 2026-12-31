@@ -12,7 +12,7 @@ export function LiveAccess({ onAuthenticated }: { onAuthenticated: () => Promise
   const [email, setEmail] = useState("");
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<"rejected" | "unconfigured" | null>(null);
   const [requested, setRequested] = useState(false);
   const inFlight = useRef(false);
   const validEmail = accessEmail(email);
@@ -20,7 +20,7 @@ export function LiveAccess({ onAuthenticated }: { onAuthenticated: () => Promise
     if (inFlight.current || (stage === "email" ? !validEmail : !token.trim())) return;
     inFlight.current = true;
     setBusy(true);
-    setError(false);
+    setError(null);
     try {
       if (stage === "email") {
         await callApi("auth/request", { email: validEmail });
@@ -31,8 +31,13 @@ export function LiveAccess({ onAuthenticated }: { onAuthenticated: () => Promise
         setToken("");
         await onAuthenticated();
       }
-    } catch {
-      setError(true);
+    } catch (failure) {
+      // A site with no server behind it must not send the customer to re-check their details.
+      setError(
+        failure instanceof Error && failure.message === "backend_not_configured"
+          ? "unconfigured"
+          : "rejected",
+      );
     } finally {
       inFlight.current = false;
       setBusy(false);
@@ -71,7 +76,7 @@ export function LiveAccess({ onAuthenticated }: { onAuthenticated: () => Promise
             disabled={busy}
             onClick={() => {
               setStage("code");
-              setError(false);
+              setError(null);
             }}
           >
             {t("I already have an access code")}
@@ -104,7 +109,7 @@ export function LiveAccess({ onAuthenticated }: { onAuthenticated: () => Promise
             onClick={() => {
               setStage("email");
               setToken("");
-              setError(false);
+              setError(null);
               setRequested(false);
             }}
           >
@@ -119,7 +124,9 @@ export function LiveAccess({ onAuthenticated }: { onAuthenticated: () => Promise
       )}
       {error && (
         <p role="alert" className="text-sm text-destructive">
-          {t("Access could not be completed. Check your details or request a new code.")}
+          {error === "unconfigured"
+            ? t("Sign-in is not set up on this site yet. You can explore the demonstration.")
+            : t("Access could not be completed. Check your details or request a new code.")}
         </p>
       )}
     </form>

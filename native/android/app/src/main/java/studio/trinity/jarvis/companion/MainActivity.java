@@ -211,6 +211,7 @@ public final class MainActivity extends Activity {
             requests.removeAllViews();
             JSONArray items = result.getJSONArray("requests");
             validating = false;
+            accepted.setVisibility(View.VISIBLE);
             for (int i = 0; i < Math.min(items.length(), 10); i++) {
                 JSONObject item = items.getJSONObject(i);
                 String id = item.getString("id"), kind = item.getString("kind"), text = item.getString("payload");
@@ -260,12 +261,15 @@ public final class MainActivity extends Activity {
     private void lockDevice() {
         generation++;
         validating = false;
-        credential = null; origin = null; code.setText(""); requests.removeAllViews(); accepted.removeAllViews();
+        credential = null; origin = null; code.setText(""); requests.removeAllViews();
+        // The server has erased accepted content, so a lock hides it instead of discarding it.
+        accepted.setVisibility(View.GONE);
         status.setText(vault.has() ? "Trusted device locked" : "Not paired");
         updateControls();
     }
     private void clearDevice() {
         vault.clear();
+        accepted.removeAllViews();
         lockDevice();
     }
     private void trust() {

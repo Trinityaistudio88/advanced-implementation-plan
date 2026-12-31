@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'scripts/companion.ts'
+      - 'src/domain/companion-text.ts'
       - '.github/workflows/desktop-companion.yml'
   workflow_dispatch:
 permissions:
