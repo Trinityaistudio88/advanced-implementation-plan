@@ -15,6 +15,7 @@ export type KnowledgeMatch = {
   via: string | null;
   relation: string | null;
 };
+export type KnowledgeSuggestion = { id: string; excerpt: string; reason: "duplicate" | "related" };
 export type Brief = {
   due: { id: string; title: string; due_at: string; overdue: boolean }[];
   approvals: { id: string; title: string; created_at: string }[];
@@ -25,6 +26,8 @@ export const knowledgeService = {
   link: (sourceId: string, targetId: string, relation: string) =>
     callApi("knowledge/link", { sourceId, targetId, relation, consent: true }),
   unlink: (id: string) => callApi("knowledge/unlink", { id }),
+  suggest: (sourceId: string): Promise<{ results: KnowledgeSuggestion[] }> =>
+    callApi("knowledge/suggest", { sourceId }),
   retrieve: (q: string): Promise<{ results: KnowledgeMatch[] }> =>
     callApi("knowledge/retrieve", { q }),
 };

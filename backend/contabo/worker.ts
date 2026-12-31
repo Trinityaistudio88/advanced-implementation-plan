@@ -1,3 +1,5 @@
+import { scrubCompanion } from "./companion";
+import { scoped } from "./gateway";
 import { SQL } from "bun";
 import { processWorkspace } from "./automation";
 import { beat } from "./health";
@@ -25,13 +27,16 @@ while (!stopping) {
     let cursor = "00000000-0000-0000-0000-000000000000";
     while (!stopping) {
       const rows =
-        await db`SELECT id AS workspace_id,customer_id FROM workspaces WHERE id>${cursor} AND tier IS NOT NULL AND NOT paused ORDER BY id LIMIT 100`;
+        await db`SELECT id AS workspace_id,customer_id,tier,paused FROM workspaces WHERE id>${cursor} ORDER BY id LIMIT 100`;
       if (!rows.length) break;
       for (const who of rows) {
         if (stopping) break;
         try {
-          await processWorkspace(db, who);
-          if (mail) await emailUnread(db, who, mail);
+          await scoped(db, who, scrubCompanion);
+          if (who.tier && !who.paused) {
+            await processWorkspace(db, who);
+            if (mail) await emailUnread(db, who, mail);
+          }
         } catch {
           console.error("workspace_tick_failed");
         }

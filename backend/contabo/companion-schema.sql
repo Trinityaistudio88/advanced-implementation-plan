@@ -47,4 +47,15 @@ DO $$ DECLARE tbl text; BEGIN
 END $$;
 GRANT SELECT,INSERT,UPDATE ON companion_devices,companion_requests TO trinity_one_app;
 GRANT SELECT,INSERT,DELETE ON knowledge_relations TO trinity_one_app;
+-- Upgrade existing installations without replacing request history.
+ALTER TABLE companion_requests DROP CONSTRAINT IF EXISTS companion_requests_kind_check;
+ALTER TABLE companion_requests ADD CONSTRAINT companion_requests_kind_check CHECK(kind IN ('note','link','visual'));
+ALTER TABLE companion_requests ADD COLUMN IF NOT EXISTS image_data text;
+ALTER TABLE companion_requests ADD COLUMN IF NOT EXISTS image_expires_at timestamptz;
+ALTER TABLE companion_requests DROP CONSTRAINT IF EXISTS companion_image_bounded;
+ALTER TABLE companion_requests ADD CONSTRAINT companion_image_bounded CHECK (
+ (image_data IS NULL AND image_expires_at IS NULL) OR
+ (kind='visual' AND status='accepted' AND image_data IS NOT NULL AND image_expires_at IS NOT NULL AND length(image_data) BETWEEN 4 AND 200000)
+);
 COMMIT;
+

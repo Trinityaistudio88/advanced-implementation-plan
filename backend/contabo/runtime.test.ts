@@ -1,4 +1,4 @@
-import { companion, companionClient } from "./companion";
+import { companion, companionClient, scrubCompanion } from "./companion";
 import { knowledge } from "./knowledge";
 import { SQL } from "bun";
 import { expect, test } from "bun:test";
@@ -614,4 +614,140 @@ test("personal knowledge graph retrieves bilingual evidence and consented neighb
   expect((await (await api(b, "/brief")).json()).due).toHaveLength(0);
   await db`UPDATE workspaces SET paused=true WHERE id=${a.workspace_id}`;
   expect((await api(a, "/retrieve", { q: "invoice" })).status).toBe(403);
+});
+
+test("visual companion enforces local image consent, device binding, single-use receipt and retention", async () => {
+  const a = await fixture(),
+    b = await fixture();
+  const [session] =
+    await db`INSERT INTO sessions(hash,customer_id,expires_at) VALUES(${crypto.randomUUID().replaceAll("-", "").repeat(2)},${a.customer_id},now()+interval '1 hour') RETURNING id`;
+  const owner = { ...a, session_id: session.id };
+  const control = async (who: typeof a, suffix: string, body?: object) =>
+    (await companion(
+      db,
+      request("/v1/companion/owner" + suffix, body),
+      who,
+      "/v1/companion/owner" + suffix,
+    ))!;
+  const client = async (suffix: string, body: object) =>
+    (await companionClient(
+      db,
+      request("/v1/companion/client/" + suffix, body),
+      "/v1/companion/client/" + suffix,
+    ))!;
+  const pair = async (platform: string) => {
+    const { pairingCode } = await (
+      await control(owner, "/pair", { label: platform, consent: true })
+    ).json();
+    const { credential } = await (
+      await client("pair", { credential: pairingCode, platform, consent: true })
+    ).json();
+    return { credential, deviceId: pairingCode.split(".")[2] };
+  };
+  const phone = await pair("mobile-web"),
+    other = await pair("desktop-web"),
+    cli = await pair("desktop");
+  const queue = async (deviceId: string) =>
+    control(owner, "/send", {
+      deviceId,
+      kind: "visual",
+      payload: "Review a screenshot",
+      consent: true,
+      requestId: crypto.randomUUID(),
+    });
+  expect((await queue(cli.deviceId)).status).toBe(403);
+  const { id } = await (await queue(phone.deviceId)).json();
+  const image = {
+    mediaType: "image/jpeg",
+    data: "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAACAAIDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDxuiiitjI//9k=",
+  };
+  expect(
+    (
+      await client("decide", {
+        credential: other.credential,
+        id,
+        accept: true,
+        visualConsent: true,
+        image,
+      })
+    ).status,
+  ).toBe(409);
+  expect(
+    (await client("decide", { credential: phone.credential, id, accept: true, image })).status,
+  ).toBe(400);
+  expect(
+    (
+      await client("decide", {
+        credential: phone.credential,
+        id,
+        accept: true,
+        visualConsent: true,
+        image: { mediaType: "image/jpeg", data: "invalid" },
+      })
+    ).status,
+  ).toBe(400);
+  const share = async (requestId: string) =>
+    client("decide", {
+      credential: phone.credential,
+      id: requestId,
+      accept: true,
+      visualConsent: true,
+      image,
+    });
+  expect((await share(id)).status).toBe(200);
+  expect((await share(id)).status).toBe(409);
+  const list = await (await control(owner, "")).json();
+  expect(list.requests.find((r: { id: string }) => r.id === id).image_available).toBe(true);
+  expect(JSON.stringify(list)).not.toContain(image.data);
+  expect((await control(b, "/visual", { id, consent: true })).status).toBe(404);
+  expect((await control(owner, "/visual", { id })).status).toBe(404);
+  expect((await (await control(owner, "/visual", { id, consent: true })).json()).image).toEqual(
+    image,
+  );
+  expect((await control(owner, "/visual", { id, consent: true })).status).toBe(404);
+  const { id: expired } = await (await queue(phone.deviceId)).json();
+  expect((await share(expired)).status).toBe(200);
+  await scoped(db, a, async (tx) => {
+    await tx`UPDATE companion_requests SET image_expires_at=now()-interval '1 minute' WHERE id=${expired}`;
+    await scrubCompanion(tx);
+    const [r] = await tx`SELECT image_data,payload FROM companion_requests WHERE id=${expired}`;
+    expect(r.image_data).toBeNull();
+    expect(r.payload).toBe("[redacted]");
+  });
+  const { id: revoked } = await (await queue(phone.deviceId)).json();
+  expect((await share(revoked)).status).toBe(200);
+  expect((await control(owner, "/revoke", { id: phone.deviceId })).status).toBe(200);
+  expect((await control(owner, "/visual", { id: revoked, consent: true })).status).toBe(404);
+});
+test("knowledge suggestions identify duplicates and bilingual relations without changing memory or exposing private notes", async () => {
+  const a = await fixture(),
+    b = await fixture();
+  const note = async (who: typeof a, content: string, sensitive = false) =>
+    scoped(db, who, async (tx) => {
+      const [r] =
+        await tx`INSERT INTO memory_records(customer_id,workspace_id,content,consent,sensitive) VALUES(${who.customer_id},${who.workspace_id},${content},true,${sensitive}) RETURNING id`;
+      return r.id as string;
+    });
+  const source = await note(a, "Invoice"),
+    dupe = await note(a, " invoice "),
+    related = await note(a, "Factura del mes"),
+    hidden = await note(a, "Invoice private", true),
+    foreign = await note(b, "Invoice foreign");
+  const suggest = async (who: typeof a, sourceId: string) =>
+    (await knowledge(
+      db,
+      request("/v1/knowledge/suggest", { sourceId }),
+      who,
+      "/v1/knowledge/suggest",
+    ))!;
+  expect((await suggest(b, source)).status).toBe(404);
+  const { results } = await (await suggest(a, source)).json();
+  expect(results.map((r: { id: string }) => r.id)).toEqual([dupe, related]);
+  expect(results[0].reason).toBe("duplicate");
+  expect(results.map((r: { id: string }) => r.id)).not.toContain(hidden);
+  expect(results.map((r: { id: string }) => r.id)).not.toContain(foreign);
+  await scoped(db, a, async (tx) => {
+    const [r] = await tx`SELECT count(*)::int AS n FROM knowledge_relations`;
+    expect(r.n).toBe(0);
+  });
 });

@@ -2682,4 +2682,31 @@ export const es: Record<string, string> = {
     "Este archivo contiene más de lo que cabe en un documento. Divídelo e inténtalo de nuevo.",
   "The file could not be read.": "No se pudo leer el archivo.",
   "Only the sheet “{name}” was imported.": "Solo se importó la hoja «{name}».",
+
+  "Choose only an image you want to share. Review it before sending; no screen is recorded.":
+    "Elige solo una imagen que quieras compartir. Revísala antes de enviarla; no se graba la pantalla.",
+  "Choose screenshot": "Elegir captura de pantalla",
+  "Capture one screen image": "Capturar una imagen de pantalla",
+  "Stop capture": "Detener captura",
+  "Image unavailable or too large": "Imagen no disponible o demasiado grande",
+  "Image preview before sharing": "Vista previa de la imagen antes de compartir",
+  "Share this exact image with your paired workspace?":
+    "¿Compartir esta imagen exacta con tu espacio vinculado?",
+  "Share reviewed image": "Compartir imagen revisada",
+  "Discard image": "Descartar imagen",
+  "Request a reviewed image": "Solicitar una imagen revisada",
+  "Check for requests every 15 seconds while this page is open":
+    "Buscar solicitudes cada 15 segundos mientras esta página esté abierta",
+  "Reviewed image shared": "Imagen revisada compartida",
+  "Reviewed image": "Imagen revisada",
+  "Received reviewed image": "Imagen revisada recibida",
+  "Close image": "Cerrar imagen",
+  "View this image once? The server copy will be removed.":
+    "¿Ver esta imagen una vez? Se eliminará la copia del servidor.",
+  "View once": "Ver una vez",
+  "Find related or duplicate notes": "Buscar notas relacionadas o duplicadas",
+  "No suggested relationships": "No hay relaciones sugeridas",
+  "Exact duplicate candidate": "Posible duplicado exacto",
+  "Related note candidate": "Posible nota relacionada",
+  "Use as relationship target": "Usar como destino de la relación",
 };
