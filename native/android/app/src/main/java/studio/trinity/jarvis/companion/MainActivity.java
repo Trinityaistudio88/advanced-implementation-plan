@@ -1,6 +1,14 @@
 package studio.trinity.jarvis.companion;
 
+import android.Manifest;
 import android.app.Activity;
+import android.content.pm.PackageManager;
+import android.os.Build;
+import android.speech.RecognitionListener;
+import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.Voice;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.graphics.Color;
@@ -43,6 +51,12 @@ public final class MainActivity extends Activity {
     private Button chatsButton, newChatButton, refreshChatButton, sendChatButton;
     private boolean chatEnabled;
     private String conversationId;
+    private Button dictateButton, stopVoiceButton;
+    private SpeechRecognizer recognizer;
+    private TextToSpeech tts;
+    private boolean ttsReady, listening;
+    private int voiceGeneration;
+    private static final int MICROPHONE_REQUEST = 401;
     private String origin, credential;
     private boolean visible, busy, destroyed;
     private final Runnable tick = new Runnable() {
@@ -121,6 +135,7 @@ public final class MainActivity extends Activity {
         chatsButton = button("Load recent conversations", this::listChats);
         chatPanel.addView(chatsButton);
         newChatButton = button("New conversation", () -> {
+            stopVoice();
             conversationId = java.util.UUID.randomUUID().toString();
             chatTurns.removeAllViews(); prompt.setText(""); status.setText("New personal conversation");
             updateControls();
@@ -136,6 +151,13 @@ public final class MainActivity extends Activity {
         prompt.setSaveEnabled(false); prompt.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         prompt.setFilters(new android.text.InputFilter[] { new android.text.InputFilter.LengthFilter(6000) });
         chatPanel.addView(prompt);
+        dictateButton = button("Dictate on this device", () -> confirm("Use on-device speech recognition?",
+            "The microphone is used only during this dictation. Review the resulting text before sending it to JARVIS.", this::dictate));
+        chatPanel.addView(dictateButton);
+        stopVoiceButton = button("Stop voice", () -> { stopVoice(); status.setText("Voice stopped"); updateControls(); });
+        stopVoiceButton.setOnClickListener(v -> { stopVoice(); status.setText("Voice stopped"); updateControls(); });
+        chatPanel.addView(stopVoiceButton);
+        chatPanel.addView(label("Dictation requires an installed on-device speech service. You can always type.", 12));
         sendChatButton = button("Review and send message", this::reviewChat);
         chatPanel.addView(sendChatButton);
         root.addView(chatPanel);
@@ -294,10 +316,112 @@ public final class MainActivity extends Activity {
         } catch (Exception e) { status.setText("Invalid request."); }
     }
     private void clearChat() {
+        stopVoice();
         conversationId = null;
         if (chatList != null) chatList.removeAllViews();
         if (chatTurns != null) chatTurns.removeAllViews();
         if (prompt != null) prompt.setText("");
+    }
+    private void stopVoice() {
+        voiceGeneration++;
+        listening = false;
+        if (recognizer != null) {
+            SpeechRecognizer old = recognizer; recognizer = null;
+            old.cancel(); old.destroy();
+        }
+        if (tts != null) tts.stop();
+    }
+    private boolean offlineSpeechAvailable() {
+        return Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(this);
+    }
+    private void dictate() {
+        if (!chatReady() || !chatId(conversationId) || listening || !offlineSpeechAvailable()) {
+            status.setText("On-device speech recognition unavailable. Type your message instead."); return;
+        }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[] { Manifest.permission.RECORD_AUDIO }, MICROPHONE_REQUEST);
+            return;
+        }
+        stopVoice();
+        if (Build.VERSION.SDK_INT < 31) return;
+        try {
+            final SpeechRecognizer local = SpeechRecognizer.createOnDeviceSpeechRecognizer(this);
+            recognizer = local;
+            listening = true; updateControls();
+            local.setRecognitionListener(new RecognitionListener() {
+                public void onReadyForSpeech(Bundle params) { if (recognizer == local) status.setText("Listening on device..."); }
+                public void onBeginningOfSpeech() {}
+                public void onRmsChanged(float rms) {}
+                public void onBufferReceived(byte[] buffer) {}
+                public void onEndOfSpeech() {}
+                public void onError(int error) {
+                    if (recognizer != local) return;
+                    stopVoice(); status.setText("Dictation unavailable. Nothing sent."); updateControls();
+                }
+                public void onResults(Bundle results) {
+                    if (recognizer != local) return;
+                    java.util.ArrayList<String> words = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                    stopVoice();
+                    if (visible && chatReady() && words != null && !words.isEmpty()) {
+                        String text = words.get(0);
+                        if (text != null) prompt.setText(text.substring(0, Math.min(6000, text.length())));
+                        status.setText("Review the dictated text before sending.");
+                    }
+                    updateControls();
+                }
+                public void onPartialResults(Bundle partialResults) {}
+                public void onEvent(int eventType, Bundle params) {}
+            });
+            Intent speechIntent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+            local.startListening(speechIntent);
+        } catch (Exception e) { stopVoice(); status.setText("On-device dictation unavailable."); updateControls(); }
+    }
+    @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(requestCode, permissions, results);
+        if (requestCode == MICROPHONE_REQUEST)
+            status.setText(results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED
+                ? "Microphone granted. Tap Dictate to begin." : "Microphone denied. You can still type.");
+    }
+    private void speak(String answer) {
+        if (!chatReady() || !visible || listening || answer.isEmpty()) return;
+        final int started = voiceGeneration;
+        if (tts != null && ttsReady) { sayOffline(answer); return; }
+        if (tts != null) return;
+        tts = new TextToSpeech(this, result -> {
+            if (destroyed || tts == null) return;
+            ttsReady = result == TextToSpeech.SUCCESS;
+            if (!ttsReady) { tts.shutdown(); tts = null; status.setText("Offline reading unavailable."); return; }
+            if (visible && chatReady() && started == voiceGeneration) sayOffline(answer);
+        });
+    }
+    private void sayOffline(String answer) {
+        if (tts == null || !ttsReady || !visible || !chatReady()) return;
+        java.util.Set<Voice> voices = tts.getVoices();
+        Voice chosen = null;
+        if (voices != null) for (Voice voice : voices) {
+            if (!voice.isNetworkConnectionRequired() &&
+                voice.getLocale().getLanguage().equals(java.util.Locale.getDefault().getLanguage()) &&
+                !voice.getFeatures().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)) {
+                chosen = voice; break;
+            }
+        }
+        if (chosen == null || tts.setVoice(chosen) != TextToSpeech.SUCCESS) {
+            status.setText("No installed offline voice for your device language."); return;
+        }
+        tts.stop();
+        int limit = Math.min(3000, TextToSpeech.getMaxSpeechInputLength());
+        for (int offset = 0; offset < answer.length();) {
+            int end = Math.min(offset + limit, answer.length());
+            if (end < answer.length() && Character.isHighSurrogate(answer.charAt(end - 1))) end--;
+            int result = tts.speak(answer.substring(offset, end), offset == 0 ? TextToSpeech.QUEUE_FLUSH : TextToSpeech.QUEUE_ADD,
+                null, java.util.UUID.randomUUID().toString());
+            if (result != TextToSpeech.SUCCESS) { tts.stop(); status.setText("Offline reading failed."); return; }
+            offset = end;
+        }
+        status.setText("Reading with the installed offline voice.");
     }
     private boolean chatReady() { return credential != null && chatEnabled && !validating; }
     private static boolean chatId(String value) {
@@ -319,6 +443,7 @@ public final class MainActivity extends Activity {
     }
     private void openChat(String id) {
         if (!chatReady() || !chatId(id)) return;
+        stopVoice();
         try {
             call(origin, "chat/detail", body(credential).put("conversationId", id), result -> {
                 showConversation(id, result);
@@ -338,7 +463,12 @@ public final class MainActivity extends Activity {
         for (int i = 0; i < turns.length(); i++) {
             JSONObject turn = turns.getJSONObject(i);
             chatTurns.addView(label("You: " + turn.getString("question"), 16));
-            chatTurns.addView(label(turn.isNull("answer") ? "No completed reply" : "JARVIS: " + turn.getString("answer"), 16));
+            if (turn.isNull("answer")) chatTurns.addView(label("No completed reply", 16));
+            else {
+                String answer = turn.getString("answer");
+                chatTurns.addView(label("JARVIS: " + answer, 16));
+                chatTurns.addView(button("Read answer aloud (offline voice)", () -> speak(answer)));
+            }
         }
         conversationId = id;
         status.setText("Conversation synchronized");
@@ -427,15 +557,17 @@ public final class MainActivity extends Activity {
         lockButton.setEnabled(!busy && credential != null && saved);
         forgetButton.setEnabled(!busy && saved);
         chatPanel.setVisibility(chatReady() ? View.VISIBLE : View.GONE);
-        chatsButton.setEnabled(!busy && chatReady()); newChatButton.setEnabled(!busy && chatReady());
-        refreshChatButton.setEnabled(!busy && chatReady() && chatId(conversationId));
-        sendChatButton.setEnabled(!busy && chatReady() && chatId(conversationId)); prompt.setEnabled(!busy && chatReady());
+        chatsButton.setEnabled(!busy && !listening && chatReady()); newChatButton.setEnabled(!busy && !listening && chatReady());
+        refreshChatButton.setEnabled(!busy && !listening && chatReady() && chatId(conversationId));
+        sendChatButton.setEnabled(!busy && !listening && chatReady() && chatId(conversationId)); prompt.setEnabled(!busy && !listening && chatReady());
+        dictateButton.setEnabled(!busy && !listening && chatReady() && chatId(conversationId) && offlineSpeechAvailable());
+        stopVoiceButton.setEnabled(chatReady());
     }
     @Override protected void onStart() { super.onStart(); visible = true; handler.post(tick); }
     @Override protected void onResume() {
-        super.onResume(); visible = true; handler.removeCallbacks(tick); handler.post(tick);
+        super.onResume(); visible = true; updateControls(); handler.removeCallbacks(tick); handler.post(tick);
     }
-    @Override protected void onPause() { visible = false; handler.removeCallbacks(tick); super.onPause(); }
+    @Override protected void onPause() { visible = false; stopVoice(); handler.removeCallbacks(tick); super.onPause(); }
     @Override protected void onStop() {
         visible = false; handler.removeCallbacks(tick);
         if (vault.has() && credential != null) lockDevice();
@@ -444,6 +576,7 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onDestroy() {
         destroyed = true; credential = null; origin = null; handler.removeCallbacksAndMessages(null);
+        stopVoice(); if (tts != null) { tts.shutdown(); tts = null; }
         network.shutdownNow(); super.onDestroy();
     }
 }
