@@ -1,0 +1,52 @@
+name: JARVIS Android signed release candidate
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: "Enter SIGN-ANDROID-CANDIDATE (does not publish)"
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: android-release-candidate
+  cancel-in-progress: false
+jobs:
+  sign:
+    if: ${{ github.ref == 'refs/heads/main' && inputs.confirm == 'SIGN-ANDROID-CANDIDATE' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: android-release
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Build and lint unsigned release
+        working-directory: native/android
+        run: gradle --no-daemon :app:assembleRelease :app:lintRelease
+      - name: Install signing tools
+        run: sdkmanager "build-tools;35.0.0"
+      - name: Sign and verify candidate
+        env:
+          JARVIS_ANDROID_KEYSTORE_B64: ${{ secrets.JARVIS_ANDROID_KEYSTORE_B64 }}
+          JARVIS_ANDROID_STORE_PASSWORD: ${{ secrets.JARVIS_ANDROID_STORE_PASSWORD }}
+          JARVIS_ANDROID_KEY_PASSWORD: ${{ secrets.JARVIS_ANDROID_KEY_PASSWORD }}
+          JARVIS_ANDROID_KEY_ALIAS: ${{ secrets.JARVIS_ANDROID_KEY_ALIAS }}
+          JARVIS_ANDROID_CERT_SHA256: ${{ vars.JARVIS_ANDROID_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          bash native/android/sign-candidate.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jarvis-android-signed-candidate-${{ github.sha }}
+          path: dist-android-candidate/
+          if-no-files-found: error
+          retention-days: 7
