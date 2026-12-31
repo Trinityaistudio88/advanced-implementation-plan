@@ -166,6 +166,16 @@ export async function companion(db: SQL, req: Request, who: OperationIdentity, p
     return json("not_found", 404);
   });
 }
+/** Private inbox receipts are transactional with the decision. Generic copy is intentional:
+ * a device label, request payload, image or credential never enters a notification. */
+async function notifyDecision(tx: SQL, who: OperationIdentity, id: string, accepted: boolean) {
+  await tx`INSERT INTO workspace_notifications(customer_id,workspace_id,scope,source_key,title,body)
+    VALUES(${who.customer_id},${who.workspace_id},'personal',${"companion:decision:" + id},
+      ${accepted ? "Device request accepted" : "Device request declined"},
+      'A paired device recorded a local decision. Review companion history for the receipt.')
+    ON CONFLICT(workspace_id,source_key) DO NOTHING`;
+}
+
 /** Narrow machine interface. No cookie, no account privileges. The pairing token rotates
  * atomically; each request checks credential, session, entitlement and pause under the lock. */
 export async function companionClient(db: SQL, req: Request, path: string) {
@@ -243,10 +253,12 @@ export async function companionClient(db: SQL, req: Request, path: string) {
       if (body.visualConsent !== true || !validImage(image) || image.mediaType !== "image/jpeg")
         return json("invalid_image", 400);
       await tx`UPDATE companion_requests SET status='accepted',decided_at=now(),payload='[redacted]',image_data=${image.data},image_expires_at=now()+interval '10 minutes' WHERE id=${pending.id}`;
+      await notifyDecision(tx, who, pending.id, true);
       return json("accepted", 200);
     }
     if (image !== undefined) return json("invalid_image", 400);
     await tx`UPDATE companion_requests SET status=${body.accept ? "accepted" : "declined"},decided_at=now(),payload='[redacted]' WHERE id=${pending.id}`;
+    await notifyDecision(tx, who, pending.id, body.accept);
     return json(
       body.accept ? "accepted" : "declined",
       200,
