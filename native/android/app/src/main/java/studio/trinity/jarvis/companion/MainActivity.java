@@ -31,7 +31,10 @@ public final class MainActivity extends Activity {
     private final ExecutorService network = Executors.newSingleThreadExecutor();
     private LinearLayout root, requests, accepted;
     private EditText originField, code;
-    private Button pairButton, pollButton, disconnectButton;
+    private Button pairButton, pollButton, disconnectButton, trustButton, unlockButton, lockButton, forgetButton;
+    private CredentialVault vault;
+    private boolean validating;
+    private int generation;
     private TextView status;
     private String origin, credential;
     private boolean visible, busy, destroyed;
@@ -46,6 +49,7 @@ public final class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        vault = new CredentialVault(this);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         ScrollView scroll = new ScrollView(this);
         root = new LinearLayout(this);
@@ -77,7 +81,19 @@ public final class MainActivity extends Activity {
         root.addView(pollButton);
         disconnectButton = button("Disconnect and revoke", this::disconnect);
         root.addView(disconnectButton);
-        status = label("Not paired", 14);
+        trustButton = button("Trust this device with biometrics", () -> confirm("Save encrypted pairing?",
+            "Use strong biometrics to unlock this pairing until it expires or is revoked. JARVIS will lock it when this app goes to the background.", this::trust));
+        root.addView(trustButton);
+        unlockButton = button("Unlock trusted device", this::unlock);
+        root.addView(unlockButton);
+        lockButton = button("Lock trusted device", this::lockDevice);
+        root.addView(lockButton);
+        forgetButton = button("Forget local trust", () -> confirm("Forget saved pairing?",
+            "This removes the encrypted copy on this phone. To revoke a locked pairing remotely, use the workspace device list.", () -> {
+                clearDevice(); status.setText("Local pairing removed. Revoke remotely if needed."); updateControls();
+            }));
+        root.addView(forgetButton);
+        status = label(vault.has() ? "Trusted device locked" : "Not paired", 14);
         root.addView(status);
         requests = new LinearLayout(this);
         requests.setOrientation(LinearLayout.VERTICAL);
@@ -153,20 +169,23 @@ public final class MainActivity extends Activity {
     private void call(String base, String operation, JSONObject data, Done done, Runnable after) {
         if (busy || destroyed) return;
         busy = true; updateControls();
+        final int started = generation;
         network.execute(() -> {
             JSONObject result = null; Exception failure = null;
             try { result = request(base, operation, data); } catch (Exception e) { failure = e; }
             final JSONObject answer = result; final Exception error = failure;
             handler.post(() -> {
                 if (destroyed) return;
+                if (started != generation) { busy = false; updateControls(); return; }
                 try {
                     if (error != null) {
                         requests.removeAllViews();
                         if (error instanceof ApiError && (((ApiError)error).http == 401 || ((ApiError)error).http == 403))
                             clearDevice();
+                        if (validating) lockDevice();
                         status.setText("Request unavailable. Verify pairing, server and permissions.");
                     } else done.result(answer);
-                } catch (Exception e) { requests.removeAllViews(); status.setText("Invalid server response."); }
+                } catch (Exception e) { requests.removeAllViews(); if (validating) lockDevice(); status.setText("Invalid server response."); }
                 finally { busy = false; if (after != null) after.run(); updateControls(); }
             });
         });
@@ -191,6 +210,7 @@ public final class MainActivity extends Activity {
         call(origin, "poll", body(credential), result -> {
             requests.removeAllViews();
             JSONArray items = result.getJSONArray("requests");
+            validating = false;
             for (int i = 0; i < Math.min(items.length(), 10); i++) {
                 JSONObject item = items.getJSONObject(i);
                 String id = item.getString("id"), kind = item.getString("kind"), text = item.getString("payload");
@@ -206,7 +226,7 @@ public final class MainActivity extends Activity {
         }, null);
     }
     private void decide(String id, String kind, String reviewed, boolean accept) {
-        if (credential == null) return;
+        if (credential == null || validating) return;
         try {
             JSONObject data = body(credential).put("id", id).put("accept", accept);
             call(origin, "decide", data, result -> {
@@ -237,21 +257,73 @@ public final class MainActivity extends Activity {
         call(origin, "disconnect", body(credential),
             result -> status.setText("Device credential revoked."), this::clearDevice);
     }
-    private void clearDevice() {
+    private void lockDevice() {
+        generation++;
+        validating = false;
         credential = null; origin = null; code.setText(""); requests.removeAllViews(); accepted.removeAllViews();
+        status.setText(vault.has() ? "Trusted device locked" : "Not paired");
+        updateControls();
+    }
+    private void clearDevice() {
+        vault.clear();
+        lockDevice();
+    }
+    private void trust() {
+        if (credential == null || validating || vault.has() || !vault.available()) return;
+        final String savedOrigin = origin, savedCredential = credential;
+        busy = true; updateControls();
+        vault.save(savedOrigin, savedCredential, (ok, value) -> {
+            if (destroyed) return;
+            busy = false;
+            if (ok) {
+                lockDevice();
+                status.setText("Encrypted pairing saved. Unlock with biometrics.");
+            } else status.setText("Pairing not saved. Strong biometric authentication is required.");
+            updateControls();
+        });
+    }
+    private void unlock() {
+        if (!vault.has() || !vault.available()) return;
+        busy = true; updateControls();
+        vault.open((ok, value) -> {
+            if (destroyed) return;
+            busy = false;
+            if (!ok || !visible) {
+                status.setText("Unlock cancelled or unavailable. Forget local trust if biometrics changed.");
+                updateControls(); return;
+            }
+            try {
+                origin = origin(value.getString("origin"));
+                credential = value.getString("credential");
+                if (!credential.matches("[a-fA-F0-9-]{36}[.][a-fA-F0-9-]{36}[.][a-fA-F0-9-]{36}[.][a-f0-9]{64}")) throw new IllegalArgumentException();
+                validating = true;
+                status.setText("Verifying pairing with workspace...");
+                poll();
+            } catch (Exception e) { clearDevice(); status.setText("Saved pairing invalid. Pair again."); }
+            updateControls();
+        });
     }
     private void updateControls() {
-        pairButton.setEnabled(!busy && credential == null);
-        originField.setEnabled(!busy && credential == null); code.setEnabled(!busy && credential == null);
-        pollButton.setEnabled(!busy && credential != null);
-        disconnectButton.setEnabled(!busy && credential != null);
+        boolean saved = vault.has();
+        pairButton.setEnabled(!busy && credential == null && !saved);
+        originField.setEnabled(!busy && credential == null && !saved); code.setEnabled(!busy && credential == null && !saved);
+        pollButton.setEnabled(!busy && credential != null && !validating);
+        disconnectButton.setEnabled(!busy && credential != null && !validating);
+        trustButton.setEnabled(!busy && credential != null && !saved && !validating && vault.available());
+        unlockButton.setEnabled(!busy && credential == null && saved && vault.available());
+        lockButton.setEnabled(!busy && credential != null && saved);
+        forgetButton.setEnabled(!busy && saved);
     }
     @Override protected void onStart() { super.onStart(); visible = true; handler.post(tick); }
     @Override protected void onResume() {
         super.onResume(); visible = true; handler.removeCallbacks(tick); handler.post(tick);
     }
     @Override protected void onPause() { visible = false; handler.removeCallbacks(tick); super.onPause(); }
-    @Override protected void onStop() { visible = false; handler.removeCallbacks(tick); super.onStop(); }
+    @Override protected void onStop() {
+        visible = false; handler.removeCallbacks(tick);
+        if (vault.has() && credential != null) lockDevice();
+        super.onStop();
+    }
     @Override protected void onDestroy() {
         destroyed = true; credential = null; origin = null; handler.removeCallbacksAndMessages(null);
         network.shutdownNow(); super.onDestroy();
