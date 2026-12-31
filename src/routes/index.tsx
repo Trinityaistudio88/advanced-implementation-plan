@@ -226,7 +226,9 @@ function Home() {
           {live ? (
             <p className="mt-2 text-xs text-muted-foreground">
               {syncError
-                ? t("Conversation sync unavailable. Your latest server history could not be verified.")
+                ? t(
+                    "Conversation sync unavailable. Your latest server history could not be verified.",
+                  )
                 : t("Text chat is saved to your account. Delete it from conversation history.")}
             </p>
           ) : null}
@@ -267,7 +269,9 @@ function Home() {
         {live ? (
           <p className="mt-2 text-xs text-muted-foreground">
             {syncError
-              ? t("Conversation sync unavailable. Your latest server history could not be verified.")
+              ? t(
+                  "Conversation sync unavailable. Your latest server history could not be verified.",
+                )
               : t("Text chat is saved to your account. Delete it from conversation history.")}
           </p>
         ) : null}

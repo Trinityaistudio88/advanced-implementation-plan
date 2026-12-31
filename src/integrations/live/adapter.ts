@@ -290,7 +290,10 @@ async function syncHistory() {
   if (active) {
     try {
       const reply = await callApi(
-        "conversations?id=" + encodeURIComponent(active.id) + "&scope=" + encodeURIComponent(active.scope),
+        "conversations?id=" +
+          encodeURIComponent(active.id) +
+          "&scope=" +
+          encodeURIComponent(active.scope),
       );
       detail = fromServerConversation(reply.conversation);
       if (detail.id !== active.id || detail.scope !== active.scope)
@@ -302,7 +305,9 @@ async function syncHistory() {
     }
   }
   if (!unchanged()) return;
-  setState(reconcileHistory(summaries, snapshot.conversations, snapshot.activeConversationId, detail));
+  setState(
+    reconcileHistory(summaries, snapshot.conversations, snapshot.activeConversationId, detail),
+  );
 }
 
 const assistant: Services["assistant"] = {
