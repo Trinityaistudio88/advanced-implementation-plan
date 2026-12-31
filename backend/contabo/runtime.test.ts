@@ -846,7 +846,7 @@ test("personal intelligence review and focus do not expose hidden memory, busine
     second = await note(a, " morning   walk "),
     conflict = await note(a, "Evening walk");
   await note(a, "Morning walk", true, true);
-  await note(a, "Morning walk", false);
+  await expect(note(a, "Morning walk", false)).rejects.toThrow();
   await note(b, "Morning walk");
   const api = async (who: typeof a, suffix: string, body?: object) =>
     (await knowledge(db, request("/v1/knowledge" + suffix, body), who, "/v1/knowledge" + suffix))!;
