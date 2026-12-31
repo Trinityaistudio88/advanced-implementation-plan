@@ -61,7 +61,8 @@ export async function conversations(
         return row ? json("ok", 200, { conversation: row }) : json("not_found", 404);
       }
       if (nativeAccess) {
-        const rows = await tx`SELECT id,title,scope,updated_at FROM chat_conversations WHERE scope='personal' ORDER BY updated_at DESC,id LIMIT 20`;
+        const rows =
+          await tx`SELECT id,title,scope,updated_at FROM chat_conversations WHERE scope='personal' ORDER BY updated_at DESC,id LIMIT 20`;
         return json("ok", 200, { conversations: rows });
       }
       const rows = await tx`SELECT c.id,c.title,c.scope,c.updated_at,

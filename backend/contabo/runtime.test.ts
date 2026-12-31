@@ -1049,7 +1049,6 @@ test("personal intelligence review and focus do not expose hidden memory, busine
   expect((await api(basic, "/brief")).status).toBe(403);
 });
 
-
 test("native personal chat requires two explicit grants and never grants account or business access", async () => {
   const a = await fixture(),
     b = await fixture();
@@ -1097,7 +1096,12 @@ test("native personal chat requires two explicit grants and never grants account
   expect(native.chatEnabled).toBe(true);
   const credential = native.credential;
   const conversationId = crypto.randomUUID();
-  const input = { credential, conversationId, requestId: crypto.randomUUID(), prompt: "Native hello" };
+  const input = {
+    credential,
+    conversationId,
+    requestId: crypto.randomUUID(),
+    prompt: "Native hello",
+  };
   expect((await client("chat/send", { ...input, scope: "business" })).status).toBe(403);
   expect((await client("chat/send", input)).status).toBe(200);
   expect((await client("chat/send", input)).status).toBe(409);
@@ -1127,7 +1131,9 @@ test("native personal chat requires two explicit grants and never grants account
   ).toBe(200);
   const listed = await (await client("chat/list", { credential })).json();
   expect(listed.conversations.map((x: { id: string }) => x.id)).toEqual([conversationId]);
-  expect((await client("chat/detail", { credential, conversationId: businessId })).status).toBe(404);
+  expect((await client("chat/detail", { credential, conversationId: businessId })).status).toBe(
+    404,
+  );
   await db`UPDATE workspaces SET paused=true WHERE id=${a.workspace_id}`;
   expect((await client("chat/list", { credential })).status).toBe(403);
   await db`UPDATE workspaces SET paused=false WHERE id=${a.workspace_id}`;

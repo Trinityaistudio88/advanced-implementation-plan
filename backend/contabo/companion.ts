@@ -203,7 +203,8 @@ export async function companionClient(db: SQL, req: Request, path: string, infer
   if (path.includes("/chat/")) {
     // No account cookie, business scope, memory export, deletion or tool authority.
     const authorize = async (tx: SQL) => {
-      const [device] = await tx`SELECT d.id FROM companion_devices d JOIN sessions s ON s.id=d.session_id
+      const [device] =
+        await tx`SELECT d.id FROM companion_devices d JOIN sessions s ON s.id=d.session_id
         WHERE d.id=${id} AND d.credential_hash=${hash} AND d.chat_access AND d.paired_at IS NOT NULL
         AND d.platform IN ('android-native','ios-native') AND d.revoked_at IS NULL AND d.expires_at>now()
         AND s.revoked_at IS NULL AND s.expires_at>now() FOR SHARE OF s`;
@@ -278,7 +279,11 @@ export async function companionClient(db: SQL, req: Request, path: string, infer
         chat_access=chat_access AND ${body.nativeChatConsent === true && ["android-native", "ios-native"].includes(body.platform)}
         WHERE id=${id} AND paired_at IS NULL RETURNING expires_at,chat_access`;
       return r
-        ? json("paired", 200, { credential: token(who, id, value), expiresAt: r.expires_at, chatEnabled: r.chat_access })
+        ? json("paired", 200, {
+            credential: token(who, id, value),
+            expiresAt: r.expires_at,
+            chatEnabled: r.chat_access,
+          })
         : json("invalid_pairing", 409);
     }
     if (!d.paired_at) return json("invalid_credential", 401);
