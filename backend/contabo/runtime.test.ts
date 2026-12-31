@@ -527,7 +527,8 @@ test("paired companion uses one-time codes, rotates credentials, isolates tenant
   expect((await client("decide", { credential, id, accept: true })).status).toBe(200);
   expect((await client("decide", { credential, id, accept: true })).status).toBe(409);
   await scoped(db, a, async (tx) => {
-    const rows = await tx`SELECT title,body,scope FROM workspace_notifications WHERE source_key=${"companion:decision:" + id}`;
+    const rows =
+      await tx`SELECT title,body,scope FROM workspace_notifications WHERE source_key=${"companion:decision:" + id}`;
     expect(rows).toHaveLength(1);
     expect(rows[0].title).toBe("Device request accepted");
     expect(rows[0].scope).toBe("personal");
@@ -535,7 +536,8 @@ test("paired companion uses one-time codes, rotates credentials, isolates tenant
     expect(rows[0].body).not.toContain(credential);
   });
   await scoped(db, b, async (tx) => {
-    const rows = await tx`SELECT id FROM workspace_notifications WHERE source_key=${"companion:decision:" + id}`;
+    const rows =
+      await tx`SELECT id FROM workspace_notifications WHERE source_key=${"companion:decision:" + id}`;
     expect(rows).toHaveLength(0);
   });
   const declined = await control(owner, "/send", {
@@ -545,7 +547,8 @@ test("paired companion uses one-time codes, rotates credentials, isolates tenant
   const declinedId = (await declined.json()).id;
   expect((await client("decide", { credential, id: declinedId, accept: false })).status).toBe(200);
   await scoped(db, a, async (tx) => {
-    const [notice] = await tx`SELECT title FROM workspace_notifications WHERE source_key=${"companion:decision:" + declinedId}`;
+    const [notice] =
+      await tx`SELECT title FROM workspace_notifications WHERE source_key=${"companion:decision:" + declinedId}`;
     expect(notice.title).toBe("Device request declined");
   });
   await db`UPDATE workspaces SET paused=true WHERE id=${a.workspace_id}`;
@@ -814,7 +817,8 @@ test("visual companion enforces local image consent, device binding, single-use 
   expect((await share(id)).status).toBe(200);
   expect((await share(id)).status).toBe(409);
   await scoped(db, a, async (tx) => {
-    const rows = await tx`SELECT title,body FROM workspace_notifications WHERE source_key=${"companion:decision:" + id}`;
+    const rows =
+      await tx`SELECT title,body FROM workspace_notifications WHERE source_key=${"companion:decision:" + id}`;
     expect(rows).toHaveLength(1);
     expect(rows[0].title).toBe("Device request accepted");
     expect(rows[0].body).not.toContain(image.data);
