@@ -1,3 +1,4 @@
+import type { DocumentPassage } from "@/domain/document-passage";
 import { callApi } from "@/integrations/api";
 export type KnowledgeNote = { id: string; content: string; created_at: string };
 export type KnowledgeEdge = {
@@ -21,6 +22,8 @@ export type Brief = {
   approvals: { id: string; title: string; created_at: string }[];
 };
 export const knowledgeService = {
+  documents: (q: string): Promise<{ results: DocumentPassage[] }> =>
+    callApi("knowledge/documents", { q }),
   load: (): Promise<{ notes: KnowledgeNote[]; edges: KnowledgeEdge[] }> => callApi("knowledge"),
   brief: (): Promise<Brief> => callApi("knowledge/brief"),
   link: (sourceId: string, targetId: string, relation: string) =>

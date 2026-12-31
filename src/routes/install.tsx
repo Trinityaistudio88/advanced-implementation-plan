@@ -3,6 +3,7 @@ import { ShieldCheck } from "lucide-react";
 import { PageHeader, Pill, Section } from "@/design-system/ui";
 import { useI18n } from "@/i18n";
 import { Devices } from "@/security/Devices";
+import { InstallPrompt } from "@/security/InstallPrompt";
 import { DeviceReadiness } from "@/security/DeviceReadiness";
 import { LiveSessions } from "@/integrations/LiveSessions";
 import { useLive } from "@/store/store";
@@ -83,6 +84,7 @@ function Install() {
           "Capabilities are described as available only once they are built and verified on that kind of device.",
         )}
       />
+      <InstallPrompt />
       {PLATFORMS.map((platform) => (
         <Section key={platform.name} title={t(platform.name)}>
           <ul className="grid gap-3 sm:grid-cols-2">
@@ -100,6 +102,21 @@ function Install() {
           </ul>
         </Section>
       ))}
+      <Section title={t("Desktop companion")}>
+        <p className="text-sm text-muted-foreground">
+          {t(
+            "Desktop qualification builds are unsigned and for authorized testers only. They require physical-device certification before customer distribution.",
+          )}
+        </p>
+        <a
+          className="text-sm underline"
+          href="https://github.com/Trinityaistudio88/advanced-implementation-plan/actions/workflows/desktop-companion.yml"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          {t("View desktop qualification builds")}
+        </a>
+      </Section>
       <Section title={t("Staying safe")}>
         <ul className="grid gap-2">
           {SAFETY.map((line) => (

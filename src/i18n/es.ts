@@ -2709,4 +2709,29 @@ export const es: Record<string, string> = {
   "Exact duplicate candidate": "Posible duplicado exacto",
   "Related note candidate": "Posible nota relacionada",
   "Use as relationship target": "Usar como destino de la relación",
+
+  "Search workspace documents": "Buscar documentos del espacio",
+  "Find exact passages in current workspace documents. Choose one to send with your next AI request.":
+    "Encuentra fragmentos exactos en documentos vigentes del espacio. Selecciona uno para enviarlo con tu próxima solicitud de IA.",
+  "Document search unavailable": "Búsqueda de documentos no disponible",
+  "Selected document passage": "Fragmento de documento seleccionado",
+  Character: "Carácter",
+  "Remove passage": "Quitar fragmento",
+  "No matching document passages": "No hay fragmentos coincidentes",
+  "Partial concept match": "Coincidencia conceptual parcial",
+  "Select document passage": "Seleccionar fragmento de documento",
+  "Install on this device": "Instalar en este dispositivo",
+  "Running in installed app mode or installation reported by browser.":
+    "Ejecutándose en modo instalado o instalación notificada por el navegador.",
+  "Open browser install prompt": "Abrir aviso de instalación del navegador",
+  "Use your browser’s Add to Home Screen or Install app menu if available. Safari uses Share.":
+    "Usa el menú Añadir a pantalla de inicio o Instalar aplicación si está disponible. Safari usa Compartir.",
+  "Installation requested. Check your device home screen.":
+    "Instalación solicitada. Revisa la pantalla de inicio de tu dispositivo.",
+  "Installation dismissed": "Instalación cancelada",
+  "Install prompt unavailable": "Aviso de instalación no disponible",
+  "Desktop companion": "Compañero de escritorio",
+  "Desktop qualification builds are unsigned and for authorized testers only. They require physical-device certification before customer distribution.":
+    "Las compilaciones de prueba de escritorio no están firmadas y son solo para evaluadores autorizados. Requieren certificación en dispositivos físicos antes de distribuirlas a clientes.",
+  "View desktop qualification builds": "Ver compilaciones de prueba de escritorio",
 };

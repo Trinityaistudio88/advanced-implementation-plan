@@ -1,0 +1,39 @@
+name: JARVIS desktop companion packages
+on:
+  pull_request:
+    paths:
+      - 'scripts/companion.ts'
+      - '.github/workflows/desktop-companion.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.9
+      - name: Build and smoke test Linux x64 companion
+        run: |
+          mkdir -p dist-companion
+          bun build scripts/companion.ts --compile --target=bun-linux-x64 --outfile dist-companion/jarvis-linux-x64
+          dist-companion/jarvis-linux-x64 --self-test
+          dist-companion/jarvis-linux-x64 --version
+      - name: Cross-compile supported desktop targets
+        run: |
+          bun build scripts/companion.ts --compile --target=bun-windows-x64 --outfile dist-companion/jarvis-windows-x64.exe
+          bun build scripts/companion.ts --compile --target=bun-darwin-x64 --outfile dist-companion/jarvis-macos-x64
+          bun build scripts/companion.ts --compile --target=bun-darwin-arm64 --outfile dist-companion/jarvis-macos-arm64
+          bun build scripts/companion.ts --compile --target=bun-linux-arm64 --outfile dist-companion/jarvis-linux-arm64
+          cd dist-companion
+          sha256sum jarvis-* > SHA256SUMS
+          printf '%s\n' 'Unsigned CI test builds, not customer releases. Only Linux x64 offline smoke-tested. Verify hashes and qualify on physical devices before distribution.' > README.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jarvis-desktop-unsigned-qualification
+          path: dist-companion/
+          retention-days: 7
+          if-no-files-found: error

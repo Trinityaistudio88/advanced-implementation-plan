@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { LiveDocumentSearch } from "./LiveDocumentSearch";
+import type { DocumentPassage } from "@/domain/document-passage";
 import { LiveComposerTools } from "./LiveComposerTools";
 import { LiveVoice } from "./LiveVoice";
 import { LiveSupport } from "./LiveSupport";
@@ -64,6 +66,7 @@ export function LiveWorkspace({
   const [scope, setScope] = useState("personal");
   const [due, setDue] = useState("");
   const [question, setQuestion] = useState("");
+  const [passage, setPassage] = useState<DocumentPassage | null>(null);
   const [document, setDocument] = useState<{ name: string; text: string } | null>(null);
   const [image, setImage] = useState<ImageInput | null>(null);
   const [answer, setAnswer] = useState("");
@@ -180,6 +183,7 @@ export function LiveWorkspace({
                 setAnswer("");
                 setMemoryIds([]);
                 setDocument(null);
+                setPassage(null);
                 setImage(null);
                 silence();
                 setApiKey("");
@@ -204,6 +208,7 @@ export function LiveWorkspace({
                 setMemories([]);
                 setMemoryIds([]);
                 setDocument(null);
+                setPassage(null);
                 setImage(null);
                 setApiKey("");
                 setProviderConsent(false);
@@ -712,10 +717,23 @@ export function LiveWorkspace({
                     onChange={(e) => setQuestion(e.target.value)}
                     maxLength={6000}
                   />
+                  {tier && hasFeature(tier, "memory.advanced") && (
+                    <LiveDocumentSearch
+                      selected={passage}
+                      disabled={busy}
+                      onSelect={(value) => {
+                        setPassage(value);
+                        if (value) setDocument(null);
+                      }}
+                    />
+                  )}
                   <LiveComposerTools
                     busy={busy}
                     document={document}
-                    onDocument={setDocument}
+                    onDocument={(value) => {
+                      setDocument(value);
+                      if (value) setPassage(null);
+                    }}
                     image={image}
                     onImage={setImage}
                     onTranscript={(transcript) => {
@@ -747,10 +765,19 @@ export function LiveWorkspace({
                           modelId: model,
                           memoryIds,
                           documentText: document?.text ?? "",
+                          documentRef: passage
+                            ? {
+                                artifactId: passage.id,
+                                version: passage.version,
+                                start: passage.start,
+                                consent: true,
+                              }
+                            : null,
                           image,
                         });
                         setAnswer(r.text);
                         setDocument(null);
+                        setPassage(null);
                         setImage(null);
                         setMemoryIds([]);
                       })
