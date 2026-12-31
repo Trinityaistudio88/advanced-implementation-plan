@@ -29,7 +29,7 @@ import javax.net.ssl.HttpsURLConnection;
 public final class MainActivity extends Activity {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final ExecutorService network = Executors.newSingleThreadExecutor();
-    private LinearLayout root, requests;
+    private LinearLayout root, requests, accepted;
     private EditText originField, code;
     private Button pairButton, pollButton, disconnectButton;
     private TextView status;
@@ -82,6 +82,11 @@ public final class MainActivity extends Activity {
         requests = new LinearLayout(this);
         requests.setOrientation(LinearLayout.VERTICAL);
         root.addView(requests);
+        // Polling rebuilds the pending list only. The server erases accepted content, so this
+        // is the one remaining copy and must survive until the next acceptance or disconnect.
+        accepted = new LinearLayout(this);
+        accepted.setOrientation(LinearLayout.VERTICAL);
+        root.addView(accepted);
         updateControls();
     }
     private int dp(int n) { return Math.round(n * getResources().getDisplayMetrics().density); }
@@ -210,15 +215,17 @@ public final class MainActivity extends Activity {
                 JSONObject item = result.getJSONObject("request");
                 if (!id.equals(item.getString("id")) || !kind.equals(item.getString("kind")) ||
                     !reviewed.equals(item.getString("payload"))) throw new IllegalArgumentException();
+                accepted.removeAllViews();
                 status.setText("Accepted locally. Choose whether to use this content.");
-                requests.addView(label(reviewed, 16));
+                accepted.addView(label("Last accepted", 20));
+                accepted.addView(label(reviewed, 16));
                 if (kind.equals("link")) {
                     URI link = https(reviewed, false);
-                    requests.addView(button("Open reviewed HTTPS link", () -> {
+                    accepted.addView(button("Open reviewed HTTPS link", () -> {
                         try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(link.toASCIIString()))); }
                         catch (Exception e) { status.setText("No browser available."); }
                     }));
-                } else requests.addView(button("Share reviewed note", () -> {
+                } else accepted.addView(button("Share reviewed note", () -> {
                     Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, reviewed);
                     startActivity(Intent.createChooser(send, "Share note"));
                 }));
@@ -231,7 +238,7 @@ public final class MainActivity extends Activity {
             result -> status.setText("Device credential revoked."), this::clearDevice);
     }
     private void clearDevice() {
-        credential = null; origin = null; code.setText(""); requests.removeAllViews();
+        credential = null; origin = null; code.setText(""); requests.removeAllViews(); accepted.removeAllViews();
     }
     private void updateControls() {
         pairButton.setEnabled(!busy && credential == null);
