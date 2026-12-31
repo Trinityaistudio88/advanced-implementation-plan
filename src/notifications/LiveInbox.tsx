@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { foregroundRefresh } from "@/integrations/foreground-refresh";
 import { Link } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
 import { PageHeader, Pill, Section, StateView, Surface } from "@/design-system/ui";
@@ -44,13 +45,10 @@ function ScopedInbox({ scope }: { scope: OperationScope }) {
         }
       }
     };
-    void refresh();
-    const timer = window.setInterval(() => {
-      if (!document.hidden) void refresh();
-    }, 30000);
+    const stop = foregroundRefresh(refresh);
     return () => {
       active = false;
-      window.clearInterval(timer);
+      stop();
     };
   }, [scope, revision]);
   const mutate = async (fn: () => Promise<void>) => {

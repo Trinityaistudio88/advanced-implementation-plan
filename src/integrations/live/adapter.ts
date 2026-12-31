@@ -6,6 +6,7 @@ import { disablePush } from "../push";
 import { parseSafetyCommand, type SafetyCommand } from "@/domain/safety-commands";
 import { toast } from "sonner";
 import { activeScope } from "@/domain/context";
+import { reconcileHistory } from "@/domain/conversation-sync";
 import {
   PERSONAL_SCOPE,
   type Conversation,
@@ -265,21 +266,59 @@ function refreshConversation(id: string, scope: string) {
   });
 }
 
+let historyFlight: Promise<void> | null = null;
+
+async function syncHistory() {
+  const snapshot = getState();
+  if (!isLive() || !snapshot.signedIn || snapshot.pulse === "processing") return;
+  const unchanged = () => {
+    const now = getState();
+    return (
+      isLive() &&
+      now.signedIn &&
+      now.customer === snapshot.customer &&
+      now.conversations === snapshot.conversations &&
+      now.activeConversationId === snapshot.activeConversationId &&
+      now.pulse !== "processing"
+    );
+  };
+  const result = await callApi("conversations");
+  if (!unchanged()) return;
+  let summaries = (result.conversations as ServerConversation[]).map(fromServerConversation);
+  let detail: Conversation | null = null;
+  const active = summaries.find((row) => row.id === snapshot.activeConversationId);
+  if (active) {
+    try {
+      const reply = await callApi(
+        "conversations?id=" +
+          encodeURIComponent(active.id) +
+          "&scope=" +
+          encodeURIComponent(active.scope),
+      );
+      detail = fromServerConversation(reply.conversation);
+      if (detail.id !== active.id || detail.scope !== active.scope)
+        throw new Error("invalid_conversation");
+    } catch (error) {
+      if (!(error instanceof Error) || error.message !== "not_found") throw error;
+      // A different device can delete the conversation between list and detail reads.
+      summaries = summaries.filter((row) => row.id !== active.id);
+    }
+  }
+  if (!unchanged()) return;
+  setState(
+    reconcileHistory(summaries, snapshot.conversations, snapshot.activeConversationId, detail),
+  );
+}
+
 const assistant: Services["assistant"] = {
   ...demoServices.assistant,
-  async refreshHistory() {
-    if (getState().pulse === "processing") return;
-    const result = await callApi("conversations");
-    setState((s) => ({
-      conversations: [
-        ...(result.conversations as ServerConversation[]).map((row) =>
-          s.activeConversationId === row.id
-            ? (s.conversations.find((c) => c.id === row.id) ?? fromServerConversation(row))
-            : fromServerConversation(row),
-        ),
-        ...s.conversations.filter((c) => !c.messages.length),
-      ],
-    }));
+  refreshHistory() {
+    if (!historyFlight) {
+      historyFlight = syncHistory().finally(() => {
+        historyFlight = null;
+      });
+    }
+    return historyFlight;
   },
   async searchWorkspace(query, scope) {
     const result = await callApi("search", { q: query, scope });

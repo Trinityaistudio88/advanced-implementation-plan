@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { foregroundRefresh } from "@/integrations/foreground-refresh";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowLeft, ArrowRight, History, MessageSquarePlus, Trash2 } from "lucide-react";
 import { Composer } from "@/assistant/Composer";
@@ -74,6 +75,23 @@ function Home() {
   const greeting = useGreeting();
   const { send, stop, busy, streaming } = useAssistant();
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [syncError, setSyncError] = useState(false);
+  useEffect(() => {
+    if (!live || busy) return;
+    let active = true;
+    const stop = foregroundRefresh(async () => {
+      try {
+        await services.assistant.refreshHistory?.();
+        if (active) setSyncError(false);
+      } catch {
+        if (active) setSyncError(true);
+      }
+    });
+    return () => {
+      active = false;
+      stop();
+    };
+  }, [live, busy]);
 
   const assistant = useApp((s) => s.assistant);
   const pulse = useApp((s) => s.pulse);
@@ -207,7 +225,11 @@ function Home() {
           <Composer busy={busy} onSend={(text, files) => void send(text, files)} onStop={stop} />
           {live ? (
             <p className="mt-2 text-xs text-muted-foreground">
-              {t("Text chat is saved to your account. Delete it from conversation history.")}
+              {syncError
+                ? t(
+                    "Conversation sync unavailable. Your latest server history could not be verified.",
+                  )
+                : t("Text chat is saved to your account. Delete it from conversation history.")}
             </p>
           ) : null}
         </div>
@@ -246,7 +268,11 @@ function Home() {
         <Composer busy={busy} onSend={(text, files) => void send(text, files)} onStop={stop} />
         {live ? (
           <p className="mt-2 text-xs text-muted-foreground">
-            {t("Text chat is saved to your account. Delete it from conversation history.")}
+            {syncError
+              ? t(
+                  "Conversation sync unavailable. Your latest server history could not be verified.",
+                )
+              : t("Text chat is saved to your account. Delete it from conversation history.")}
           </p>
         ) : null}
       </div>
