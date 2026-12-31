@@ -3,6 +3,8 @@
  * src/test/i18n.test.ts fails when an interface string is missing here.
  */
 export const es: Record<string, string> = {
+  "Conversation sync unavailable. Your latest server history could not be verified.":
+    "Sincronización de conversaciones no disponible. No se pudo verificar el historial más reciente del servidor.",
   Revoked: "Revocado",
   "Device credential revoked": "Credencial del dispositivo revocada",
   "Disconnect and revoke": "Desconectar y revocar",

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { foregroundRefresh } from "@/integrations/foreground-refresh";
 import { Link } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
 import { PageHeader, Pill, StateView } from "@/design-system/ui";
@@ -24,16 +25,23 @@ function ScopedActivity({ scope }: { scope: OperationScope }) {
     let active = true;
     setRows(null);
     setError(false);
-    void liveInbox.activity(scope).then(
-      (data) => {
-        if (active) setRows(projectActivity(data));
-      },
-      () => {
-        if (active) setError(true);
-      },
-    );
+    const stop = foregroundRefresh(async () => {
+      try {
+        const data = await liveInbox.activity(scope);
+        if (active) {
+          setRows(projectActivity(data));
+          setError(false);
+        }
+      } catch {
+        if (active) {
+          setRows(null);
+          setError(true);
+        }
+      }
+    });
     return () => {
       active = false;
+      stop();
     };
   }, [scope, revision]);
   const label = (kind: HistoryEntry["kind"]) => {
