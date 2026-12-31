@@ -65,6 +65,25 @@ export async function knowledge(db: SQL, req: Request, who: OperationIdentity, p
       const [r] = await tx`DELETE FROM knowledge_relations WHERE id=${body.id} RETURNING id`;
       return r ? json("deleted") : json("not_found", 404);
     }
+    if (path === "/v1/knowledge/suggest" && uuid(body?.sourceId)) {
+      const [source] =
+        await tx`SELECT id,content FROM memory_records WHERE id=${body.sourceId} AND consent AND NOT sensitive AND scope='personal' AND workflow_id IS NULL`;
+      if (!source) return json("not_found", 404);
+      const { expanded } = conceptSearch(source.content.slice(0, 1000));
+      const any = expanded.replaceAll(" & ", " | ");
+      await tx`SET LOCAL statement_timeout='4s'`;
+      const results = await tx`WITH candidates AS (
+        SELECT m.id,m.content,
+          lower(btrim(m.content))=lower(btrim(${source.content})) AS duplicate,
+          ts_rank(to_tsvector('english',translate(lower(m.content),'áéíóúüñ','aeiouun')) ||
+            to_tsvector('spanish',translate(lower(m.content),'áéíóúüñ','aeiouun')),
+            to_tsquery('english',${any}) || to_tsquery('spanish',${any})) AS rank
+        FROM memory_records m WHERE m.id<>${source.id} AND m.consent AND NOT m.sensitive AND m.scope='personal' AND m.workflow_id IS NULL
+          AND NOT EXISTS(SELECT 1 FROM knowledge_relations r WHERE (r.source_id=${source.id} AND r.target_id=m.id) OR (r.target_id=${source.id} AND r.source_id=m.id))
+      ) SELECT id,left(content,1200) AS excerpt,CASE WHEN duplicate THEN 'duplicate' ELSE 'related' END AS reason
+        FROM candidates WHERE duplicate OR rank>0 ORDER BY duplicate DESC,rank DESC,id LIMIT 10`;
+      return json("ok", 200, { results });
+    }
     if (path === "/v1/knowledge/retrieve") {
       const q = typeof body?.q === "string" ? body.q.trim().toLowerCase() : "";
       if (q.length < 2 || q.length > 100) return json("invalid_search", 400);

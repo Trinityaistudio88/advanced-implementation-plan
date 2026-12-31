@@ -1,3 +1,4 @@
+import { validImage } from "../../src/domain/media";
 import type { SQL } from "bun";
 import { hashActivationToken } from "../../src/server/activation.server";
 import { scoped } from "./gateway";
@@ -34,7 +35,7 @@ function parseToken(value: unknown) {
 }
 export function companionPayload(kind: unknown, value: unknown) {
   if (typeof value !== "string" || !value.trim() || value.length > 2000) return null;
-  if (kind === "note") return value.trim();
+  if (kind === "note" || kind === "visual") return value.trim();
   if (kind !== "link") return null;
   try {
     const url = new URL(value.trim());
@@ -50,6 +51,16 @@ export function companionPayload(kind: unknown, value: unknown) {
     return null;
   }
 }
+/** Workspace-scoped retention sweep. Called by scheduler even when paused or unlicensed. */
+export async function scrubCompanion(tx: SQL) {
+  await tx`UPDATE companion_requests r SET payload='[redacted]',image_data=NULL,image_expires_at=NULL
+    WHERE (r.payload<>'[redacted]' OR r.image_data IS NOT NULL)
+      AND (r.status IN ('cancelled','declined') OR (r.status='accepted' AND r.image_data IS NULL) OR r.expires_at<=now() AND r.status='pending'
+        OR r.image_expires_at<=now()
+        OR EXISTS(SELECT 1 FROM companion_devices d JOIN sessions s ON s.id=d.session_id
+          WHERE d.id=r.device_id AND (d.revoked_at IS NOT NULL OR d.expires_at<=now() OR s.revoked_at IS NOT NULL OR s.expires_at<=now())))`;
+}
+
 /** Owner management, including revocation during pause. Credentials never appear in lists. */
 export async function companion(db: SQL, req: Request, who: OperationIdentity, path: string) {
   if (!path.startsWith("/v1/companion/owner")) return null;
@@ -57,13 +68,14 @@ export async function companion(db: SQL, req: Request, who: OperationIdentity, p
   return scoped(db, who, async (tx) => {
     const w = await lockWorkspace(tx, who);
     if (!w) return json("not_authorized", 403);
+    await scrubCompanion(tx);
     if (path === "/v1/companion/owner" && req.method === "GET") {
       const devices =
         await tx`SELECT d.id,d.label,d.platform,d.paired_at,d.last_seen_at,d.revoked_at,d.expires_at,
         (d.revoked_at IS NULL AND d.expires_at>now() AND s.revoked_at IS NULL AND s.expires_at>now()) AS active
         FROM companion_devices d JOIN sessions s ON s.id=d.session_id ORDER BY d.created_at DESC LIMIT 50`;
       const requests =
-        await tx`SELECT id,device_id,kind,CASE WHEN status='pending' AND expires_at<=now() THEN 'expired' ELSE status END AS status,created_at,decided_at FROM companion_requests ORDER BY created_at DESC LIMIT 50`;
+        await tx`SELECT id,device_id,kind,CASE WHEN status='pending' AND expires_at<=now() THEN 'expired' ELSE status END AS status,created_at,decided_at,(image_data IS NOT NULL AND image_expires_at>now()) AS image_available FROM companion_requests ORDER BY created_at DESC LIMIT 50`;
       return json("ok", 200, { devices, requests });
     }
     if (req.method !== "POST") return json("method_not_allowed", 405);
@@ -71,12 +83,13 @@ export async function companion(db: SQL, req: Request, who: OperationIdentity, p
       const [r] =
         await tx`UPDATE companion_devices SET revoked_at=now() WHERE id=${body.id} AND revoked_at IS NULL RETURNING id`;
       if (!r) return json("not_found", 404);
-      await tx`UPDATE companion_requests SET status='cancelled',decided_at=now() WHERE device_id=${body.id} AND status='pending'`;
+      await tx`UPDATE companion_requests SET status='cancelled',decided_at=now(),payload='[redacted]' WHERE device_id=${body.id} AND status='pending'`;
+      await scrubCompanion(tx);
       return json("revoked");
     }
     if (path === "/v1/companion/owner/cancel" && uuid(body?.id)) {
       const [r] =
-        await tx`UPDATE companion_requests SET status='cancelled',decided_at=now() WHERE id=${body.id} AND status='pending' RETURNING id`;
+        await tx`UPDATE companion_requests SET status='cancelled',decided_at=now(),payload='[redacted]' WHERE id=${body.id} AND status='pending' RETURNING id`;
       return r ? json("cancelled") : json("not_found", 404);
     }
     if (!w.tier || w.paused) return json("not_authorized", 403);
@@ -100,13 +113,32 @@ export async function companion(db: SQL, req: Request, who: OperationIdentity, p
         expiresAt: d.expires_at,
       });
     }
+    if (path === "/v1/companion/owner/visual" && uuid(body?.id) && body?.consent === true) {
+      // Reveal once and clear the stored image in the same transaction. No URL or logs contain it.
+      const [receipt] = await tx`WITH candidate AS (
+        SELECT id,image_data FROM companion_requests WHERE id=${body.id} AND kind='visual'
+          AND image_data IS NOT NULL AND image_expires_at>now() FOR UPDATE
+      ) UPDATE companion_requests r SET image_data=NULL,image_expires_at=NULL
+        FROM candidate c WHERE r.id=c.id RETURNING c.image_data`;
+      return receipt
+        ? json("ok", 200, { image: { mediaType: "image/jpeg", data: receipt.image_data } })
+        : json("not_found", 404);
+    }
+    if (path === "/v1/companion/owner/visual/discard" && uuid(body?.id)) {
+      const [r] =
+        await tx`UPDATE companion_requests SET image_data=NULL,image_expires_at=NULL WHERE id=${body.id} AND image_data IS NOT NULL RETURNING id`;
+      return r ? json("discarded") : json("not_found", 404);
+    }
     if (path === "/v1/companion/owner/send") {
       const payload = companionPayload(body?.kind, body?.payload);
       if (!payload || !uuid(body?.deviceId) || !uuid(body?.requestId) || body?.consent !== true)
         return json("invalid_request", 400);
-      const [d] = await tx`SELECT d.id FROM companion_devices d JOIN sessions s ON s.id=d.session_id
+      const [d] =
+        await tx`SELECT d.id,d.platform FROM companion_devices d JOIN sessions s ON s.id=d.session_id
         WHERE d.id=${body.deviceId} AND d.paired_at IS NOT NULL AND d.revoked_at IS NULL AND d.expires_at>now() AND s.revoked_at IS NULL AND s.expires_at>now()`;
       if (!d) return json("device_unavailable", 404);
+      if (body.kind === "visual" && !["mobile-web", "desktop-web"].includes(d.platform))
+        return json("unsupported_capability", 403);
       const [quota] =
         await tx`SELECT count(*)::int AS n FROM companion_requests WHERE created_at>now()-interval '1 day'`;
       if (quota.n >= 100) return json("request_limit", 429);
@@ -165,6 +197,7 @@ export async function companionClient(db: SQL, req: Request, path: string) {
         : json("invalid_pairing", 409);
     }
     if (!d.paired_at) return json("invalid_credential", 401);
+    await scrubCompanion(tx);
     if (path.endsWith("/poll")) {
       await tx`UPDATE companion_devices SET last_seen_at=now() WHERE id=${id}`;
       const requests =
@@ -172,11 +205,22 @@ export async function companionClient(db: SQL, req: Request, path: string) {
       return json("ok", 200, { requests });
     }
     if (!uuid(body?.id) || typeof body?.accept !== "boolean") return json("invalid_decision", 400);
-    const [r] =
-      await tx`UPDATE companion_requests SET status=${body.accept ? "accepted" : "declined"},decided_at=now()
-      WHERE id=${body.id} AND device_id=${id} AND status='pending' AND expires_at>now() RETURNING id,kind,payload`;
-    return r
-      ? json(body.accept ? "accepted" : "declined", 200, body.accept ? { request: r } : {})
-      : json("request_unavailable", 409);
+    const [pending] =
+      await tx`SELECT id,kind,payload FROM companion_requests WHERE id=${body.id} AND device_id=${id} AND status='pending' AND expires_at>now() FOR UPDATE`;
+    if (!pending) return json("request_unavailable", 409);
+    const image = body?.image;
+    if (pending.kind === "visual" && body.accept) {
+      if (body.visualConsent !== true || !validImage(image) || image.mediaType !== "image/jpeg")
+        return json("invalid_image", 400);
+      await tx`UPDATE companion_requests SET status='accepted',decided_at=now(),payload='[redacted]',image_data=${image.data},image_expires_at=now()+interval '10 minutes' WHERE id=${pending.id}`;
+      return json("accepted", 200);
+    }
+    if (image !== undefined) return json("invalid_image", 400);
+    await tx`UPDATE companion_requests SET status=${body.accept ? "accepted" : "declined"},decided_at=now(),payload='[redacted]' WHERE id=${pending.id}`;
+    return json(
+      body.accept ? "accepted" : "declined",
+      200,
+      body.accept ? { request: pending } : {},
+    );
   });
 }

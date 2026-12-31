@@ -1,4 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { acceptsScreenshot, readImage, watchScreen } from "./attachments";
+import type { ImageInput } from "@/domain/media";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -10,6 +12,119 @@ import {
   type IncomingRequest,
 } from "@/services/live-companion";
 
+/** The browser picker is opened only by a local gesture; image is re-encoded and previewed before upload. */
+function VisualReply({
+  onShare,
+  disabled,
+}: {
+  onShare: (image: ImageInput) => void;
+  disabled: boolean;
+}) {
+  const { t } = useI18n();
+  const [image, setImage] = useState<ImageInput | null>(null);
+  const [working, setWorking] = useState(false);
+  const [error, setError] = useState(false);
+  const controller = useRef<AbortController | null>(null);
+  useEffect(
+    () => () => {
+      controller.current?.abort();
+    },
+    [],
+  );
+  async function choose(file: File) {
+    setError(false);
+    setImage(null);
+    setWorking(true);
+    try {
+      if (!acceptsScreenshot(file)) throw new Error("invalid_image");
+      setImage(await readImage(file));
+    } catch {
+      setError(true);
+    } finally {
+      setWorking(false);
+    }
+  }
+  async function capture() {
+    setError(false);
+    setImage(null);
+    setWorking(true);
+    const abort = new AbortController();
+    controller.current = abort;
+    try {
+      let frame: Blob | null = null;
+      await watchScreen({
+        limit: 1,
+        signal: abort.signal,
+        onFrame: (b) => {
+          frame = b;
+        },
+      });
+      if (frame && !abort.signal.aborted) {
+        setImage(await readImage(new File([frame], "screen.png", { type: "image/png" })));
+      }
+    } catch {
+      if (!abort.signal.aborted) setError(true);
+    } finally {
+      setWorking(false);
+    }
+  }
+  return (
+    <div className="grid gap-2">
+      <p className="text-xs text-muted-foreground">
+        {t(
+          "Choose only an image you want to share. Review it before sending; no screen is recorded.",
+        )}
+      </p>
+      <Input
+        type="file"
+        accept="image/png,image/jpeg,image/webp"
+        aria-label={t("Choose screenshot")}
+        disabled={disabled || working}
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) void choose(f);
+          e.target.value = "";
+        }}
+      />
+      {typeof navigator !== "undefined" &&
+        typeof navigator.mediaDevices?.getDisplayMedia === "function" && (
+          <Button variant="outline" disabled={disabled || working} onClick={() => void capture()}>
+            {t("Capture one screen image")}
+          </Button>
+        )}
+      {working && (
+        <Button variant="outline" onClick={() => controller.current?.abort()}>
+          {t("Stop capture")}
+        </Button>
+      )}
+      {error && <p role="alert">{t("Image unavailable or too large")}</p>}
+      {image && (
+        <>
+          <img
+            className="max-h-64 w-full object-contain rounded border"
+            src={"data:image/jpeg;base64," + image.data}
+            alt={t("Image preview before sharing")}
+          />
+          <div className="flex gap-2">
+            <Button
+              disabled={disabled || working}
+              onClick={() => {
+                if (window.confirm(t("Share this exact image with your paired workspace?")))
+                  onShare(image);
+              }}
+            >
+              {t("Share reviewed image")}
+            </Button>
+            <Button variant="outline" disabled={disabled} onClick={() => setImage(null)}>
+              {t("Discard image")}
+            </Button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
 export function LiveCompanion({ paused = false }: { paused?: boolean }) {
   const { t } = useI18n();
   const [devices, setDevices] = useState<CompanionDevice[]>([]);
@@ -17,13 +132,15 @@ export function LiveCompanion({ paused = false }: { paused?: boolean }) {
   const [label, setLabel] = useState("");
   const [pairing, setPairing] = useState<{ pairingCode: string; expiresAt: string } | null>(null);
   const [deviceId, setDeviceId] = useState("");
-  const [kind, setKind] = useState<"note" | "link">("note");
+  const [kind, setKind] = useState<"note" | "link" | "visual">("note");
   const [payload, setPayload] = useState("");
   const [code, setCode] = useState("");
   const [platform, setPlatform] = useState<"mobile-web" | "desktop-web">("mobile-web");
   const [credential, setCredential] = useState("");
   const [incoming, setIncoming] = useState<IncomingRequest[]>([]);
   const [accepted, setAccepted] = useState<IncomingRequest | null>(null);
+  const [watch, setWatch] = useState(false);
+  const [receipt, setReceipt] = useState<ImageInput | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -51,6 +168,8 @@ export function LiveCompanion({ paused = false }: { paused?: boolean }) {
   }, []);
   useEffect(() => {
     if (paused) {
+      setWatch(false);
+      setReceipt(null);
       setCredential("");
       setCode("");
       setPairing(null);
@@ -58,6 +177,29 @@ export function LiveCompanion({ paused = false }: { paused?: boolean }) {
       setAccepted(null);
     }
   }, [paused]);
+  useEffect(() => {
+    if (!watch || !credential || paused || busy) return;
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    async function poll() {
+      try {
+        const result = await companionService.poll(credential);
+        if (active) setIncoming(result.requests);
+      } catch {
+        if (active) {
+          setWatch(false);
+          setError("poll_unavailable");
+        }
+        return;
+      }
+      if (active) timer = setTimeout(() => void poll(), 15000);
+    }
+    timer = setTimeout(() => void poll(), 15000);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [watch, credential, paused, busy]);
   async function run(action: () => Promise<void>) {
     if (busy) return;
     setBusy(true);
@@ -75,6 +217,9 @@ export function LiveCompanion({ paused = false }: { paused?: boolean }) {
   const selected = activeDevices.some((d) => d.id === deviceId)
     ? deviceId
     : (activeDevices[0]?.id ?? "");
+  const visualSupported = activeDevices.some(
+    (d) => d.id === selected && ["mobile-web", "desktop-web"].includes(d.platform ?? ""),
+  );
   const statuses: Record<string, string> = {
     pending: t("Pending"),
     accepted: t("Accepted locally"),
@@ -159,13 +304,22 @@ export function LiveCompanion({ paused = false }: { paused?: boolean }) {
               className="rounded-md border bg-background p-2"
               value={kind}
               onChange={(e) => {
-                setKind(e.target.value === "link" ? "link" : "note");
+                setKind(
+                  e.target.value === "link"
+                    ? "link"
+                    : e.target.value === "visual"
+                      ? "visual"
+                      : "note",
+                );
                 setPayload("");
               }}
               aria-label={t("Request type")}
             >
               <option value="note">{t("Note")}</option>
               <option value="link">{t("HTTPS link")}</option>
+              <option value="visual" disabled={!visualSupported}>
+                {t("Request a reviewed image")}
+              </option>
             </select>
             <Textarea
               value={payload}
@@ -174,7 +328,9 @@ export function LiveCompanion({ paused = false }: { paused?: boolean }) {
               aria-label={t("Device message")}
             />
             <Button
-              disabled={busy || !selected || !payload.trim()}
+              disabled={
+                busy || !selected || !payload.trim() || (kind === "visual" && !visualSupported)
+              }
               onClick={() =>
                 void run(async () => {
                   if (!window.confirm(t("Send this request to the selected device?"))) return;
@@ -250,6 +406,7 @@ export function LiveCompanion({ paused = false }: { paused?: boolean }) {
                     variant="outline"
                     disabled={busy}
                     onClick={() => {
+                      setWatch(false);
                       setCredential("");
                       setIncoming([]);
                       setAccepted(null);
@@ -258,11 +415,32 @@ export function LiveCompanion({ paused = false }: { paused?: boolean }) {
                     {t("Disconnect locally")}
                   </Button>
                 </div>
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={watch}
+                    onChange={(e) => setWatch(e.target.checked)}
+                  />
+                  {t("Check for requests every 15 seconds while this page is open")}
+                </label>
                 {incoming.map((r) => (
                   <div key={r.id} className="grid gap-2 rounded-lg border p-3">
                     <p className="break-all whitespace-pre-wrap">{r.payload}</p>
+                    {r.kind === "visual" && (
+                      <VisualReply
+                        disabled={busy}
+                        onShare={(image) =>
+                          void run(async () => {
+                            await companionService.share(credential, r.id, image);
+                            setIncoming((current) => current.filter((item) => item.id !== r.id));
+                            await refresh();
+                            setMessage(t("Reviewed image shared"));
+                          })
+                        }
+                      />
+                    )}
                     <div className="flex gap-2">
-                      {[true, false].map((accept) => (
+                      {(r.kind === "visual" ? [false] : [true, false]).map((accept) => (
                         <Button
                           key={String(accept)}
                           variant={accept ? "default" : "outline"}
@@ -339,12 +517,61 @@ export function LiveCompanion({ paused = false }: { paused?: boolean }) {
         </div>
       ))}
       <h4 className="font-medium">{t("Delivery history")}</h4>
+      {receipt && !paused && (
+        <div className="grid gap-2 rounded border p-2">
+          <img
+            src={"data:image/jpeg;base64," + receipt.data}
+            alt={t("Received reviewed image")}
+            className="max-h-96 w-full object-contain"
+          />
+          <Button variant="outline" onClick={() => setReceipt(null)}>
+            {t("Close image")}
+          </Button>
+        </div>
+      )}
       {history.map((r) => (
         <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 border-b py-2">
           <p>
-            {r.kind === "link" ? t("HTTPS link") : t("Note")} · {statuses[r.status] ?? r.status} ·{" "}
-            {new Date(r.created_at).toLocaleString()}
+            {r.kind === "link"
+              ? t("HTTPS link")
+              : r.kind === "visual"
+                ? t("Reviewed image")
+                : t("Note")}{" "}
+            · {statuses[r.status] ?? r.status} · {new Date(r.created_at).toLocaleString()}
           </p>
+          {r.image_available && !paused && (
+            <div className="flex gap-2">
+              <Button
+                size="sm"
+                disabled={busy}
+                onClick={() =>
+                  void run(async () => {
+                    if (
+                      !window.confirm(t("View this image once? The server copy will be removed."))
+                    )
+                      return;
+                    setReceipt((await companionService.visual(r.id)).image);
+                    await refresh();
+                  })
+                }
+              >
+                {t("View once")}
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={busy}
+                onClick={() =>
+                  void run(async () => {
+                    await companionService.discard(r.id);
+                    await refresh();
+                  })
+                }
+              >
+                {t("Discard image")}
+              </Button>
+            </div>
+          )}
           {r.status === "pending" && (
             <Button
               variant="outline"

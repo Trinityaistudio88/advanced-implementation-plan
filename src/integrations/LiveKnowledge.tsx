@@ -8,6 +8,7 @@ import {
   type KnowledgeNote,
   type KnowledgeEdge,
   type KnowledgeMatch,
+  type KnowledgeSuggestion,
 } from "@/services/live-knowledge";
 
 export function LivePersonalBrief({ onTasks }: { onTasks: () => void }) {
@@ -75,6 +76,7 @@ export function LiveKnowledge({
   const [notes, setNotes] = useState<KnowledgeNote[]>([]);
   const [edges, setEdges] = useState<KnowledgeEdge[]>([]);
   const [matches, setMatches] = useState<KnowledgeMatch[] | null>(null);
+  const [suggestions, setSuggestions] = useState<KnowledgeSuggestion[] | null>(null);
   const [source, setSource] = useState("");
   const [target, setTarget] = useState("");
   const [relation, setRelation] = useState("related");
@@ -98,6 +100,7 @@ export function LiveKnowledge({
     setNotes(data.notes);
     setEdges(data.edges);
     setMatches(null);
+    setSuggestions(null);
   }
   useEffect(() => {
     let active = true;
@@ -193,7 +196,11 @@ export function LiveKnowledge({
         className="rounded-md border bg-background p-2"
         aria-label={t("Source memory")}
         value={source}
-        onChange={(e) => setSource(e.target.value)}
+        onChange={(e) => {
+          setSource(e.target.value);
+          setSuggestions(null);
+          setTarget("");
+        }}
       >
         <option value="">{t("Source memory")}</option>
         {notes.map((n) => (
@@ -202,6 +209,41 @@ export function LiveKnowledge({
           </option>
         ))}
       </select>
+      <Button
+        variant="outline"
+        disabled={busy || !source}
+        onClick={() =>
+          void run(async () => setSuggestions((await knowledgeService.suggest(source)).results))
+        }
+      >
+        {t("Find related or duplicate notes")}
+      </Button>
+      {suggestions && (
+        <div className="grid gap-2">
+          {!suggestions.length && <p>{t("No suggested relationships")}</p>}
+          {suggestions.map((s) => (
+            <div key={s.id} className="grid gap-1 border rounded p-2">
+              <p className="text-xs text-muted-foreground">
+                {s.reason === "duplicate"
+                  ? t("Exact duplicate candidate")
+                  : t("Related note candidate")}
+              </p>
+              <p className="whitespace-pre-wrap break-words">{s.excerpt}</p>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={busy || !notes.some((n) => n.id === s.id)}
+                onClick={() => {
+                  setTarget(s.id);
+                  setRelation("related");
+                }}
+              >
+                {t("Use as relationship target")}
+              </Button>
+            </div>
+          ))}
+        </div>
+      )}
       <select
         className="rounded-md border bg-background p-2"
         aria-label={t("Relationship")}

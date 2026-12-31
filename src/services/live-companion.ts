@@ -1,3 +1,4 @@
+import type { ImageInput } from "@/domain/media";
 import { callApi } from "@/integrations/api";
 export type CompanionDevice = {
   id: string;
@@ -15,10 +16,11 @@ export type CompanionRequest = {
   status: string;
   created_at: string;
   decided_at: string | null;
+  image_available: boolean;
 };
 export type IncomingRequest = {
   id: string;
-  kind: "note" | "link";
+  kind: "note" | "link" | "visual";
   payload: string;
   expires_at: string;
 };
@@ -29,13 +31,24 @@ export const companionService = {
     callApi("companion/owner/pair", { label, consent: true }),
   revoke: (id: string) => callApi("companion/owner/revoke", { id }),
   cancel: (id: string) => callApi("companion/owner/cancel", { id }),
-  send: (deviceId: string, kind: "note" | "link", payload: string) =>
+  send: (deviceId: string, kind: "note" | "link" | "visual", payload: string) =>
     callApi("companion/owner/send", {
       deviceId,
       kind,
       payload,
       requestId: crypto.randomUUID(),
       consent: true,
+    }),
+  visual: (id: string): Promise<{ image: ImageInput }> =>
+    callApi("companion/owner/visual", { id, consent: true }),
+  discard: (id: string) => callApi("companion/owner/visual/discard", { id }),
+  share: (credential: string, id: string, image: ImageInput) =>
+    callApi("companion/client/decide", {
+      credential,
+      id,
+      accept: true,
+      visualConsent: true,
+      image,
     }),
   connect: (
     credential: string,
