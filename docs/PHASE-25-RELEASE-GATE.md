@@ -1,0 +1,7 @@
+# Phase 25 — Commercial evidence completeness gate
+
+After the Contabo commissioning and physical tests, an authorized operator prepares a private JSON evidence manifest using format `trinity.release-evidence/1`, the exact 40-character Git commit and an array named `checks`. Each check carries the required gate ID from `src/domain/release-readiness.ts`, the same commit, a UTC observation timestamp, result `pass`, a SHA-256 digest of separately retained evidence, and a non-sensitive tester identifier. Do not store credentials, customer data or device identifiers in the repository.
+
+Run locally: `bun backend/contabo/release-gate.ts /private/path/to/evidence.json <expected-commit>`. Missing, duplicated, unknown, failed, malformed, future, stale (over 30 days) or other-build evidence fails closed. The gate only establishes completeness for a release review; it cannot prove authenticity, verify an external signature, approve publication, or replace human review of the separate evidence. No real evidence is bundled, so no release is certified by this change.
+
+Required review covers Contabo HTTPS and worker health, backup restoration, security, bounded provider request, cross-device conversation and memory, platform biometrics, FCM/APNs, physical signed platform installations, desktop controls, test purchasing/refunds, and customer activation/delivery. The operator must inspect each actual evidence artifact and explicitly approve release. Production purchase charges and paid services remain separately authorized.
