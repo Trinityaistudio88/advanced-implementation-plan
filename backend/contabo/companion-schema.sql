@@ -48,6 +48,7 @@ END $$;
 GRANT SELECT,INSERT,UPDATE ON companion_devices,companion_requests TO trinity_one_app;
 GRANT SELECT,INSERT,DELETE ON knowledge_relations TO trinity_one_app;
 -- Upgrade existing installations without replacing request history.
+ALTER TABLE companion_devices ADD COLUMN IF NOT EXISTS chat_access boolean NOT NULL DEFAULT false;
 ALTER TABLE companion_devices DROP CONSTRAINT IF EXISTS companion_devices_platform_check;
 ALTER TABLE companion_devices ADD CONSTRAINT companion_devices_platform_check CHECK(platform IN ('desktop','mobile-web','desktop-web','android-native','ios-native'));
 ALTER TABLE companion_requests DROP CONSTRAINT IF EXISTS companion_requests_kind_check;

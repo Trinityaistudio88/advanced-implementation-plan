@@ -1048,3 +1048,101 @@ test("personal intelligence review and focus do not expose hidden memory, busine
   ]);
   expect((await api(basic, "/brief")).status).toBe(403);
 });
+
+
+test("native personal chat requires two explicit grants and never grants account or business access", async () => {
+  const a = await fixture(),
+    b = await fixture();
+  const [session] =
+    await db`INSERT INTO sessions(hash,customer_id,expires_at) VALUES(${crypto.randomUUID().replaceAll("-", "").repeat(2)},${a.customer_id},now()+interval '1 hour') RETURNING id`;
+  const owner = { ...a, session_id: session.id };
+  let calls = 0;
+  const infer = async () => {
+    calls++;
+    return Response.json({ text: "Native synchronized answer" });
+  };
+  const client = async (suffix: string, body: object) =>
+    (await companionClient(
+      db,
+      request("/v1/companion/client/" + suffix, body),
+      "/v1/companion/client/" + suffix,
+      infer,
+    ))!;
+  const pair = async (ownerGrant: boolean, localGrant: boolean, platform = "android-native") => {
+    const path = "/v1/companion/owner/pair";
+    const created = (await companion(
+      db,
+      request(path, { label: "Test native", consent: true, chatConsent: ownerGrant }),
+      owner,
+      path,
+    ))!;
+    const { pairingCode } = await created.json();
+    const connected = await client("pair", {
+      credential: pairingCode,
+      platform,
+      consent: true,
+      nativeChatConsent: localGrant,
+    });
+    expect(connected.status).toBe(200);
+    return connected.json();
+  };
+  const noOwner = await pair(false, true),
+    noLocal = await pair(true, false),
+    browser = await pair(true, true, "mobile-web"),
+    native = await pair(true, true);
+  for (const denied of [noOwner, noLocal, browser]) {
+    expect(denied.chatEnabled).toBe(false);
+    expect((await client("chat/list", { credential: denied.credential })).status).toBe(403);
+  }
+  expect(native.chatEnabled).toBe(true);
+  const credential = native.credential;
+  const conversationId = crypto.randomUUID();
+  const input = { credential, conversationId, requestId: crypto.randomUUID(), prompt: "Native hello" };
+  expect((await client("chat/send", { ...input, scope: "business" })).status).toBe(403);
+  expect((await client("chat/send", input)).status).toBe(200);
+  expect((await client("chat/send", input)).status).toBe(409);
+  expect(calls).toBe(1);
+  const webPath = "/v1/conversations?id=" + conversationId + "&scope=personal";
+  const webRead = (await conversations(db, request(webPath), a, "/v1/conversations"))!;
+  expect((await webRead.json()).conversation.turns[0].answer).toBe("Native synchronized answer");
+  const otherRead = (await conversations(db, request(webPath), b, "/v1/conversations"))!;
+  expect(otherRead.status).toBe(404);
+  const businessId = crypto.randomUUID();
+  const sendPath = "/v1/conversations/send";
+  expect(
+    (
+      await conversations(
+        db,
+        request(sendPath, {
+          scope: "business",
+          conversationId: businessId,
+          requestId: crypto.randomUUID(),
+          prompt: "Private business chat",
+        }),
+        a,
+        sendPath,
+        infer,
+      )
+    )?.status,
+  ).toBe(200);
+  const listed = await (await client("chat/list", { credential })).json();
+  expect(listed.conversations.map((x: { id: string }) => x.id)).toEqual([conversationId]);
+  expect((await client("chat/detail", { credential, conversationId: businessId })).status).toBe(404);
+  await db`UPDATE workspaces SET paused=true WHERE id=${a.workspace_id}`;
+  expect((await client("chat/list", { credential })).status).toBe(403);
+  await db`UPDATE workspaces SET paused=false WHERE id=${a.workspace_id}`;
+  const revokeDuringInference = async () => {
+    await db`UPDATE sessions SET revoked_at=now() WHERE id=${session.id}`;
+    return Response.json({ text: "Completed in flight but not disclosed" });
+  };
+  const path = "/v1/companion/client/chat/send";
+  const response = (await companionClient(
+    db,
+    request(path, { ...input, requestId: crypto.randomUUID() }),
+    path,
+    revokeDuringInference,
+  ))!;
+  expect(response.status).toBe(403);
+  expect(JSON.stringify(await response.json())).not.toContain("Completed in flight");
+  expect((await client("chat/list", { credential })).status).toBe(403);
+});

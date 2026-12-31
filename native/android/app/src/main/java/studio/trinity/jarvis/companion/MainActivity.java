@@ -12,6 +12,7 @@ import android.text.InputType;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -36,6 +37,12 @@ public final class MainActivity extends Activity {
     private boolean validating;
     private int generation;
     private TextView status;
+    private CheckBox nativeChatConsent;
+    private LinearLayout chatPanel, chatList, chatTurns;
+    private EditText prompt;
+    private Button chatsButton, newChatButton, refreshChatButton, sendChatButton;
+    private boolean chatEnabled;
+    private String conversationId;
     private String origin, credential;
     private boolean visible, busy, destroyed;
     private final Runnable tick = new Runnable() {
@@ -73,6 +80,10 @@ public final class MainActivity extends Activity {
         code.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         code.setSaveEnabled(false);
         root.addView(code);
+        nativeChatConsent = new CheckBox(this);
+        nativeChatConsent.setText("Allow this phone to read and send personal AI chats if the workspace owner also approved it");
+        nativeChatConsent.setTextColor(Color.WHITE); nativeChatConsent.setSaveEnabled(false);
+        root.addView(nativeChatConsent);
         pairButton = button("Review and pair", () -> confirm("Pair device",
             "Allow this device to receive note and link requests from the workspace you enter?",
             this::pair));
@@ -103,6 +114,31 @@ public final class MainActivity extends Activity {
         accepted = new LinearLayout(this);
         accepted.setOrientation(LinearLayout.VERTICAL);
         root.addView(accepted);
+        chatPanel = new LinearLayout(this);
+        chatPanel.setOrientation(LinearLayout.VERTICAL);
+        chatPanel.addView(label("Personal AI conversations", 22));
+        chatPanel.addView(label("Recent conversations sync with your workspace. Only send text you approve; AI requests may use your configured budget.", 14));
+        chatsButton = button("Load recent conversations", this::listChats);
+        chatPanel.addView(chatsButton);
+        newChatButton = button("New conversation", () -> {
+            conversationId = java.util.UUID.randomUUID().toString();
+            chatTurns.removeAllViews(); prompt.setText(""); status.setText("New personal conversation");
+            updateControls();
+        });
+        chatPanel.addView(newChatButton);
+        chatList = new LinearLayout(this); chatList.setOrientation(LinearLayout.VERTICAL);
+        chatPanel.addView(chatList);
+        chatTurns = new LinearLayout(this); chatTurns.setOrientation(LinearLayout.VERTICAL);
+        chatPanel.addView(chatTurns);
+        refreshChatButton = button("Refresh current conversation", () -> openChat(conversationId));
+        chatPanel.addView(refreshChatButton);
+        prompt = new EditText(this); prompt.setHint("Message JARVIS");
+        prompt.setSaveEnabled(false); prompt.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        prompt.setFilters(new android.text.InputFilter[] { new android.text.InputFilter.LengthFilter(6000) });
+        chatPanel.addView(prompt);
+        sendChatButton = button("Review and send message", this::reviewChat);
+        chatPanel.addView(sendChatButton);
+        root.addView(chatPanel);
         updateControls();
     }
     private int dp(int n) { return Math.round(n * getResources().getDisplayMetrics().density); }
@@ -139,7 +175,7 @@ public final class MainActivity extends Activity {
             .toURL().openConnection();
         try {
             c.setInstanceFollowRedirects(false);
-            c.setConnectTimeout(15000); c.setReadTimeout(15000);
+            c.setConnectTimeout(15000); c.setReadTimeout(operation.equals("chat/send") ? 65000 : 15000);
             c.setRequestMethod("POST"); c.setDoOutput(true);
             c.setRequestProperty("Content-Type", "application/json");
             c.setRequestProperty("Origin", base);
@@ -151,7 +187,7 @@ public final class MainActivity extends Activity {
             try (InputStream input = c.getInputStream(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
                 byte[] buffer = new byte[4096]; int n;
                 while ((n = input.read(buffer)) != -1) {
-                    if (out.size() + n > 65536) throw new IllegalArgumentException("response_limit");
+                    if (out.size() + n > (operation.startsWith("chat/") ? 1048576 : 65536)) throw new IllegalArgumentException("response_limit");
                     out.write(buffer, 0, n);
                 }
                 return new JSONObject(out.toString("UTF-8"));
@@ -196,11 +232,13 @@ public final class MainActivity extends Activity {
             String token = code.getText().toString().trim();
             if (token.length() > 180 || token.isEmpty()) throw new IllegalArgumentException();
             code.setText("");
-            JSONObject data = body(token).put("platform", "android-native").put("consent", true);
+            JSONObject data = body(token).put("platform", "android-native").put("consent", true)
+                .put("nativeChatConsent", nativeChatConsent.isChecked());
             call(base, "pair", data, result -> {
                 String next = result.getString("credential");
                 if (next.isEmpty() || next.length() > 180) throw new IllegalArgumentException();
                 credential = next; origin = base;
+                chatEnabled = result.optBoolean("chatEnabled", false); nativeChatConsent.setChecked(false);
                 status.setText("Paired. Credentials remain in memory only.");
             }, null);
         } catch (Exception e) { status.setText("Enter the exact trusted HTTPS origin and pairing code."); }
@@ -211,6 +249,8 @@ public final class MainActivity extends Activity {
             requests.removeAllViews();
             JSONArray items = result.getJSONArray("requests");
             validating = false;
+            chatEnabled = result.optBoolean("chatEnabled", false);
+            if (!chatEnabled) clearChat();
             accepted.setVisibility(View.VISIBLE);
             for (int i = 0; i < Math.min(items.length(), 10); i++) {
                 JSONObject item = items.getJSONObject(i);
@@ -253,6 +293,73 @@ public final class MainActivity extends Activity {
             }, null);
         } catch (Exception e) { status.setText("Invalid request."); }
     }
+    private void clearChat() {
+        conversationId = null;
+        if (chatList != null) chatList.removeAllViews();
+        if (chatTurns != null) chatTurns.removeAllViews();
+        if (prompt != null) prompt.setText("");
+    }
+    private boolean chatReady() { return credential != null && chatEnabled && !validating; }
+    private static boolean chatId(String value) {
+        return value != null && value.matches("[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}");
+    }
+    private void listChats() {
+        if (!chatReady()) return;
+        call(origin, "chat/list", body(credential), result -> {
+            chatList.removeAllViews();
+            JSONArray rows = result.getJSONArray("conversations");
+            for (int i = 0; i < Math.min(20, rows.length()); i++) {
+                JSONObject row = rows.getJSONObject(i);
+                String id = row.getString("id");
+                if (!chatId(id) || !"personal".equals(row.getString("scope"))) continue;
+                chatList.addView(button(row.getString("title"), () -> openChat(id)));
+            }
+            status.setText(rows.length() == 0 ? "Start a new conversation" : "Select a recent personal conversation");
+        }, null);
+    }
+    private void openChat(String id) {
+        if (!chatReady() || !chatId(id)) return;
+        try {
+            call(origin, "chat/detail", body(credential).put("conversationId", id), result -> {
+                showConversation(id, result);
+                prompt.setText("");
+            }, null);
+        } catch (Exception e) { status.setText("Conversation unavailable."); }
+    }
+    private void showConversation(String id, JSONObject result) throws Exception {
+        JSONObject conversation = result.getJSONObject("conversation");
+        if (!id.equals(conversation.getString("id")) || !"personal".equals(conversation.getString("scope")))
+            throw new IllegalArgumentException();
+        JSONArray turns = conversation.getJSONArray("turns");
+        if (turns.length() > 5) throw new IllegalArgumentException();
+        chatTurns.removeAllViews();
+        chatTurns.addView(label(conversation.getString("title"), 18));
+        chatTurns.addView(label("Up to five most recent turns", 12));
+        for (int i = 0; i < turns.length(); i++) {
+            JSONObject turn = turns.getJSONObject(i);
+            chatTurns.addView(label("You: " + turn.getString("question"), 16));
+            chatTurns.addView(label(turn.isNull("answer") ? "No completed reply" : "JARVIS: " + turn.getString("answer"), 16));
+        }
+        conversationId = id;
+        status.setText("Conversation synchronized");
+    }
+    private void reviewChat() {
+        if (!chatReady() || !chatId(conversationId)) return;
+        String text = prompt.getText().toString().trim();
+        if (text.isEmpty() || text.length() > 6000) return;
+        confirm("Send to your AI workspace?", text + "\n\nThis may use your configured AI budget.", () -> sendChat(text));
+    }
+    private void sendChat(String text) {
+        if (!chatReady() || !chatId(conversationId)) return;
+        String id = conversationId;
+        try {
+            JSONObject data = body(credential).put("conversationId", id)
+                .put("requestId", java.util.UUID.randomUUID().toString()).put("prompt", text);
+            prompt.setText("");
+            status.setText("Sending once. If interrupted, refresh history before trying again.");
+            call(origin, "chat/send", data, result -> showConversation(id, result), null);
+        } catch (Exception e) { status.setText("Message unavailable. Refresh before retrying."); }
+    }
     private void disconnect() {
         if (credential == null) return;
         call(origin, "disconnect", body(credential),
@@ -262,6 +369,7 @@ public final class MainActivity extends Activity {
         generation++;
         validating = false;
         credential = null; origin = null; code.setText(""); requests.removeAllViews();
+        chatEnabled = false; clearChat();
         // The server has erased accepted content, so a lock hides it instead of discarding it.
         accepted.setVisibility(View.GONE);
         status.setText(vault.has() ? "Trusted device locked" : "Not paired");
@@ -310,6 +418,7 @@ public final class MainActivity extends Activity {
     private void updateControls() {
         boolean saved = vault.has();
         pairButton.setEnabled(!busy && credential == null && !saved);
+        nativeChatConsent.setEnabled(!busy && credential == null && !saved);
         originField.setEnabled(!busy && credential == null && !saved); code.setEnabled(!busy && credential == null && !saved);
         pollButton.setEnabled(!busy && credential != null && !validating);
         disconnectButton.setEnabled(!busy && credential != null && !validating);
@@ -317,6 +426,10 @@ public final class MainActivity extends Activity {
         unlockButton.setEnabled(!busy && credential == null && saved && vault.available());
         lockButton.setEnabled(!busy && credential != null && saved);
         forgetButton.setEnabled(!busy && saved);
+        chatPanel.setVisibility(chatReady() ? View.VISIBLE : View.GONE);
+        chatsButton.setEnabled(!busy && chatReady()); newChatButton.setEnabled(!busy && chatReady());
+        refreshChatButton.setEnabled(!busy && chatReady() && chatId(conversationId));
+        sendChatButton.setEnabled(!busy && chatReady() && chatId(conversationId)); prompt.setEnabled(!busy && chatReady());
     }
     @Override protected void onStart() { super.onStart(); visible = true; handler.post(tick); }
     @Override protected void onResume() {
@@ -326,6 +439,7 @@ public final class MainActivity extends Activity {
     @Override protected void onStop() {
         visible = false; handler.removeCallbacks(tick);
         if (vault.has() && credential != null) lockDevice();
+        else if (chatEnabled) { generation++; chatEnabled = false; clearChat(); updateControls(); }
         super.onStop();
     }
     @Override protected void onDestroy() {
