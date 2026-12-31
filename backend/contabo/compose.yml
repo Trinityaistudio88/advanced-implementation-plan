@@ -38,6 +38,7 @@ services:
     restart: unless-stopped
     environment:
       TRINITY_PLUGIN_TRUST_JSON: ${TRINITY_PLUGIN_TRUST_JSON:-}
+      TRINITY_PLUGIN_CATALOG_JSON: ${TRINITY_PLUGIN_CATALOG_JSON:-}
       DB_HOST: database
       DB_NAME: trinity_one
       DB_USER: trinity_one_app
@@ -238,3 +239,4 @@ networks:
   web:
   browserlink:
     internal: true
+

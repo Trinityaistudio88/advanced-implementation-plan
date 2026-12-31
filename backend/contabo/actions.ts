@@ -522,8 +522,15 @@ async function saveWatch(tx: SQL, who: OperationIdentity, tier: Tier, body: Inpu
 async function overview(tx: SQL, who: OperationIdentity, tier: Tier) {
   const actions =
     await tx`SELECT id,tool,input,risk,digest,status,code,created_at FROM actions ORDER BY created_at DESC LIMIT 30`;
-  const connections =
-    await tx`SELECT id,kind,name,url,status,tools FROM mcp_connections ORDER BY created_at`;
+  const connections = await tx`SELECT c.id,c.kind,c.name,c.url,c.status,c.tools,c.updated_at,
+        proof.action_id AS last_success_id,proof.completed_at AS last_success_at
+      FROM mcp_connections c LEFT JOIN LATERAL (
+        SELECT a.id AS action_id,a.updated_at AS completed_at FROM actions a
+        WHERE a.tool IN ('mcp.call','app.call') AND a.input->>'connectionId'=c.id::text
+          AND c.status='ready' AND a.status='completed' AND a.created_at>=c.updated_at
+          AND EXISTS(SELECT 1 FROM action_evidence e WHERE e.action_id=a.id AND e.attempt=a.attempt AND e.kind IN ('text','result'))
+        ORDER BY a.updated_at DESC LIMIT 1
+      ) proof ON true ORDER BY c.created_at`;
   const watches =
     await tx`SELECT id,url,cadence_hours,next_at FROM action_watches ORDER BY created_at`;
   return json("ok", 200, {
@@ -540,6 +547,7 @@ async function overview(tx: SQL, who: OperationIdentity, tier: Tier) {
         operations: Object.entries(c.operations as Connector["operations"]).map(([name, o]) => ({
           name,
           required: o.required,
+          effect: o.effect,
         })),
       })),
       {

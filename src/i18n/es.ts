@@ -3,6 +3,34 @@
  * src/test/i18n.test.ts fails when an interface string is missing here.
  */
 export const es: Record<string, string> = {
+  "Allow and activate reviewed version": "Permitir y activar la versión revisada",
+  "Installed version": "Versión instalada",
+  "New permissions": "Permisos nuevos",
+  "Newer version installed": "Versión más reciente instalada",
+  "No matching packages": "No hay paquetes coincidentes",
+  "Publisher catalog configuration rejected; only repository starter kits are shown.":
+    "Se rechazó la configuración del catálogo de editores; solo se muestran los kits del repositorio.",
+  "Publisher conflict": "Conflicto de editor",
+  "Version conflict": "Conflicto de versión",
+  "Removed permissions": "Permisos eliminados",
+  "Repository starter kit": "Kit inicial del repositorio",
+  "Review package": "Revisar paquete",
+  "Review update": "Revisar actualización",
+  "Search marketplace": "Buscar en el marketplace",
+  "Updates available only": "Solo actualizaciones disponibles",
+  "Verified publisher catalog": "Catálogo de editores verificados",
+  "Available operations": "Operaciones disponibles",
+  "Configured connections": "Conexiones configuradas",
+  "Enabled tools": "Herramientas habilitadas",
+  "Integration directory": "Directorio de integraciones",
+  "No successful execution evidence for the current configuration.":
+    "No hay evidencia de ejecución exitosa con la configuración actual.",
+  "Prepare read-only action": "Preparar acción de solo lectura",
+  "Search integrations": "Buscar integraciones",
+  "Set up integration": "Configurar integración",
+  "Successful execution evidence": "Evidencia de ejecución exitosa",
+  Configured: "Configurado",
+
   "Intelligence credits — sandbox": "Créditos de inteligencia — pruebas",
   "Available reference units": "Unidades de referencia disponibles",
   "Reserved reference units": "Unidades de referencia reservadas",

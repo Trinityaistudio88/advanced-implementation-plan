@@ -2,7 +2,8 @@ import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { parsePlugin, type PluginDependency, type PluginManifest } from "@/domain/workflow/plugin";
 import { useI18n } from "@/i18n";
-import { callApi } from "./api";
+import { marketplaceService } from "@/services/live-marketplace";
+import { Input } from "@/components/ui/input";
 
 type Provenance =
   | { status: "verified"; keyId: string }
@@ -37,8 +38,18 @@ export function LivePlugins({
 }) {
   const { t } = useI18n();
   const [catalog, setCatalog] = useState<
-    { manifest: PluginManifest; provenance: Provenance; installed: boolean }[]
+    {
+      manifest: PluginManifest;
+      provenance: Provenance;
+      installed: boolean;
+      source: "starter" | "publisher";
+      status: string;
+      currentVersion: string | null;
+    }[]
   >([]);
+  const [catalogValid, setCatalogValid] = useState(true);
+  const [query, setQuery] = useState("");
+  const [updates, setUpdates] = useState(false);
   const [list, setList] = useState<Installed[] | null>(null);
   const [pending, setPending] = useState<PluginManifest | null>(null);
   const [error, setError] = useState("");
@@ -48,19 +59,49 @@ export function LivePlugins({
     skills: unknown[];
     dependencyIssues: string[];
     provenance: Provenance;
+    currentVersion: string | null;
+    permissionsAdded: string[];
+    permissionsRemoved: string[];
   } | null>(null);
   const load = async () => {
     const [installed, curated] = await Promise.all([
-      callApi("plugins"),
-      callApi("plugins/catalog"),
+      marketplaceService.list(),
+      marketplaceService.catalog(),
     ]);
     setList(installed.plugins);
     setCatalog(curated.packages);
+    setCatalogValid(curated.publisherCatalogValid === true);
   };
   const inspect = async (manifest: PluginManifest, sequence: number) => {
-    const result = await callApi("plugins/inspect", { manifest });
+    const result = await marketplaceService.inspect(manifest);
     if (sequence === fileSequence.current) setReview(result);
   };
+  const reviewVersion = (id: string, version: string) => {
+    const sequence = ++fileSequence.current;
+    setPending(null);
+    setReview(null);
+    setError("");
+    void run(async () => {
+      const result = await marketplaceService.reviewVersion(id, version);
+      if (sequence === fileSequence.current) {
+        setPending(result.manifest);
+        setReview(result);
+      }
+    });
+  };
+  const filtered = catalog.filter(
+    (entry) =>
+      (!updates || entry.status === "update_available") &&
+      [
+        entry.manifest.name,
+        entry.manifest.publisher,
+        entry.manifest.description,
+        entry.manifest.key,
+      ]
+        .join(" ")
+        .toLowerCase()
+        .includes(query.trim().toLowerCase()),
+  );
   const act = (work: () => Promise<unknown>) =>
     void run(async () => {
       await work();
@@ -82,9 +123,41 @@ export function LivePlugins({
               "Starter kits install as skills, not running automations. AI steps may use your existing budget when you run them.",
             )}
           </p>
-          {catalog.map((entry) => (
+          {!catalogValid && (
+            <p role="alert">
+              {t(
+                "Publisher catalog configuration rejected; only repository starter kits are shown.",
+              )}
+            </p>
+          )}
+          <Input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={t("Search marketplace")}
+            aria-label={t("Search marketplace")}
+          />
+          <label className="flex gap-2 items-center">
+            <input
+              type="checkbox"
+              checked={updates}
+              onChange={(e) => setUpdates(e.target.checked)}
+            />
+            {t("Updates available only")}
+          </label>
+          {!filtered.length && <p>{t("No matching packages")}</p>}
+          {filtered.map((entry) => (
             <div key={entry.manifest.key} className="rounded-md border p-3">
-              <p className="font-medium">{entry.manifest.name}</p>
+              <p className="font-medium">
+                {entry.manifest.name} · {entry.manifest.version}
+              </p>
+              <p className="text-xs">
+                {entry.source === "publisher"
+                  ? t("Verified publisher catalog")
+                  : t("Repository starter kit")}
+                {entry.currentVersion
+                  ? " · " + t("Installed version") + ": " + entry.currentVersion
+                  : ""}
+              </p>
               <p className="text-xs text-muted-foreground">{entry.manifest.description}</p>
               <ProvenanceLabel value={entry.provenance} />
               <Button
@@ -92,7 +165,10 @@ export function LivePlugins({
                 variant="outline"
                 className="mt-2"
                 disabled={
-                  busy || !canWrite || entry.installed || entry.provenance.status === "blocked"
+                  busy ||
+                  !canWrite ||
+                  !["available", "update_available"].includes(entry.status) ||
+                  entry.provenance.status === "blocked"
                 }
                 onClick={() => {
                   const sequence = ++fileSequence.current;
@@ -102,7 +178,19 @@ export function LivePlugins({
                   void run(() => inspect(entry.manifest, sequence));
                 }}
               >
-                {entry.installed ? t("Installed") : t("Review starter kit")}
+                {entry.status === "update_available"
+                  ? t("Review update")
+                  : entry.status === "available"
+                    ? t("Review package")
+                    : entry.status === "publisher_conflict"
+                      ? t("Publisher conflict")
+                      : entry.status === "version_conflict"
+                        ? t("Version conflict")
+                        : entry.status === "newer_installed"
+                          ? t("Newer version installed")
+                          : entry.status === "disabled"
+                            ? t("Disabled")
+                            : t("Installed")}
               </Button>
             </div>
           ))}
@@ -168,7 +256,22 @@ export function LivePlugins({
                 {t("Inspect package execution and permissions")}
               </Button>
             )}
-            {review && <ProvenanceLabel value={review.provenance} />}
+            {review && (
+              <>
+                <ProvenanceLabel value={review.provenance} />
+                {review.currentVersion && (
+                  <p>
+                    {t("Installed version")}: {review.currentVersion} → {pending.version}
+                  </p>
+                )}
+                <p>
+                  {t("New permissions")}: {review.permissionsAdded.join(", ") || t("none")}
+                </p>
+                <p>
+                  {t("Removed permissions")}: {review.permissionsRemoved.join(", ") || t("none")}
+                </p>
+              </>
+            )}
             {!!review?.dependencyIssues.length && (
               <p role="alert">
                 {t("Unresolved dependencies")}: {review.dependencyIssues.join(", ")}
@@ -191,17 +294,16 @@ export function LivePlugins({
               }
               onClick={() =>
                 act(async () => {
-                  await callApi("plugins", {
-                    manifest: pending,
-                    permissions: pending.permissions,
-                    reviewDigest: review?.reviewDigest,
-                  });
+                  if (!review) return;
+                  await marketplaceService.install(pending, review.reviewDigest);
                   setPending(null);
                   setReview(null);
                 })
               }
             >
-              {t("Allow and install")}
+              {review?.currentVersion
+                ? t("Allow and activate reviewed version")
+                : t("Allow and install")}
             </Button>
           </div>
         )}
@@ -226,7 +328,9 @@ export function LivePlugins({
               variant="outline"
               disabled={busy || (!p.enabled && (!canWrite || p.provenance?.status === "blocked"))}
               onClick={() =>
-                act(() => callApi(`plugins/${p.id}/${p.enabled ? "disable" : "enable"}`, {}))
+                p.enabled
+                  ? act(() => marketplaceService.disable(p.id))
+                  : reviewVersion(p.id, p.version)
               }
             >
               {p.enabled ? t("Switch off") : t("Switch on")}
@@ -237,10 +341,7 @@ export function LivePlugins({
                 aria-label={t("Return to another version")}
                 value=""
                 disabled={busy || !canWrite}
-                onChange={(e) =>
-                  e.target.value &&
-                  act(() => callApi(`plugins/${p.id}/rollback`, { version: e.target.value }))
-                }
+                onChange={(e) => e.target.value && reviewVersion(p.id, e.target.value)}
               >
                 <option value="">{t("Return to another version")}</option>
                 {p.versions

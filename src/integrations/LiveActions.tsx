@@ -28,13 +28,15 @@ type Overview = {
     url: string;
     status: string;
     tools: McpTool[];
+    last_success_id: string | null;
+    last_success_at: string | null;
   }[];
   watches: { id: string; url: string; cadence_hours: number }[];
   providers: {
     id: string;
     label: string;
     setup: string;
-    operations: { name: string; required: string[] }[];
+    operations: { name: string; required: string[]; effect?: "read" | "change" }[];
   }[];
   localServers?: string[];
   googleAvailable: boolean;
@@ -52,7 +54,7 @@ const LABELS: Record<string, string> = {
   cancelled: "Cancelled",
   expired: "Expired",
   pending: "Connecting",
-  ready: "Connected",
+  ready: "Configured",
   error: "Connection failed",
 };
 
@@ -67,6 +69,7 @@ export function LiveActions() {
   const [steps, setSteps] = useState("");
   const [expect, setExpect] = useState("");
   const [server, setServer] = useState({ name: "", url: "", token: "" });
+  const [integrationQuery, setIntegrationQuery] = useState("");
   const [provider, setProvider] = useState("mcp");
   const [spec, setSpec] = useState("");
   const [local, setLocal] = useState("");
@@ -110,7 +113,7 @@ export function LiveActions() {
     run(() => callApi("actions", { requestId: crypto.randomUUID(), tool, input: input() }));
   const stopped = data.control.stopped;
   const enabled = data.connections.flatMap((c) =>
-    c.tools
+    (c.status === "ready" ? c.tools : [])
       .filter((x) => x.enabled)
       .map((x) => ({
         key: `${c.id}|${x.name}`,
@@ -363,6 +366,37 @@ export function LiveActions() {
               <p className="font-medium">
                 {c.name} · {label(c.status)}
               </p>
+              <p className="text-xs text-muted-foreground">
+                {c.last_success_at
+                  ? t("Successful execution evidence") +
+                    ": " +
+                    new Date(c.last_success_at).toLocaleString()
+                  : t("No successful execution evidence for the current configuration.")}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {t("Enabled tools")}: {c.tools.filter((tool) => tool.enabled).length}/
+                {c.tools.length}
+              </p>
+              {c.status === "ready" &&
+                c.tools.some((tool) => tool.enabled && tool.mode === "read") && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={busy || stopped}
+                    onClick={() => {
+                      const read = c.tools.find((tool) => tool.enabled && tool.mode === "read");
+                      const target = enabled.find((x) => x.key === c.id + "|" + read?.name);
+                      if (target) {
+                        setCall({ target: target.key, args: target.template });
+                        document
+                          .getElementById("live-action-input")
+                          ?.scrollIntoView({ block: "nearest" });
+                      }
+                    }}
+                  >
+                    {t("Prepare read-only action")}
+                  </Button>
+                )}
               {c.tools.map((tool) => (
                 <div key={tool.name} className="mt-2 flex flex-wrap items-center gap-2">
                   <span className="flex-1 break-all" title={tool.description}>
@@ -460,11 +494,60 @@ export function LiveActions() {
               {t("Connect Google")}
             </Button>
           )}
+          <section className="grid gap-2 rounded-lg border p-3">
+            <h4 className="font-medium">{t("Integration directory")}</h4>
+            <Input
+              value={integrationQuery}
+              onChange={(e) => setIntegrationQuery(e.target.value)}
+              aria-label={t("Search integrations")}
+              placeholder={t("Search integrations")}
+            />
+            {data.providers
+              .filter(
+                (p) =>
+                  p.id !== "google" &&
+                  [p.label, p.id, p.setup]
+                    .join(" ")
+                    .toLowerCase()
+                    .includes(integrationQuery.trim().toLowerCase()),
+              )
+              .map((p) => (
+                <div className="flex flex-wrap justify-between gap-2 border-b py-2" key={p.id}>
+                  <div className="min-w-0">
+                    <p className="font-medium">{p.label}</p>
+                    <p className="text-xs text-muted-foreground">{t(p.setup)}</p>
+                    <p className="text-xs">
+                      {t("Configured connections")}:{" "}
+                      {data.connections.filter((c) => c.kind === p.id).length} ·{" "}
+                      {t("Available operations")}: {p.operations.length}
+                    </p>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => {
+                      setProvider(p.id);
+                      setServer({ name: p.label, url: "", token: "" });
+                      document
+                        .getElementById("live-connection-form")
+                        ?.scrollIntoView({ block: "nearest" });
+                    }}
+                  >
+                    {t("Set up integration")}
+                  </Button>
+                </div>
+              ))}
+          </section>
           <select
+            id="live-connection-form"
             className="rounded-md border bg-background p-2"
             aria-label={t("App to connect")}
             value={provider}
-            onChange={(e) => setProvider(e.target.value)}
+            onChange={(e) => {
+              setProvider(e.target.value);
+              setServer({ name: "", url: "", token: "" });
+            }}
           >
             <option value="mcp">{t("Tool server (MCP)")}</option>
             <option value="openapi">{t("API description (OpenAPI)")}</option>
@@ -562,6 +645,7 @@ export function LiveActions() {
             <>
               <select
                 className="rounded-md border bg-background p-2"
+                id="live-action-input"
                 aria-label={t("Tool")}
                 value={call.target}
                 onChange={(e) =>
@@ -584,7 +668,7 @@ export function LiveActions() {
                 aria-label={t("Tool arguments (JSON)")}
               />
               <Button
-                disabled={busy || stopped || !call.target}
+                disabled={busy || stopped || !enabled.some((x) => x.key === call.target)}
                 onClick={() =>
                   void submit(enabled.find((x) => x.key === call.target)!.tool, () => {
                     const [connectionId, tool] = call.target.split("|");
