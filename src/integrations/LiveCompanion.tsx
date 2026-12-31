@@ -213,6 +213,15 @@ export function LiveCompanion({ paused = false }: { paused?: boolean }) {
       setBusy(false);
     }
   }
+  function clearLocal() {
+    setWatch(false);
+    setCredential("");
+    setCode("");
+    setPairing(null);
+    setIncoming([]);
+    setAccepted(null);
+    setReceipt(null);
+  }
   const activeDevices = devices.filter((d) => d.active && d.paired_at);
   const selected = activeDevices.some((d) => d.id === deviceId)
     ? deviceId
@@ -405,14 +414,19 @@ export function LiveCompanion({ paused = false }: { paused?: boolean }) {
                   <Button
                     variant="outline"
                     disabled={busy}
-                    onClick={() => {
-                      setWatch(false);
-                      setCredential("");
-                      setIncoming([]);
-                      setAccepted(null);
-                    }}
+                    onClick={() =>
+                      void run(async () => {
+                        try {
+                          await companionService.disconnect(credential);
+                          setMessage(t("Device credential revoked"));
+                        } finally {
+                          clearLocal();
+                        }
+                        await refresh();
+                      })
+                    }
                   >
-                    {t("Disconnect locally")}
+                    {t("Disconnect and revoke")}
                   </Button>
                 </div>
                 <label className="flex items-center gap-2 text-sm">
@@ -467,6 +481,24 @@ export function LiveCompanion({ paused = false }: { paused?: boolean }) {
                 {accepted && (
                   <div className="rounded-lg border p-3">
                     <p className="whitespace-pre-wrap break-all">{accepted.payload}</p>
+                    {accepted.kind === "note" && (
+                      <Button
+                        variant="outline"
+                        disabled={busy}
+                        onClick={() => {
+                          const url = URL.createObjectURL(
+                            new Blob([accepted.payload], { type: "text/plain;charset=utf-8" }),
+                          );
+                          const anchor = document.createElement("a");
+                          anchor.href = url;
+                          anchor.download = "jarvis-note.txt";
+                          anchor.click();
+                          setTimeout(() => URL.revokeObjectURL(url), 1000);
+                        }}
+                      >
+                        {t("Save note as text file")}
+                      </Button>
+                    )}
                     {accepted.kind === "link" && (
                       <a
                         className="underline"
@@ -484,6 +516,27 @@ export function LiveCompanion({ paused = false }: { paused?: boolean }) {
           </div>
         </>
       )}
+      <div className="grid gap-2 rounded-lg border border-destructive/40 p-3">
+        <Button
+          variant="destructive"
+          disabled={busy}
+          onClick={() =>
+            void run(async () => {
+              if (!window.confirm(t("Revoke every companion pairing and cancel all pending device requests?")))
+                return;
+              await companionService.emergencyStop();
+              clearLocal();
+              setMessage(t("Companion pairings revoked. Pair again to resume."));
+              await refresh();
+            })
+          }
+        >
+          {t("Emergency stop — devices")}
+        </Button>
+        <p className="text-xs text-muted-foreground">
+          {t("Stops future companion requests. Already completed local actions cannot be undone.")}
+        </p>
+      </div>
       <h4 className="font-medium">{t("Paired devices")}</h4>
       {devices.map((d) => (
         <div key={d.id} className="flex flex-wrap items-center justify-between gap-2 border-b py-2">
@@ -492,6 +545,7 @@ export function LiveCompanion({ paused = false }: { paused?: boolean }) {
             <p className="text-xs text-muted-foreground">
               {d.active ? (d.paired_at ? t("Paired") : t("Awaiting pairing")) : t("Inactive")}{" "}
               {d.last_seen_at ? new Date(d.last_seen_at).toLocaleString() : ""}
+              {d.revoked_at ? ` · ${t("Revoked")} ${new Date(d.revoked_at).toLocaleString()}` : ""}
             </p>
           </div>
           {d.active && (

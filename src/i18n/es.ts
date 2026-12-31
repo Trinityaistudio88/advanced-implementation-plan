@@ -3,6 +3,17 @@
  * src/test/i18n.test.ts fails when an interface string is missing here.
  */
 export const es: Record<string, string> = {
+  Revoked: "Revocado",
+  "Device credential revoked": "Credencial del dispositivo revocada",
+  "Disconnect and revoke": "Desconectar y revocar",
+  "Revoke every companion pairing and cancel all pending device requests?":
+    "¿Revocar todos los dispositivos vinculados y cancelar todas las solicitudes pendientes?",
+  "Companion pairings revoked. Pair again to resume.":
+    "Vínculos de dispositivos revocados. Vincula nuevamente para continuar.",
+  "Emergency stop — devices": "Parada de emergencia — dispositivos",
+  "Stops future companion requests. Already completed local actions cannot be undone.":
+    "Detiene nuevas solicitudes a dispositivos. Las acciones locales ya completadas no se pueden deshacer.",
+  "Save note as text file": "Guardar nota como archivo de texto",
   "Due within 7 days": "Vence en 7 días",
   "No deadline": "Sin fecha límite",
   "Following six days": "Siguientes seis días",

@@ -2,8 +2,10 @@
 import { createInterface } from "node:readline/promises";
 import { spawn } from "node:child_process";
 import process from "node:process";
+import { writeFile } from "node:fs/promises";
+import { isAbsolute, extname } from "node:path";
 
-const VERSION = "0.3.0";
+const VERSION = "0.4.0";
 const clean = (value: string) =>
   Array.from(value)
     .filter((c) => {
@@ -118,7 +120,11 @@ async function main(ui: ReturnType<typeof createInterface>) {
     const input = (await ui.question("Enter to check for requests, q to disconnect: "))
       .trim()
       .toLowerCase();
-    if (input === "q") return;
+    if (input === "q") {
+      await call("disconnect", { credential });
+      console.log("Device credential revoked.");
+      return;
+    }
     if (input) continue;
     const { requests } = (await call("poll", { credential })) as { requests: Item[] };
     if (!requests.length) console.log("No pending requests.");
@@ -145,6 +151,23 @@ async function main(ui: ReturnType<typeof createInterface>) {
               ? "Clipboard write completed."
               : "Clipboard write unavailable.",
           );
+        const save = (await ui.question("Save accepted note to a new local text file? [y/N] "))
+          .trim()
+          .toLowerCase();
+        if (save === "y") {
+          // Destination is entered locally, never supplied remotely. Never overwrite.
+          const destination = (await ui.question("Enter an absolute path ending in .txt: ")).trim();
+          if (!isAbsolute(destination) || extname(destination).toLowerCase() !== ".txt") {
+            console.log("Invalid text file destination.");
+          } else {
+            try {
+              await writeFile(destination, result.request.payload, { flag: "wx", mode: 0o600 });
+              console.log("New text file saved.");
+            } catch {
+              console.log("Could not save a new file. Existing files are never overwritten.");
+            }
+          }
+        }
       }
       if (result.request?.kind === "link") {
         // A second, local, explicit decision opens the already accepted link.
