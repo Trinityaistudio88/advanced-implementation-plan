@@ -212,7 +212,9 @@ export async function companionClient(db: SQL, req: Request, path: string) {
       if (
         d.paired_at ||
         body?.consent !== true ||
-        !["desktop", "mobile-web", "desktop-web"].includes(body?.platform)
+        !["desktop", "mobile-web", "desktop-web", "android-native", "ios-native"].includes(
+          body?.platform,
+        )
       )
         return json("invalid_pairing", 400);
       const value = secret(),

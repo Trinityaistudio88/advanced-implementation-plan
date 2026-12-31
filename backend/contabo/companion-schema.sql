@@ -3,7 +3,7 @@ CREATE TABLE IF NOT EXISTS companion_devices (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
  customer_id uuid NOT NULL, workspace_id uuid NOT NULL, session_id uuid NOT NULL,
  label text NOT NULL CHECK(length(label) BETWEEN 1 AND 80),
- platform text CHECK(platform IN ('desktop','mobile-web','desktop-web')),
+ platform text CHECK(platform IN ('desktop','mobile-web','desktop-web','android-native','ios-native')),
  credential_hash text NOT NULL CHECK(length(credential_hash)=64),
  created_at timestamptz NOT NULL DEFAULT now(), expires_at timestamptz NOT NULL,
  paired_at timestamptz, last_seen_at timestamptz, revoked_at timestamptz,
@@ -48,6 +48,8 @@ END $$;
 GRANT SELECT,INSERT,UPDATE ON companion_devices,companion_requests TO trinity_one_app;
 GRANT SELECT,INSERT,DELETE ON knowledge_relations TO trinity_one_app;
 -- Upgrade existing installations without replacing request history.
+ALTER TABLE companion_devices DROP CONSTRAINT IF EXISTS companion_devices_platform_check;
+ALTER TABLE companion_devices ADD CONSTRAINT companion_devices_platform_check CHECK(platform IN ('desktop','mobile-web','desktop-web','android-native','ios-native'));
 ALTER TABLE companion_requests DROP CONSTRAINT IF EXISTS companion_requests_kind_check;
 ALTER TABLE companion_requests ADD CONSTRAINT companion_requests_kind_check CHECK(kind IN ('note','link','visual'));
 ALTER TABLE companion_requests ADD COLUMN IF NOT EXISTS image_data text;
