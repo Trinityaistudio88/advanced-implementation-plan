@@ -15,12 +15,15 @@ const json = (code: string, status = 200, extra: object = {}) =>
 const scopeAllowed = (tier: string, scope: unknown) =>
   scope === "personal" || (scope === "business" && tier !== "essential");
 
-async function detail(tx: SQL, id: string, scope: string) {
+async function detail(tx: SQL, id: string, scope: string, native = false) {
   const [conversation] =
     await tx`SELECT id,title,scope,updated_at FROM chat_conversations WHERE id=${id} AND scope=${scope}`;
   if (!conversation) return null;
-  const turns =
-    await tx`SELECT request_id,question,answer,created_at FROM chat_turns WHERE conversation_id=${id} ORDER BY created_at,request_id`;
+  const turns = native
+    ? (
+        await tx`SELECT request_id,question,answer,created_at FROM chat_turns WHERE conversation_id=${id} ORDER BY created_at DESC,request_id DESC LIMIT 5`
+      ).reverse()
+    : await tx`SELECT request_id,question,answer,created_at FROM chat_turns WHERE conversation_id=${id} ORDER BY created_at,request_id`;
   return { ...conversation, turns };
 }
 
@@ -31,6 +34,7 @@ export async function conversations(
   who: OperationIdentity,
   path: string,
   infer = intelligence,
+  nativeAccess?: (tx: SQL) => Promise<boolean>,
 ): Promise<Response | null> {
   if (path !== "/v1/conversations" && path !== "/v1/conversations/send") return null;
   const url = new URL(req.url);
@@ -42,7 +46,10 @@ export async function conversations(
       const w = await lockWorkspace(tx, who);
       if (!w?.tier || (scope !== null && !scopeAllowed(w.tier, scope)))
         return json("not_authorized", 403);
+      if (nativeAccess && (w.paused || scope !== "personal" || !(await nativeAccess(tx))))
+        return json("not_authorized", 403);
       if (req.method === "DELETE") {
+        if (nativeAccess) return json("not_authorized", 403);
         if (!validId(id) || !scope) return json("invalid_id", 400);
         const [row] =
           await tx`DELETE FROM chat_conversations WHERE id=${id} AND scope=${scope} RETURNING id`;
@@ -50,8 +57,13 @@ export async function conversations(
       }
       if (id !== null) {
         if (!validId(id) || !scope) return json("invalid_id", 400);
-        const row = await detail(tx, id, scope);
+        const row = await detail(tx, id, scope, !!nativeAccess);
         return row ? json("ok", 200, { conversation: row }) : json("not_found", 404);
+      }
+      if (nativeAccess) {
+        const rows =
+          await tx`SELECT id,title,scope,updated_at FROM chat_conversations WHERE scope='personal' ORDER BY updated_at DESC,id LIMIT 20`;
+        return json("ok", 200, { conversations: rows });
       }
       const rows = await tx`SELECT c.id,c.title,c.scope,c.updated_at,
         (SELECT jsonb_build_array(jsonb_build_object('request_id',t.request_id,'question',t.question,'answer',NULL::text,'created_at',t.created_at))
@@ -76,6 +88,8 @@ export async function conversations(
   const reserved = await scoped(db, who, async (tx) => {
     const w = await lockWorkspace(tx, who);
     if (!w?.tier || w.paused || !scopeAllowed(w.tier, scope))
+      return { status: 403, code: "not_authorized" };
+    if (nativeAccess && (scope !== "personal" || !(await nativeAccess(tx))))
       return { status: 403, code: "not_authorized" };
     // Refuse a replay before anything is written, or it leaves an empty conversation behind.
     const [duplicate] = await tx`SELECT request_id FROM chat_turns WHERE request_id=${requestId}`;
@@ -125,11 +139,14 @@ export async function conversations(
     /* Ambiguous execution never retries automatically. */
   }
   const saved = await scoped(db, who, async (tx) => {
+    const w = nativeAccess ? await lockWorkspace(tx, who) : null;
+    const canRead = !nativeAccess || (!!w?.tier && !w.paused && (await nativeAccess(tx)));
     await tx`UPDATE chat_turns SET answer=${answer},status=${answer === null ? "failed" : "completed"} WHERE request_id=${requestId} AND status='pending'`;
     await tx`UPDATE chat_conversations SET updated_at=now() WHERE id=${conversationId}`;
-    return detail(tx, conversationId, scope);
+    if (!canRead) return null;
+    return detail(tx, conversationId, scope, !!nativeAccess);
   });
-  if (!saved) return json("not_found", 404);
+  if (!saved) return json(nativeAccess ? "not_authorized" : "not_found", nativeAccess ? 403 : 404);
   if (answer === null) return reply && !reply.ok ? reply : json("inference_failed", 503);
   return json("ok", 200, { conversation: saved });
 }

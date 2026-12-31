@@ -2801,4 +2801,7 @@ export const es: Record<string, string> = {
   "View desktop qualification builds": "Ver compilaciones de prueba de escritorio",
   "Sign-in is not set up on this site yet. You can explore the demonstration.":
     "El inicio de sesión aún no está configurado en este sitio. Puedes explorar la demostración.",
+  "Allow this native device to read and send personal AI conversations. Sending may use your configured AI budget.":
+    "Permitir que este dispositivo nativo lea y envíe conversaciones personales de IA. Los envíos pueden consumir el presupuesto de IA configurado.",
+  "Personal AI chat authorized": "Chat personal de IA autorizado",
 };
