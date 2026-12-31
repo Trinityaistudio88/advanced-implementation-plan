@@ -32,10 +32,10 @@ export function releaseReadiness(raw: unknown, expectedCommit: string, at = new 
   if (
     !expectedValid ||
     !record(raw) ||
-    raw.format !== "trinity.release-evidence/1" ||
-    raw.commit !== expectedCommit ||
-    !Array.isArray(raw.checks) ||
-    raw.checks.length > RELEASE_GATES.length
+    raw["format"] !== "trinity.release-evidence/1" ||
+    raw["commit"] !== expectedCommit ||
+    !Array.isArray(raw["checks"]) ||
+    raw["checks"].length > RELEASE_GATES.length
   ) {
     return {
       readyForReleaseReview: false,
@@ -44,27 +44,27 @@ export function releaseReadiness(raw: unknown, expectedCommit: string, at = new 
       certified: false,
     };
   }
-  for (const item of raw.checks) {
-    if (!record(item) || typeof item.gate !== "string" || !missing.has(item.gate)) {
+  for (const item of raw["checks"]) {
+    if (!record(item) || typeof item["gate"] !== "string" || !missing.has(item["gate"])) {
       invalid.push("unknown_or_duplicate_gate");
       continue;
     }
-    const gate = item.gate;
+    const gate = item["gate"];
     if (seen.has(gate)) {
       invalid.push("unknown_or_duplicate_gate");
       continue;
     }
     seen.add(gate);
-    const when = typeof item.observedAt === "string" ? Date.parse(item.observedAt) : NaN;
+    const when = typeof item["observedAt"] === "string" ? Date.parse(item["observedAt"]) : NaN;
     if (
-      item.commit !== expectedCommit ||
-      item.result !== "pass" ||
+      item["commit"] !== expectedCommit ||
+      item["result"] !== "pass" ||
       !Number.isFinite(when) ||
       when > +at ||
       when < +at - 30 * day ||
-      !digest(item.evidenceSha256) ||
-      typeof item.testerId !== "string" ||
-      !/^[A-Za-z0-9_-]{3,64}$/.test(item.testerId)
+      !digest(item["evidenceSha256"]) ||
+      typeof item["testerId"] !== "string" ||
+      !/^[A-Za-z0-9_-]{3,64}$/.test(item["testerId"])
     ) {
       invalid.push(gate);
       continue;

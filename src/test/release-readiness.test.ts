@@ -28,9 +28,9 @@ describe("release evidence gate", () => {
   it("rejects missing and failed checks, stale evidence and a different build", () => {
     const input = fixture();
     input.checks.pop();
-    input.checks[0].result = "fail";
-    input.checks[1].observedAt = "2026-01-01T00:00:00Z";
-    input.checks[2].commit = "c".repeat(40);
+    input.checks[0]!.result = "fail";
+    input.checks[1]!.observedAt = "2026-01-01T00:00:00Z";
+    input.checks[2]!.commit = "c".repeat(40);
     const result = releaseReadiness(input, commit, now);
     expect(result.readyForReleaseReview).toBe(false);
     expect(result.missing).toHaveLength(4);
@@ -38,10 +38,10 @@ describe("release evidence gate", () => {
   });
   it("rejects duplicate, unknown, future and malformed evidence", () => {
     const input = fixture();
-    input.checks[1].gate = input.checks[0].gate;
-    input.checks[2].gate = "unknown";
-    input.checks[3].observedAt = "2027-01-01T00:00:00Z";
-    input.checks[4].evidenceSha256 = "not-a-digest";
+    input.checks[1]!.gate = input.checks[0]!.gate;
+    input.checks[2]!.gate = "unknown";
+    input.checks[3]!.observedAt = "2027-01-01T00:00:00Z";
+    input.checks[4]!.evidenceSha256 = "not-a-digest";
     expect(releaseReadiness(input, commit, now).readyForReleaseReview).toBe(false);
     expect(releaseReadiness(input, "wrong", now).readyForReleaseReview).toBe(false);
     expect(releaseReadiness(null, commit, now).readyForReleaseReview).toBe(false);
