@@ -32,6 +32,8 @@ jobs:
       - name: Build and lint unsigned release
         working-directory: native/android
         run: gradle --no-daemon :app:assembleRelease :app:lintRelease
+      - name: Install signing tools
+        run: sdkmanager "build-tools;35.0.0"
       - name: Sign and verify candidate
         env:
           JARVIS_ANDROID_KEYSTORE_B64: ${{ secrets.JARVIS_ANDROID_KEYSTORE_B64 }}
@@ -41,7 +43,6 @@ jobs:
           JARVIS_ANDROID_CERT_SHA256: ${{ vars.JARVIS_ANDROID_CERT_SHA256 }}
         run: |
           set -euo pipefail
-          sdkmanager "build-tools;35.0.0" >/dev/null
           bash native/android/sign-candidate.sh
       - uses: actions/upload-artifact@v4
         with:

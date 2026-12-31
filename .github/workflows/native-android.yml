@@ -20,6 +20,10 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Validate signing gate without a release key
+        run: |
+          bash -n native/android/sign-candidate.sh
+          bash native/android/test-sign-candidate.sh
       - name: Compile Android companion and run Android lint
         working-directory: native/android
         run: gradle --no-daemon :app:assembleDebug :app:lintDebug
