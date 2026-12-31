@@ -746,8 +746,10 @@ test("visual companion enforces local image consent, device binding, single-use 
     });
     expect(sent.status).toBe(201);
     const { id } = await sent.json();
-    expect((await (await client("poll", { credential: device.credential })).json()).requests).toHaveLength(1);
-    expect((await (await client("decide", { credential: device.credential, id, accept: true })).json()).request.payload).toBe("Native handoff");
+    const polled = await client("poll", { credential: device.credential });
+    expect((await polled.json()).requests).toHaveLength(1);
+    const accepted = await client("decide", { credential: device.credential, id, accept: true });
+    expect((await accepted.json()).request.payload).toBe("Native handoff");
   }
   const { id } = await (await queue(phone.deviceId)).json();
   const image = {

@@ -240,6 +240,10 @@ public final class MainActivity extends Activity {
         disconnectButton.setEnabled(!busy && credential != null);
     }
     @Override protected void onStart() { super.onStart(); visible = true; handler.post(tick); }
+    @Override protected void onResume() {
+        super.onResume(); visible = true; handler.removeCallbacks(tick); handler.post(tick);
+    }
+    @Override protected void onPause() { visible = false; handler.removeCallbacks(tick); super.onPause(); }
     @Override protected void onStop() { visible = false; handler.removeCallbacks(tick); super.onStop(); }
     @Override protected void onDestroy() {
         destroyed = true; credential = null; origin = null; handler.removeCallbacksAndMessages(null);

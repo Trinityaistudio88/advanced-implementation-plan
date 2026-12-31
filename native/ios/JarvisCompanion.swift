@@ -116,7 +116,8 @@ final class CompanionModel: ObservableObject {
     private func failure(_ error: Error) {
         requests = []
         accepted = nil
-        if case CompanionError.rejected(let http) = error, http == 401 || http == 403 { clear() }
+        if let problem = error as? CompanionError, case .rejected(let http) = problem,
+           http == 401 || http == 403 { clear() }
         status = "Request unavailable. Verify pairing, server and permissions."
     }
 
@@ -219,6 +220,7 @@ struct CompanionView: View {
             }.padding(24).disabled(model.busy)
         }
         .background(Color.black).preferredColorScheme(.dark).tint(orange)
+        .overlay { if phase != .active { Color.black.ignoresSafeArea() } }
         .alert("Pair device?", isPresented: $pairing) {
             Button("Cancel", role: .cancel) {}
             Button("Confirm") { Task { await model.pair() } }
