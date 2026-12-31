@@ -79,6 +79,21 @@ export async function companion(db: SQL, req: Request, who: OperationIdentity, p
       return json("ok", 200, { devices, requests });
     }
     if (req.method !== "POST") return json("method_not_allowed", 405);
+    if (path === "/v1/companion/owner/emergency-stop") {
+      if (body?.confirm !== true) return json("confirmation_required", 400);
+      // Serialized against pairing, polling, sending and decisions by the workspace lock.
+      // Do not revoke account sessions or affect any other workspace.
+      const [devices] = await tx`WITH changed AS (
+        UPDATE companion_devices SET revoked_at=now()
+        WHERE revoked_at IS NULL RETURNING id
+      ) SELECT count(*)::int AS n FROM changed`;
+      const [requests] = await tx`WITH changed AS (
+        UPDATE companion_requests SET status='cancelled',decided_at=now(),payload='[redacted]'
+        WHERE status='pending' RETURNING id
+      ) SELECT count(*)::int AS n FROM changed`;
+      await scrubCompanion(tx);
+      return json("stopped", 200, { revoked: devices.n, cancelled: requests.n });
+    }
     if (path === "/v1/companion/owner/revoke" && uuid(body?.id)) {
       const [r] =
         await tx`UPDATE companion_devices SET revoked_at=now() WHERE id=${body.id} AND revoked_at IS NULL RETURNING id`;
@@ -159,6 +174,7 @@ export async function companionClient(db: SQL, req: Request, path: string) {
       "/v1/companion/client/pair",
       "/v1/companion/client/poll",
       "/v1/companion/client/decide",
+      "/v1/companion/client/disconnect",
     ].includes(path)
   )
     return null;
@@ -174,7 +190,19 @@ export async function companionClient(db: SQL, req: Request, path: string) {
       await tx`SELECT id FROM companion_devices WHERE id=${id} AND credential_hash=${hash} AND revoked_at IS NULL AND expires_at>now()`;
     if (!candidate) return json("invalid_credential", 401);
     const w = await lockWorkspace(tx, who);
-    if (!w?.tier || w.paused) return json("not_authorized", 403);
+    if (!w) return json("not_authorized", 403);
+    if (path.endsWith("/disconnect")) {
+      // A device may surrender its own credential even while paused or unlicensed.
+      const [revoked] = await tx`UPDATE companion_devices SET revoked_at=now()
+        WHERE id=${id} AND credential_hash=${hash} AND revoked_at IS NULL
+          AND paired_at IS NOT NULL AND expires_at>now() RETURNING id`;
+      if (!revoked) return json("invalid_credential", 401);
+      await tx`UPDATE companion_requests SET status='cancelled',decided_at=now(),payload='[redacted]'
+        WHERE device_id=${id} AND status='pending'`;
+      await scrubCompanion(tx);
+      return json("revoked");
+    }
+    if (!w.tier || w.paused) return json("not_authorized", 403);
     const [d] =
       await tx`SELECT d.id,d.paired_at FROM companion_devices d JOIN sessions s ON s.id=d.session_id
       WHERE d.id=${id} AND d.credential_hash=${hash} AND d.revoked_at IS NULL AND d.expires_at>now()
