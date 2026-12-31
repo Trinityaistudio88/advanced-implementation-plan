@@ -1,3 +1,5 @@
+import { actions } from "./actions";
+import { scoped } from "./gateway";
 import { expect, test } from "bun:test";
 import { generateKeyPairSync, sign } from "node:crypto";
 import { signingMessage } from "./plugin-provenance";
@@ -686,4 +688,101 @@ test("signed publisher policy rejects tampering, unknown signers, direct skill e
     if (previous === undefined) delete process.env["TRINITY_PLUGIN_TRUST_JSON"];
     else process.env["TRINITY_PLUGIN_TRUST_JSON"] = previous;
   }
+});
+
+test("marketplace admits only signed catalog releases and chooses numeric latest", async () => {
+  const { marketplace, compareVersion } = await import("./marketplace");
+  const pair = generateKeyPairSync("ed25519");
+  const publicKey = pair.publicKey
+    .export({ type: "spki", format: "der" })
+    .subarray(-32)
+    .toString("hex");
+  const trust = JSON.stringify({
+    requireSigned: false,
+    keys: [{ publisher: "me", keyId: "release", publicKey }],
+  });
+  const release = (version: string): PluginManifest => {
+    const m = {
+      ...manifest(version, [skill("Catalog", "release")]),
+      format: PLUGIN_FORMAT,
+    } as PluginManifest;
+    return {
+      ...m,
+      signature: {
+        keyId: "release",
+        value: sign(null, Buffer.from(signingMessage(m, "release")), pair.privateKey).toString(
+          "hex",
+        ),
+      },
+    };
+  };
+  const first = release("1.9.0"),
+    latest = release("1.10.0");
+  const result = marketplace(JSON.stringify([first, latest]), trust);
+  expect(result.valid).toBe(true);
+  expect(
+    result.packages.filter((p) => p.source === "publisher").map((p) => p.manifest.version),
+  ).toEqual(["1.10.0"]);
+  expect(compareVersion("1.10.0", "1.9.0")).toBeGreaterThan(0);
+  expect(
+    marketplace(JSON.stringify([latest, { ...first, description: "tampered" }]), trust).valid,
+  ).toBe(false);
+  expect(marketplace(JSON.stringify([latest]), "{}").valid).toBe(false);
+  expect(marketplace(JSON.stringify([latest, latest]), trust).valid).toBe(false);
+  expect(marketplace(JSON.stringify([{ ...latest, signature: undefined }]), trust).valid).toBe(
+    false,
+  );
+});
+
+test("marketplace approval is scoped to the reviewed package graph and installs are idempotent", async () => {
+  const who = await fixture(),
+    other = await fixture();
+  const a = manifest("1.0.0", [skill("Reviewed", "first")]),
+    b = manifest("2.0.0", [skill("Reviewed", "second")]);
+  const inspect = (m: object) => call(plugins, who, "/v1/plugins/inspect", { manifest: m });
+  const install = (m: object, reviewDigest: string) =>
+    call(plugins, who, "/v1/plugins", { manifest: m, permissions: [], reviewDigest });
+  const stale = await inspect(b);
+  const fresh = await inspect(a);
+  const initial = await install(a, fresh.body.reviewDigest);
+  expect(initial.status).toBe(201);
+  expect((await install(b, stale.body.reviewDigest)).status).toBe(409);
+  const path = "/v1/plugins/" + initial.body.id + "/review-version";
+  expect((await call(plugins, other, path, { version: "1.0.0" })).status).toBe(404);
+  expect((await call(plugins, who, path, { version: "1.0.0" })).body.currentVersion).toBe("1.0.0");
+  const next = await inspect(b);
+  expect((await install(b, next.body.reviewDigest)).status).toBe(201);
+  const repeat = await inspect(b);
+  expect((await install(b, repeat.body.reviewDigest)).body.code).toBe("already_installed");
+});
+
+test("integration directory reports current successful attempt evidence without exposing other tenants", async () => {
+  const who = await fixture(),
+    other = await fixture(),
+    connectionId = crypto.randomUUID();
+  const overview = async (owner: Who) =>
+    (await (await actions(db, new Request("https://t/v1/actions"), owner, "/v1/actions"))!.json())
+      .connections;
+  await scoped(db, who, async (tx) => {
+    await tx`INSERT INTO mcp_connections(id,customer_id,workspace_id,name,url,kind,status,tools)
+      VALUES(${connectionId},${who.customer_id},${who.workspace_id},'Fixture','https://example.invalid','mcp','ready','[]'::jsonb)`;
+  });
+  expect((await overview(who))[0].last_success_id).toBeNull();
+  const id = await scoped(db, who, async (tx) => {
+    const [a] =
+      await tx`INSERT INTO actions(customer_id,workspace_id,request_id,tool,input,risk,digest,status,attempt)
+      VALUES(${who.customer_id},${who.workspace_id},${crypto.randomUUID()},'mcp.call',${JSON.stringify({ connectionId })}::text::jsonb,1,'fixture','completed',1) RETURNING id`;
+    await tx`INSERT INTO action_evidence(action_id,customer_id,workspace_id,attempt,kind,content,sha256)
+      VALUES(${a.id},${who.customer_id},${who.workspace_id},1,'text','fixture','x')`;
+    return a.id;
+  });
+  expect((await overview(who))[0].last_success_id).toBe(id);
+  expect(await overview(other)).toHaveLength(0);
+  await scoped(
+    db,
+    who,
+    async (tx) =>
+      tx`UPDATE mcp_connections SET updated_at=now()+interval '1 second' WHERE id=${connectionId}`,
+  );
+  expect((await overview(who))[0].last_success_id).toBeNull();
 });

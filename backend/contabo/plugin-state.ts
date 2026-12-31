@@ -26,6 +26,8 @@ export async function packageStates(tx: SQL): Promise<PackageState[]> {
         version: r.version,
         digest: r.digest,
         enabled: r.enabled,
+        publisher: parsed.manifest.publisher,
+        permissions: parsed.manifest.permissions,
         trusted: provenance(parsed.manifest).status !== "blocked",
         dependencies: parsed.manifest.dependencies ?? [],
       };

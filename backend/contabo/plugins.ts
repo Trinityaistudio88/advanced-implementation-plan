@@ -1,7 +1,9 @@
 /** Installs declarative skill packages. Skills are written through the skill library's own
  * path, so a package gets the same validation and versioning as a skill saved by hand. */
 import type { SQL } from "bun";
-import { curatedCatalog } from "../../src/domain/workflow/catalog";
+import { marketplace, catalogStatus } from "./marketplace";
+import type { PackageState } from "../../src/domain/workflow/plugin-dependencies";
+import type { PluginManifest } from "../../src/domain/workflow/plugin";
 import type { Tier } from "../../src/domain/types";
 import { canonical } from "../../src/domain/actions/registry";
 import { describeSkill } from "../../src/domain/workflow/skill";
@@ -26,6 +28,54 @@ const fromJson = <T>(v: unknown): T => (typeof v === "string" ? JSON.parse(v) : 
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const route = new RegExp(`^/v1/plugins/(${UUID})/(enable|disable|rollback)$`, "i");
 
+/** Bind approval to the exact manifest and current package graph. Any concurrent
+ * update, disable or dependency change invalidates the review. */
+function reviewDigest(who: OperationIdentity, m: PluginManifest, installed: PackageState[]) {
+  const state = installed
+    .map((p) => [p.key, p.id, p.version, p.digest, p.enabled, p.trusted])
+    .sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+  return sha256(canonical([who.workspace_id, m, state]));
+}
+function packageReview(
+  who: OperationIdentity,
+  parsed: Extract<ReturnType<typeof parsePlugin>, { ok: true }>,
+  installed: PackageState[],
+) {
+  const m = parsed.manifest,
+    current = installed.find((p) => p.key === m.key);
+  const prior = current?.permissions ?? [];
+  return {
+    reviewDigest: reviewDigest(who, m, installed),
+    provenance: provenance(m),
+    execution: m.permissions.includes(CODE_PERMISSION) ? "sandboxed_code" : "declarative_only",
+    currentVersion: current?.version ?? null,
+    permissionsAdded: m.permissions.filter((p) => !prior.includes(p)),
+    permissionsRemoved: prior.filter((p) => !m.permissions.includes(p)),
+    dependencyIssues: dependencyIssues(
+      {
+        id: current?.id ?? "",
+        key: m.key,
+        version: m.version,
+        digest: sha256(canonical(m)),
+        enabled: true,
+        dependencies: m.dependencies ?? [],
+      },
+      installed,
+    ),
+    skills: parsed.skills.map((bundle) => {
+      const d = bundle.definition as Definition;
+      return {
+        name: bundle.name,
+        manifest: describeSkill(d),
+        steps: d.nodes.map((n) => ({ id: n.id, type: n.type, config: n.config })),
+        edges: d.edges,
+        inputs: d.inputs ?? [],
+        onFailure: d.onFailure ?? null,
+        dependencies: d.skills ?? [],
+      };
+    }),
+  };
+}
 /** Thrown so the transaction rolls back: a package installs completely or not at all. */
 class Refused extends Error {}
 
@@ -77,12 +127,20 @@ export async function plugins(
       const w = await lockWorkspace(tx, who);
       if (!w?.tier) return json("not_authorized", 403);
       const installed = await packageStates(tx);
+      const catalog = marketplace();
       return json("ok", 200, {
-        packages: curatedCatalog().map((manifest) => ({
-          manifest,
-          provenance: provenance(manifest),
-          installed: installed.some((p) => p.key === manifest.key),
-        })),
+        publisherCatalogValid: catalog.valid,
+        packages: catalog.packages.map(({ manifest, source }) => {
+          const current = installed.find((p) => p.key === manifest.key);
+          return {
+            manifest,
+            source,
+            provenance: provenance(manifest),
+            installed: !!current,
+            status: catalogStatus(manifest, current),
+            currentVersion: current?.version ?? null,
+          };
+        }),
       });
     });
   if (req.method === "GET" && path === "/v1/plugins")
@@ -115,37 +173,24 @@ export async function plugins(
       installed: await packageStates(tx),
     }));
     if (!canExecuteStudio(w)) return json("not_authorized", 403);
-    return json("review", 200, {
-      reviewDigest: sha256(canonical([who.workspace_id, parsed.manifest])),
-      provenance: provenance(parsed.manifest),
-      execution: parsed.manifest.permissions.includes(CODE_PERMISSION)
-        ? "sandboxed_code"
-        : "declarative_only",
-      dependencyIssues: dependencyIssues(
-        {
-          id: "",
-          key: parsed.manifest.key,
-          version: parsed.manifest.version,
-          digest: sha256(canonical(parsed.manifest)),
-          enabled: true,
-          dependencies: parsed.manifest.dependencies ?? [],
-        },
-        installed,
-      ),
-      skills: parsed.skills.map((bundle) => {
-        const d = bundle.definition as Definition;
-        return {
-          name: bundle.name,
-          manifest: describeSkill(d),
-          steps: d.nodes.map((n) => ({ id: n.id, type: n.type, config: n.config })),
-          edges: d.edges,
-          inputs: d.inputs ?? [],
-          onFailure: d.onFailure ?? null,
-          dependencies: d.skills ?? [],
-        };
-      }),
-    });
+    return json("review", 200, packageReview(who, parsed, installed));
   }
+  const reviewRoute = new RegExp(`^/v1/plugins/(${UUID})/review-version$`, "i").exec(path);
+  if (reviewRoute)
+    return scoped(db, who, async (tx) => {
+      const w = await lockWorkspace(tx, who);
+      if (!canExecuteStudio(w)) return json("not_authorized", 403);
+      const [row] =
+        await tx`SELECT manifest FROM plugin_versions WHERE plugin_id=${reviewRoute[1]!} AND version=${String(body["version"] ?? "")}`;
+      if (!row) return json("not_found", 404);
+      const parsed = parsePlugin(fromJson(row.manifest));
+      if (!parsed.ok) return json(parsed.error, 400);
+      return json("review", 200, {
+        manifest: parsed.manifest,
+        ...packageReview(who, parsed, await packageStates(tx)),
+      });
+    });
+
   const match = route.exec(path);
   if (!match && path !== "/v1/plugins") return json("not_found", 404);
   try {
@@ -167,7 +212,7 @@ export async function plugins(
         if (
           !Array.isArray(agreed) ||
           canonical([...agreed].sort()) !== canonical([...m.permissions].sort()) ||
-          body["reviewDigest"] !== sha256(canonical([who.workspace_id, m]))
+          body["reviewDigest"] !== reviewDigest(who, m, installed)
         )
           return json("permissions_not_confirmed", 409, { permissions: m.permissions });
         const serialized = JSON.stringify(m);
@@ -204,6 +249,8 @@ export async function plugins(
         // A published version never changes; new content needs a new number.
         if (seen && canonical(fromJson(seen.manifest)) !== canonical(m))
           throw new Refused("version_content_changed");
+        if (seen && current?.enabled && current.version === m.version && current.digest === digest)
+          return json("already_installed", 200, { id: plugin.id, digest });
         if (!seen)
           await tx`INSERT INTO plugin_versions(plugin_id,customer_id,workspace_id,version,manifest,digest)
             VALUES(${plugin.id},${who.customer_id},${who.workspace_id},${m.version},${serialized}::text::jsonb,${digest})`;
@@ -248,6 +295,16 @@ export async function plugins(
       if (!parsed.ok) throw new Refused(parsed.error);
       const trust = provenance(parsed.manifest);
       if (trust.status === "blocked") throw new Refused(trust.reason);
+      const prior = installed.find((p) => p.id === id)?.permissions ?? [];
+      if (parsed.manifest.permissions.some((p) => !prior.includes(p))) {
+        const agreed = body["permissions"];
+        if (
+          !Array.isArray(agreed) ||
+          canonical([...agreed].sort()) !== canonical([...parsed.manifest.permissions].sort()) ||
+          body["reviewDigest"] !== reviewDigest(who, parsed.manifest, installed)
+        )
+          throw new Refused("permissions_not_confirmed");
+      }
       if (
         version !== plugin.version &&
         dependentClosure(plugin.key, installed).some((p) => p.key !== plugin.key)

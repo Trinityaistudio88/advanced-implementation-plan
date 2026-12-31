@@ -7,6 +7,8 @@ export interface PackageState {
   digest: string;
   enabled: boolean;
   trusted?: boolean;
+  publisher?: string;
+  permissions?: string[];
   dependencies: PluginDependency[];
 }
 export function dependencyIssues(candidate: PackageState, installed: PackageState[]): string[] {

@@ -2,6 +2,8 @@
  * Commissioning check: docker compose run --rm api bun backend/contabo/preflight.ts
  * Prints what is missing and never prints a setting's value. Exits 1 on a required failure.
  */
+import { marketplace } from "./marketplace";
+import { parseTrust } from "./plugin-provenance";
 import { workerHealth } from "./health";
 import { workerDatabase } from "./tenant-loop";
 import { inferenceConfiguration } from "./gateway";
@@ -46,6 +48,17 @@ export function settingChecks(env: Record<string, string | undefined>): Check[] 
       modelIds.length > 0 &&
         modelIds.every((model) => priceFor(model, env["TRINITY_MODEL_PRICES_JSON"]) !== null),
       modelIds.length > 0,
+    ),
+    check(
+      "plugin_trust_configuration",
+      !!parseTrust(env["TRINITY_PLUGIN_TRUST_JSON"] as string | undefined),
+      true,
+    ),
+    check(
+      "publisher_catalog_configuration",
+      marketplace(env["TRINITY_PLUGIN_CATALOG_JSON"] ?? "", env["TRINITY_PLUGIN_TRUST_JSON"] ?? "")
+        .valid,
+      true,
     ),
     check("push", has("TRINITY_PUSH_VAPID_PUBLIC", "TRINITY_PUSH_VAPID_PRIVATE")),
     check("notice_email", https("NOTIFY_DELIVERY_URL") && has("NOTIFY_DELIVERY_TOKEN")),
