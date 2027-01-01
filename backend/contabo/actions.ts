@@ -59,7 +59,7 @@ const json = (code: string, status = 200, extra: object = {}) =>
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const uuid = (v: unknown): v is string =>
   typeof v === "string" && new RegExp(`^${UUID}$`, "i").test(v);
-const fromJson = <T,>(v: unknown): T => (typeof v === "string" ? JSON.parse(v) : v) as T;
+const fromJson = <T>(v: unknown): T => (typeof v === "string" ? JSON.parse(v) : v) as T;
 type Input = Record<string, unknown>;
 type Send = (url: string, init: RequestInit) => Promise<Response>;
 

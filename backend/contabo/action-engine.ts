@@ -26,7 +26,7 @@ import {
 } from "./runtimes/contract";
 import type { DiscoveredTool } from "./runtimes/mcp";
 
-const fromJson = <T,>(value: unknown): T =>
+const fromJson = <T>(value: unknown): T =>
   (typeof value === "string" ? JSON.parse(value) : value) as T;
 export const sha256 = (value: string) => new Bun.CryptoHasher("sha256").update(value).digest("hex");
 

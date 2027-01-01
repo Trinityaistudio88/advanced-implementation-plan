@@ -45,7 +45,7 @@ const json = (code: string, status = 200, extra: object = {}) =>
     },
   );
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
-const fromJson = <T,>(v: unknown): T => (typeof v === "string" ? JSON.parse(v) : v) as T;
+const fromJson = <T>(v: unknown): T => (typeof v === "string" ? JSON.parse(v) : v) as T;
 const route = (path: string, pattern: string) =>
   new RegExp(`^/v1/studio${pattern.replaceAll(":id", `(${UUID})`)}$`, "i").exec(path);
 type Input = Record<string, unknown>;

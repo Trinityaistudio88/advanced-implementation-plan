@@ -22,7 +22,7 @@ export const MAX_RETRIES = 3;
 export const MAX_CORRECTIONS = 2;
 
 /** node-postgres style drivers may hand jsonb back as text; accept both. */
-export const fromJson = <T,>(value: unknown): T =>
+export const fromJson = <T>(value: unknown): T =>
   (typeof value === "string" ? JSON.parse(value) : value) as T;
 
 export async function emit(
