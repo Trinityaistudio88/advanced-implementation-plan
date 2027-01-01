@@ -31,6 +31,8 @@ export function projectFulfillment(
   customerId: string,
   workspaceId: string,
   orders: readonly VerifiedOrder[],
+  /** The plan comes from a monthly subscription, so token packs need no one-time license. */
+  subscribed = false,
 ): FulfillmentProjection {
   const result: FulfillmentProjection = { tier: null, packs: [], applied: [], review: [] };
   const ids = new Map<string, number>();
@@ -103,7 +105,11 @@ export function projectFulfillment(
       candidate = plan.tier;
     }
     const packs = products.flatMap((p) => (p?.pack ? [p.pack] : []));
-    if (!candidate || packs.some((p) => result.packs.includes(p))) {
+    const tokensOnly = products.every((p) => p?.kind === "credit");
+    if (
+      (!candidate && !(subscribed && tokensOnly)) ||
+      packs.some((p) => result.packs.includes(p))
+    ) {
       review(order, "ineligible_enhancement_or_missing_license");
       continue;
     }

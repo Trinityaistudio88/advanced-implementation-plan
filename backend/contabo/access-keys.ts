@@ -1,5 +1,7 @@
 /** Access keys: who gets one, how a device uses it, and how it is withdrawn. */
 import type { SQL } from "bun";
+import { INCLUDED_TOKENS } from "../../src/domain/ai-tokens";
+import type { Tier } from "../../src/domain/types";
 import {
   ACCESS_KEY_ALPHABET,
   formatAccessKey,
@@ -117,6 +119,7 @@ export function accessKeys(options: {
         email,
         accessKey: issued.key,
         plan: issued.tier,
+        tokensIncluded: INCLUDED_TOKENS[issued.tier as Tier],
         installUrl: new URL("/get", appUrl).href,
         product: "TRINITY-ONE",
       }),

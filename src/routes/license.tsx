@@ -10,6 +10,7 @@ import { ENTITLEMENTS, NOT_YET_DELIVERED, tierIncludes, type Feature } from "@/d
 import { formatMoney, ORDER_STATUS_LABEL, productBySku, upgradeQuotes } from "@/domain/pricing";
 import { formatDate, useI18n } from "@/i18n";
 import { TIER_NAME } from "@/licensing/Gate";
+import { LiveTokens } from "@/integrations/LiveTokens";
 import { Devices } from "@/security/Devices";
 import { services } from "@/services";
 import { useApp, useLive } from "@/store/store";
@@ -55,6 +56,7 @@ function CustomerPlan() {
             : t("This account has no active plan. Contact your seller to restore access.")
         }
       />
+      {active ? <LiveTokens /> : null}
       {active ? (
         <Section title={t("Feature entitlements")}>
           <Surface className="p-0">

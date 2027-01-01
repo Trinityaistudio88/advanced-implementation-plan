@@ -7,6 +7,7 @@ import { PageHeader, Pill, Section, StatusDot, TabStrip } from "@/design-system/
 import { tierIncludes } from "@/domain/entitlements";
 import type { IntegrationCategory, IntegrationConnection } from "@/domain/types";
 import { formatDate, useI18n } from "@/i18n";
+import { LiveConnectAI } from "@/integrations/LiveConnectAI";
 import { ProviderCards } from "@/integrations/ProviderCards";
 import { ProviderConfig } from "@/integrations/ProviderConfig";
 import { TIER_NAME } from "@/licensing/Gate";
@@ -196,12 +197,8 @@ function Connections() {
           title={t("Apps and providers")}
           description={t("Manage your authorized actions and connected intelligence.")}
         />
-        <div className="surface grid gap-3 p-5 sm:grid-cols-2">
-          <Button asChild>
-            <Link to="/actions" search={{ view: "apps" }}>
-              {t("Connect your AI provider")}
-            </Link>
-          </Button>
+        <div className="grid gap-3">
+          <LiveConnectAI />
           <Button variant="outline" asChild>
             <Link to="/actions" search={{ view: "tasks" }}>
               {t("Tasks and approvals")}

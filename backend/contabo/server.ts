@@ -192,7 +192,7 @@ async function handle(req: Request) {
   if (path === "/v1/webhooks/stripe") return sales.intake(req);
   if (path === "/v1/webhooks/ghl/subscription") return recurring.report(req);
   if (path === "/v1/webhooks/ghl" && req.method === "POST")
-    return recurringRequested ? json("use_subscription_report", 409) : sales.ghl(req);
+    return sales.ghl(req, recurringRequested);
   // Signed machine-to-machine events carry no browser origin.
   if (isHook(path)) return webhook(db, req, path);
   // This API is designed for a same-origin HTTPS reverse proxy, not cross-origin browser calls.

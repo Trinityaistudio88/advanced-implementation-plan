@@ -46,7 +46,9 @@ export function commerce(config: CommerceConfig) {
       customer_id: customerId,
       workspace_id: workspaceId,
     });
-    const projection = projectFulfillment(customerId, workspaceId, orders);
+    const [r] =
+      await tx`SELECT EXISTS(SELECT 1 FROM recurring_licenses WHERE workspace_id=${workspaceId}) AS subscribed`;
+    const projection = projectFulfillment(customerId, workspaceId, orders, r.subscribed);
     await tx`UPDATE workspaces SET tier=${projection.tier},packs=${JSON.stringify(projection.packs)}::text::jsonb WHERE id=${workspaceId} AND customer_id=${customerId} AND license_expires_at IS NULL`;
     return projection;
   }
@@ -252,7 +254,7 @@ export function commerce(config: CommerceConfig) {
 
   /** A sale reported by GHL. GHL is not proof of payment: the processor has to confirm the
    * amount, the currency and the buyer before any license is granted. */
-  async function ghl(req: Request): Promise<Response> {
+  async function ghl(req: Request, tokensOnly = false): Promise<Response> {
     if (!config.enabled || config.ghlSecret.length < 32) return json("not_commissioned", 503);
     // Hashing first gives equal lengths, so the comparison leaks nothing about the secret.
     const given = await hashActivationToken(req.headers.get("x-trinity-ghl-secret") ?? "");
@@ -281,6 +283,9 @@ export function commerce(config: CommerceConfig) {
       !skus.every((s) => typeof s === "string" && productBySku(s))
     )
       return json("invalid_sale", 400);
+    const tokenSale = skus.every((s) => productBySku(s as string)!.kind === "credit");
+    // While plans are monthly, the only one-time sales accepted are token packs.
+    if (tokensOnly && !tokenSale) return json("use_subscription_report", 409);
     const record = (outcome: string, tx = db) =>
       tx`INSERT INTO ghl_sales(event_id,email,skus,payment_id,outcome)
         VALUES(${eventId},${email},${JSON.stringify(skus)}::text::jsonb,${paymentId},${outcome})
@@ -315,9 +320,12 @@ export function commerce(config: CommerceConfig) {
       const [c] =
         await tx`INSERT INTO customers(email) VALUES(${email}) ON CONFLICT(email) DO UPDATE SET email=excluded.email RETURNING id`;
       await tx`INSERT INTO workspaces(customer_id) VALUES(${c.id}) ON CONFLICT(customer_id) DO NOTHING`;
-      const [w] =
-        await tx`SELECT id,license_expires_at FROM workspaces WHERE customer_id=${c.id} FOR UPDATE`;
-      if (w.license_expires_at !== null) {
+      const [w] = await tx`SELECT id,license_expires_at,
+        effective_workspace_tier(tier,license_expires_at) AS tier,
+        EXISTS(SELECT 1 FROM recurring_licenses r WHERE r.workspace_id=workspaces.id) AS subscribed
+        FROM workspaces WHERE customer_id=${c.id} FOR UPDATE`;
+      // A subscriber with a running plan can top up; any other expiring plan needs a person.
+      if (w.license_expires_at !== null && !(tokenSale && w.subscribed && w.tier)) {
         await record("review", tx);
         return "review";
       }

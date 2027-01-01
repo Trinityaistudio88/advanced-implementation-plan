@@ -35,12 +35,6 @@ export interface RoutingContext {
   managedBalance: number;
 }
 
-/** Proposed one-time offer; grant only upon verified processor fulfillment, never from UI. */
-export const CREDIT_PACK = {
-  priceMinor: 6900,
-  referenceUnits: 625_000_000,
-  currency: "USD",
-} as const;
 const validCount = (n: number) => Number.isSafeInteger(n) && n >= 0;
 
 /** Integer accounting avoids rounding a 0.001x model down to free. */
