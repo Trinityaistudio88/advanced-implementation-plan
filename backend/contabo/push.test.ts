@@ -403,7 +403,7 @@ test("APNs sandbox sender signs ES256, uses generic content and removes only unr
     expect(JSON.parse(body)).toEqual({
       aps: { alert: { title: "JARVIS", body: "Open JARVIS to review a device request." } },
     });
-    const current = headers.authorization!.slice(7);
+    const current = headers["authorization"]!.slice(7);
     if (calls++) expect(current).toBe(jwt);
     jwt = current;
     const [header, claims, signature] = jwt.split(".");
