@@ -1,3 +1,5 @@
+import { ESSENTIAL_ROUTINE_LIMIT, hasFeature } from "../../src/domain/entitlements";
+import type { Tier } from "../../src/domain/types";
 import { personalBrief, briefNotification } from "./personal-brief";
 import type { SQL } from "bun";
 import { parseInbox } from "../../src/domain/quiet-hours";
@@ -16,6 +18,8 @@ const uuid = (v: unknown): v is string =>
 const json = (code: string, status = 200, extra: object = {}) =>
   Response.json({ code, ...extra }, { status, headers: { "cache-control": "no-store" } });
 const enabled = (tier: string) => tier === "pro" || tier === "omni";
+/** Essential has a few personal routines; business ones and larger numbers start at Pro. */
+const unlimited = (tier: string) => hasFeature(tier as Tier, "routines.advanced");
 
 export async function automation(
   db: SQL,
@@ -112,7 +116,7 @@ export async function automation(
         schedules,
         notifications,
         runs,
-        canSchedule: enabled(w.tier),
+        canSchedule: true,
         scopedInbox: true,
         preferences: await inboxPreferences(tx),
         emailAvailable: !!mailer(),
@@ -142,7 +146,6 @@ export async function automation(
       const result = await unsubscribe(tx, input.endpoint);
       return json(result.code, result.status);
     }
-    if (!enabled(w.tier)) return json("upgrade_required", 403);
     if (path === "/v1/automation/create") {
       const { requestId, scope, template, title, cadenceHours, startAt, approved } = input;
       const start = typeof startAt === "string" ? Date.parse(startAt) : NaN;
@@ -160,6 +163,7 @@ export async function automation(
         start > Date.now() + 366 * 86400000
       )
         return json("invalid_schedule", 400);
+      if (scope === "business" && !enabled(w.tier)) return json("upgrade_required", 403);
       if (input.uniquePersonalBrief === true) {
         if (scope !== "personal" || template !== "daily_brief" || cadenceHours !== 24)
           return json("invalid_schedule", 400);
@@ -168,6 +172,8 @@ export async function automation(
         if (existing) return json("already_scheduled", 409);
       }
       const [count] = await tx`SELECT count(*)::int n FROM automation_schedules WHERE enabled`;
+      if (!unlimited(w.tier) && count.n >= ESSENTIAL_ROUTINE_LIMIT)
+        return json("upgrade_required", 403);
       if (count.n >= 25) return json("schedule_limit", 409);
       const [s] =
         await tx`INSERT INTO automation_schedules(customer_id,workspace_id,request_id,scope,template,title,cadence_hours,next_at) VALUES(${who.customer_id},${who.workspace_id},${requestId},${scope},${template},${title.trim()},${cadenceHours},${new Date(start).toISOString()}) ON CONFLICT(workspace_id,request_id) DO NOTHING RETURNING id`;
@@ -206,9 +212,9 @@ export async function processWorkspace(db: SQL, who: OperationIdentity, at = new
     notices += await raiseWarnings(tx, who, at, enabled(w.tier));
     await applyRetention(tx, at);
     if (canExecuteStudio(w)) await startDeadlineRuns(tx, who, at);
-    if (!enabled(w.tier)) return { runs, notices };
+    // After a downgrade only the oldest personal routines the plan allows keep running.
     const schedules =
-      await tx`SELECT * FROM automation_schedules WHERE enabled AND next_at<=${now} ORDER BY next_at LIMIT 25 FOR UPDATE`;
+      await tx`SELECT * FROM automation_schedules WHERE enabled AND next_at<=${now} AND (${unlimited(w.tier)} OR id IN (SELECT id FROM automation_schedules WHERE enabled AND scope='personal' ORDER BY created_at,id LIMIT ${ESSENTIAL_ROUTINE_LIMIT})) ORDER BY next_at LIMIT 25 FOR UPDATE`;
     for (const s of schedules) {
       const items =
         await tx`SELECT id,title,due_at FROM operation_items WHERE scope=${s.scope} AND completed_at IS NULL AND (${s.template}='daily_brief' OR due_at<=${now}) ORDER BY due_at NULLS LAST,created_at LIMIT 10`;

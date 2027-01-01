@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { DemoTag, PageHeader, Pill, Section, StateView, Surface } from "@/design-system/ui";
 import { PACKS } from "@/domain/enhancements";
-import { ENTITLEMENTS, tierIncludes } from "@/domain/entitlements";
+import { ENTITLEMENTS, NOT_YET_DELIVERED, tierIncludes, type Feature } from "@/domain/entitlements";
 import { formatMoney, ORDER_STATUS_LABEL, productBySku, upgradeQuotes } from "@/domain/pricing";
 import { formatDate, useI18n } from "@/i18n";
 import { TIER_NAME } from "@/licensing/Gate";
@@ -59,7 +59,11 @@ function CustomerPlan() {
         <Section title={t("Feature entitlements")}>
           <Surface className="p-0">
             <ul>
-              {ENTITLEMENTS.filter((e) => tierIncludes(license.tier, e.minTier)).map((e) => (
+              {ENTITLEMENTS.filter(
+                (e) =>
+                  tierIncludes(license.tier, e.minTier) &&
+                  !NOT_YET_DELIVERED.has(e.feature as Feature),
+              ).map((e) => (
                 <li
                   key={e.feature}
                   className="min-h-12 border-b border-hairline px-5 py-3 text-sm last:border-b-0"

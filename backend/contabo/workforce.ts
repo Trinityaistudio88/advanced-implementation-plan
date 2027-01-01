@@ -356,6 +356,14 @@ async function command(
     if (!(await allowChild(tx, m.request_id))) return json("workflow_stopped", 409);
     if (m.status !== (action === "approve" ? "awaiting_approval" : "paused"))
       return json("illegal_state", 409);
+    // A mission drafted on a higher plan cannot be started with more than the current one allows.
+    const [team] = await tx`SELECT count(DISTINCT agent_id) FILTER (WHERE kind='work')::int AS n,
+      count(*) FILTER (WHERE kind='review')::int AS reviews FROM mission_tasks WHERE mission_id=${id}`;
+    if (
+      team.n > workforceLimits(tier).specialists ||
+      (team.reviews && !hasFeature(tier, "workforce.collaboration"))
+    )
+      return json("upgrade_required", 403);
     const [active] = await tx`SELECT count(*)::int AS n FROM missions
       WHERE id<>${id} AND status IN ('queued','running','verifying','correcting')`;
     if (active.n >= workforceLimits(tier).activeMissions) return json("mission_limit", 409);
