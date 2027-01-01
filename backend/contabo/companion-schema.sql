@@ -69,7 +69,7 @@ ALTER TABLE companion_requests ADD COLUMN IF NOT EXISTS native_push_claimed_at t
 ALTER TABLE companion_devices DROP CONSTRAINT IF EXISTS companion_push_bounded;
 ALTER TABLE companion_devices ADD CONSTRAINT companion_push_bounded CHECK (
  (push_nonce IS NULL AND push_ciphertext IS NULL AND push_project IS NULL AND push_registered_at IS NULL)
- OR (platform='android-native' AND push_nonce IS NOT NULL AND length(push_nonce)=16
+ OR (platform IN ('android-native','ios-native') AND push_nonce IS NOT NULL AND length(push_nonce)=16
  AND push_ciphertext IS NOT NULL AND length(push_ciphertext) BETWEEN 32 AND 6000 AND push_project IS NOT NULL AND push_registered_at IS NOT NULL)
 );
 COMMIT;
