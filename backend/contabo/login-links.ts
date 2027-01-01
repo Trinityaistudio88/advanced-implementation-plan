@@ -41,6 +41,9 @@ export function loginLinks(options: {
       await tx`INSERT INTO login_tokens(hash,email,expires_at) VALUES(${hash},${email},now()+interval '15 minutes')`;
       return true;
     });
+    // Purchase delivery needs to distinguish rate limiting from an accepted email.
+    // Public sign-in retains the indistinguishable response to protect address privacy.
+    if (!allowed && !open) return "suppressed" as const;
     if (allowed) {
       const r = await send(url, {
         method: "POST",

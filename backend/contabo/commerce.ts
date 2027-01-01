@@ -21,8 +21,6 @@ export interface CommerceConfig {
   appUrl: string;
   creditPacks: boolean;
   ghlSecret: string;
-  /** Sends the buyer a sign-in link. Failure never undoes a verified purchase. */
-  invite: (email: string) => Promise<unknown>;
 }
 
 export interface Buyer {
@@ -282,10 +280,12 @@ export function commerce(config: CommerceConfig) {
       !skus.every((s) => typeof s === "string" && productBySku(s))
     )
       return json("invalid_sale", 400);
-    const record = (outcome: string) =>
-      db`INSERT INTO ghl_sales(event_id,email,skus,payment_id,outcome)
+    const record = (outcome: string, tx = db) =>
+      tx`INSERT INTO ghl_sales(event_id,email,skus,payment_id,outcome)
         VALUES(${eventId},${email},${JSON.stringify(skus)}::text::jsonb,${paymentId},${outcome})
-        ON CONFLICT(event_id) DO UPDATE SET outcome=excluded.outcome,received_at=now()`;
+        ON CONFLICT(event_id) DO UPDATE SET outcome=excluded.outcome,received_at=now()
+        WHERE ghl_sales.email=excluded.email AND ghl_sales.payment_id=excluded.payment_id
+          AND ghl_sales.skus=excluded.skus AND ghl_sales.outcome<>'applied'`;
     const sessions = await stripe(
       "checkout/sessions?payment_intent=" + encodeURIComponent(paymentId),
     );
@@ -319,13 +319,18 @@ export function commerce(config: CommerceConfig) {
         await tx`INSERT INTO checkout_orders(customer_id,workspace_id,skus,price_ids,payment_id,paid_minor,state)
         VALUES(${c.id},${w.id},${JSON.stringify(skus)}::text::jsonb,'{}'::jsonb,${paymentId},${total},'paid')
         ON CONFLICT(payment_id) DO NOTHING RETURNING id`;
-      if (!order) return "duplicate";
+      if (!order) {
+        await record("duplicate", tx);
+        return "duplicate";
+      }
       const projection = await reproject(tx, c.id, w.id);
       await tx`INSERT INTO audit_events(customer_id,workspace_id,kind) VALUES(${c.id},${w.id},'ghl_sale_provisioned')`;
-      return projection.review.some((r) => r.orderId === order.id) ? "review" : "applied";
+      const outcome = projection.review.some((r) => r.orderId === order.id) ? "review" : "applied";
+      if (outcome === "applied" && projection.tier)
+        await tx`INSERT INTO activation_deliveries(order_id) VALUES(${order.id}) ON CONFLICT DO NOTHING`;
+      await record(outcome, tx);
+      return outcome;
     });
-    await record(outcome);
-    if (outcome === "applied") await config.invite(email).catch(() => {});
     return json(outcome);
   }
 
@@ -340,5 +345,7 @@ export async function reconcileSales(db: SQL) {
     FROM checkout_orders o JOIN customers c ON c.id=o.customer_id
     WHERE o.state='paid' AND NOT EXISTS(SELECT 1 FROM ghl_sales g WHERE g.payment_id=o.payment_id)
     ORDER BY o.created_at DESC LIMIT 500`;
-  return { unmatched: [...unmatched], unreported: [...unreported] };
+  const delivery = await db`SELECT order_id,state,attempts,next_at FROM activation_deliveries
+    WHERE state IN ('pending','sending','failed','cancelled') ORDER BY next_at LIMIT 500`;
+  return { unmatched: [...unmatched], unreported: [...unreported], delivery: [...delivery] };
 }

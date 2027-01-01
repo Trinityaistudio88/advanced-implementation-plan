@@ -91,10 +91,11 @@ if (import.meta.main) {
     await db`SELECT emailed_at FROM workspace_notifications LIMIT 0`;
     await db`SELECT days_before FROM objective_workflows LIMIT 0`;
     await db`SELECT 1 FROM ghl_sales LIMIT 0`;
+    await db`SELECT order_id,state,attempts,lease_until FROM activation_deliveries LIMIT 0`;
     await db`SELECT id FROM sessions LIMIT 0`;
     await db`SELECT 1 FROM workflow_gaps LIMIT 0`;
     await db`SELECT metadata_status,metadata_check_id FROM provider_connections LIMIT 0`;
-    await db`SELECT id,credential_hash,chat_access,push_ciphertext FROM companion_devices LIMIT 0`;
+    await db`SELECT id,credential_hash,chat_access,brief_access,push_ciphertext FROM companion_devices LIMIT 0`;
     await db`SELECT id,status,image_data,image_expires_at,native_push_claimed_at FROM companion_requests LIMIT 0`;
     await db`SELECT id,source_id,target_id FROM knowledge_relations LIMIT 0`;
     const [companionSecurity] =

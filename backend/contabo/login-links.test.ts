@@ -28,7 +28,8 @@ test("strangers share a ceiling; customers and purchase invitations are not held
   const who = await fixture();
   const [customer] = await db`SELECT email FROM customers WHERE id=${who.customer_id}`;
   for (let i = 0; i < 4; i++) await links.invite(customer.email, true);
-  await links.invite(bought);
+  expect(await links.invite(customer.email)).toBe("suppressed");
+  expect(await links.invite(bought)).toBe("sent");
   expect(mailed.filter((e) => e === customer.email)).toHaveLength(3);
   expect(mailed).toContain(bought);
 });

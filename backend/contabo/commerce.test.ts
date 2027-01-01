@@ -5,6 +5,7 @@ import { CATALOG, buildOrder, productBySku, type Sku } from "../../src/domain/pr
 import type { Tier } from "../../src/domain/types";
 import { commerce, reconcileSales, type Buyer } from "./commerce";
 import { db } from "./studio-testkit";
+import { processActivationDelivery } from "./activation-delivery";
 
 const SECRET = "unit-fixture-webhook-secret";
 const GHL = "g".repeat(40);
@@ -103,7 +104,6 @@ const shop = commerce({
   appUrl: "https://unit.test",
   creditPacks: true,
   ghlSecret: GHL,
-  invite: async (email) => invited.push(email),
 });
 
 async function webhook(type: string, objectId: string, id = "evt_" + uid()) {
@@ -259,7 +259,15 @@ test("a GHL sale is licensed only when the processor confirms amount and buyer",
   );
   expect((await sale(report)).code).toBe("applied");
   expect((await sale(report)).code).toBe("duplicate");
+  expect(invited).toEqual([]);
+  expect(
+    await processActivationDelivery(db, async (recipient) => {
+      invited.push(recipient);
+      return "sent";
+    }),
+  ).toBe("sent");
   expect(invited).toEqual([email]);
+  expect(await processActivationDelivery(db, async () => "sent")).toBe("idle");
   const [w] =
     await db`SELECT w.id AS workspace_id FROM workspaces w JOIN customers c ON c.id=w.customer_id WHERE c.email=${email}`;
   expect(await owned(w)).toEqual({ tier: "pro", packs: ["quickstart"] });
@@ -272,4 +280,56 @@ test("a GHL sale is licensed only when the processor confirms amount and buyer",
 
   const { unmatched } = await reconcileSales(db);
   expect(unmatched.some((r: { outcome: string }) => r.outcome === "unverified")).toBe(true);
+});
+
+test("GHL activation delivery retries across failures, uses leases and stops on refund", async () => {
+  const email = `retry-${uid()}@unit.test`;
+  const skus: Sku[] = ["TRI-PRO"];
+  const paymentId = intent(skus, email);
+  const report = { eventId: uid(), email, skus, paymentId };
+  expect((await sale(report)).code).toBe("applied");
+  const [order] = await db`SELECT id FROM checkout_orders WHERE payment_id=${paymentId}`;
+  expect(await processActivationDelivery(db, async () => "unavailable")).toBe("pending");
+  const [pending] =
+    await db`SELECT state,attempts FROM activation_deliveries WHERE order_id=${order.id}`;
+  expect(pending).toEqual({ state: "pending", attempts: 1 });
+  expect(await processActivationDelivery(db, async () => "sent")).toBe("idle");
+  await db`UPDATE activation_deliveries SET next_at=now() WHERE order_id=${order.id}`;
+  let count = 0;
+  const deliver = async (recipient: string) => {
+    expect(recipient).toBe(email);
+    count++;
+    return "sent";
+  };
+  const outcomes = await Promise.all([
+    processActivationDelivery(db, deliver),
+    processActivationDelivery(db, deliver),
+  ]);
+  expect(new Set(outcomes)).toEqual(new Set(["sent", "idle"]));
+  expect(count).toBe(1);
+  expect((await sale(report)).code).toBe("duplicate");
+  expect(await processActivationDelivery(db, deliver)).toBe("idle");
+
+  const refundedEmail = `refund-${uid()}@unit.test`;
+  const refundedPayment = intent(skus, refundedEmail);
+  expect(
+    (await sale({ eventId: uid(), email: refundedEmail, skus, paymentId: refundedPayment })).code,
+  ).toBe("applied");
+  await db`UPDATE checkout_orders SET state='refunded' WHERE payment_id=${refundedPayment}`;
+  expect(await processActivationDelivery(db, deliver)).toBe("cancelled");
+  expect(count).toBe(1);
+});
+
+test("abandoned delivery lease is recovered and retries are bounded", async () => {
+  const email = `lease-${uid()}@unit.test`;
+  const skus: Sku[] = ["TRI-ESSENTIAL"];
+  const paymentId = intent(skus, email);
+  expect((await sale({ eventId: uid(), email, skus, paymentId })).code).toBe("applied");
+  const [order] = await db`SELECT id FROM checkout_orders WHERE payment_id=${paymentId}`;
+  await db`UPDATE activation_deliveries SET state='sending',attempts=4,
+    claim_id=gen_random_uuid(),lease_until=now()-interval '1 second' WHERE order_id=${order.id}`;
+  expect(await processActivationDelivery(db, async () => "suppressed")).toBe("failed");
+  expect(await processActivationDelivery(db, async () => "sent")).toBe("idle");
+  const report = await reconcileSales(db);
+  expect(report.delivery.some((r) => r.order_id === order.id && r.state === "failed")).toBe(true);
 });
