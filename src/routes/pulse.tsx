@@ -42,7 +42,7 @@ function PulseLab() {
           "Switch between the fourteen states to see how your assistant shows what it is doing.",
         )}
       />
-      <TrinityPulse showLabel className="mx-auto w-72 max-w-[75vw] sm:w-96" />
+      <TrinityPulse showLabel className="mx-auto w-80 max-w-[85vw] sm:w-[30rem]" />
       <div className="mt-8 flex flex-wrap justify-center gap-2">
         {PULSE_STATES.map((x) => (
           <ChoiceChip key={x} selected={pulse === x} onClick={() => services.assistant.setPulse(x)}>

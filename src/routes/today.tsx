@@ -12,6 +12,7 @@ import { NotificationPreferences } from "@/notifications/NotificationPreferences
 import { services } from "@/services";
 import { LiveOperationsBoard } from "@/workspaces/LiveOperationsBoard";
 import { useApp, useLive } from "@/store/store";
+import artwork from "@/assets/art/today.webp.asset.json";
 
 export const Route = createFileRoute("/today")({
   head: () => ({
@@ -61,7 +62,10 @@ function Rows({
               }
             />
           ) : (
-            <span aria-hidden className="size-1.5 rounded-full bg-primary" />
+            <span
+              aria-hidden
+              className="size-1.5 rounded-full bg-primary shadow-[0_0_8px_var(--primary)]"
+            />
           )}
           <div className="min-w-0">
             <p
@@ -107,6 +111,7 @@ function LiveToday() {
   return (
     <>
       <PageHeader
+        art={artwork.url}
         title={t("Today")}
         eyebrow={business ? t("Business briefing") : t("Morning briefing")}
         description={t("Your real workspace priorities and deadlines, without sample data.")}
@@ -184,6 +189,7 @@ function DemoToday() {
               })
             : t("Today")
         }
+        art={artwork.url}
         title={t("Today")}
         demo
         description={t(
@@ -191,9 +197,9 @@ function DemoToday() {
         )}
       />
 
-      <Surface className="mb-10 p-6 sm:p-8">
+      <Surface className="surface-lit mb-12 p-6 sm:p-8">
         <p className="eyebrow mb-3">{business ? t("Business briefing") : t("Morning briefing")}</p>
-        <p className="font-editorial text-2xl leading-snug sm:text-3xl">
+        <p className="font-editorial text-3xl leading-tight sm:text-4xl">
           {customer
             ? t("{name}, here is where things stand.", { name: customer })
             : t("Here is where things stand.")}
@@ -205,7 +211,7 @@ function DemoToday() {
             end: calibration.workingHours.end,
           })}
         </p>
-        <dl className="mt-6 grid grid-cols-3 gap-4">
+        <dl className="mt-7 grid grid-cols-3 divide-x divide-hairline border-t border-hairline pt-6">
           {(
             [
               [meetings.length, t("Upcoming")],
@@ -213,9 +219,9 @@ function DemoToday() {
               [pending, t("To approve")],
             ] as const
           ).map(([value, label]) => (
-            <div key={label}>
-              <dd className="font-display text-3xl">{value}</dd>
-              <dt className="mt-1 text-xs text-muted-foreground">{label}</dt>
+            <div key={label} className="px-4 first:pl-0 sm:px-6">
+              <dd className="font-display text-5xl tabular-nums sm:text-6xl">{value}</dd>
+              <dt className="mt-2 text-xs text-muted-foreground sm:text-sm">{label}</dt>
             </div>
           ))}
         </dl>

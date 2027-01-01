@@ -18,6 +18,7 @@ import { cn } from "@/lib/utils";
 import { services } from "@/services";
 import { openCommand } from "@/shell/ui-store";
 import { useApp } from "@/store/store";
+import artwork from "@/assets/art/commands.webp.asset.json";
 
 export const Route = createFileRoute("/commands")({
   head: () => ({
@@ -46,11 +47,11 @@ function CommandRow({ command }: { command: SmartCommand }) {
   const favorite = useApp((s) => s.commandFavorites.includes(command.id));
   const locked = Boolean(command.feature && !hasFeature(tier, command.feature));
   return (
-    <li className="grid grid-cols-[minmax(0,1fr)_auto] items-stretch gap-1">
+    <li className="relative grid">
       <button
         type="button"
         onClick={() => openCommand(command.id)}
-        className="surface grid min-h-16 cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-5 py-3 text-left transition-colors hover:border-primary/50"
+        className="surface grid min-h-20 cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-3 py-4 pl-5 pr-14 text-left transition-colors hover:border-primary/50"
       >
         <span className="min-w-0">
           <span className="block text-sm font-semibold">{t(command.label)}</span>
@@ -71,7 +72,7 @@ function CommandRow({ command }: { command: SmartCommand }) {
             : t("Add {name} to favorites", { name: t(command.label) })
         }
         onClick={() => services.commands.toggleFavorite(command.id)}
-        className="flex w-11 cursor-pointer items-center justify-center rounded-2xl text-muted-foreground transition-colors hover:text-foreground"
+        className="absolute inset-y-0 right-1 flex w-11 cursor-pointer items-center justify-center rounded-2xl text-muted-foreground transition-colors hover:text-foreground"
       >
         <Star className={cn("size-4", favorite && "fill-primary text-primary")} aria-hidden />
       </button>
@@ -83,7 +84,7 @@ function Group({ title, commands }: { title: string; commands: SmartCommand[] })
   if (commands.length === 0) return null;
   return (
     <Section title={title}>
-      <ul className="grid gap-2">
+      <ul className="grid gap-3 lg:grid-cols-2">
         {commands.map((c) => (
           <CommandRow key={c.id} command={c} />
         ))}
@@ -113,6 +114,7 @@ function Commands() {
   return (
     <>
       <PageHeader
+        art={artwork.url}
         eyebrow={t("Commands")}
         title={t("Ask for anything")}
         demo
@@ -131,7 +133,7 @@ function Commands() {
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder={t("Search commands")}
-          className="h-12 pl-11"
+          className="h-14 rounded-full pl-11"
         />
       </div>
 

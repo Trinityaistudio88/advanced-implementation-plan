@@ -48,6 +48,7 @@ import { useApp } from "@/store/store";
 
 const TABS = ["memories", "suggestions", "learning", "controls"] as const;
 type Tab = (typeof TABS)[number];
+import artwork from "@/assets/art/brain.webp.asset.json";
 
 export const Route = createFileRoute("/brain")({
   validateSearch: (search: Record<string, unknown>): { tab?: Tab } => {
@@ -86,6 +87,7 @@ function Brain() {
   return (
     <>
       <PageHeader
+        art={artwork.url}
         eyebrow={t("Personal Brain")}
         title={t("Your intelligence belongs to you")}
         description={t(

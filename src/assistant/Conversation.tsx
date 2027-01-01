@@ -238,7 +238,7 @@ export function ConversationView({
       {conversation.messages.map((m) =>
         m.role === "user" ? (
           <div key={m.id} className="ml-auto max-w-[85%]">
-            <p className="rounded-3xl rounded-br-lg bg-secondary px-4 py-3 text-[0.9375rem] leading-relaxed">
+            <p className="rounded-3xl rounded-br-lg bg-primary/14 px-4.5 py-3 inset-ring inset-ring-primary/25 text-[0.9375rem] leading-relaxed">
               {m.text}
             </p>
             {m.attachments?.length ? (

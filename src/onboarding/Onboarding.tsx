@@ -137,7 +137,7 @@ function StepFrame({
         <h1
           ref={heading}
           tabIndex={-1}
-          className="font-display text-3xl outline-hidden sm:text-4xl"
+          className="font-display text-[2.125rem] text-balance outline-hidden sm:text-5xl"
         >
           {title}
         </h1>
@@ -384,62 +384,68 @@ export function Onboarding({ step, onStep }: { step: number; onStep: (step: numb
 
   if (current === 1) {
     return (
-      <div className="relative mx-auto flex min-h-dvh w-full max-w-xl flex-col px-6 pt-safe">
-        <header className="flex items-center justify-between py-5">
-          <Wordmark />
-          <LanguageToggle />
-        </header>
-        <main className="flex flex-1 flex-col items-center justify-center pb-10 text-center">
-          <TrinityPulse state="idle" className="w-64 max-w-[70vw] sm:w-80" />
-          <h1 className="font-display -mt-2 text-[2.75rem] sm:text-6xl">
-            TRINITY <span className="text-primary">ONE</span>
-          </h1>
-          <p className="font-editorial mt-4 text-2xl text-foreground/90 sm:text-3xl">
-            {t("One intelligence. Your entire life.")}
-          </p>
-          <p className="mt-6 max-w-md text-[0.9375rem] leading-relaxed text-muted-foreground">
-            {t(
-              "A personal intelligence that learns how you live and work, keeps your priorities in order and acts only with your authorization.",
-            )}
-          </p>
-          <div className="mt-10 grid w-full max-w-xs gap-3">
-            {showAccess ? (
-              <>
-                <LiveAccess
-                  onAuthenticated={async () => {
-                    if (!(await connectLive())) throw new Error("authentication_required");
-                  }}
-                />
-                <Button variant="ghost" onClick={() => setShowAccess(false)}>
-                  {t("Back")}
-                </Button>
-              </>
-            ) : (
-              <>
-                <Button size="lg" onClick={() => setShowAccess(true)}>
-                  {t("Activate or sign in")}
-                </Button>
-                <Button
-                  size="lg"
-                  variant="ghost"
-                  onClick={() => {
-                    services.analytics.track("onboarding_started");
-                    onStep(2);
-                  }}
-                >
-                  {t("Explore the demonstration")}
-                </Button>
-              </>
-            )}
-          </div>
-        </main>
-        <footer className="pb-safe">
-          <p className="pb-5 text-center text-xs leading-relaxed text-muted-foreground">
-            {t(
-              "Already purchased? Activate your secure workspace. The optional demonstration uses simulated data.",
-            )}
-          </p>
-        </footer>
+      <div className="relative isolate overflow-hidden">
+        <div
+          aria-hidden
+          className="horizon top-[calc(100%-5.5rem)] -z-10 sm:top-[calc(100%-7rem)]"
+        />
+        <div className="relative mx-auto flex min-h-dvh w-full max-w-2xl flex-col px-6 pt-safe">
+          <header className="flex items-center justify-between py-5">
+            <Wordmark />
+            <LanguageToggle />
+          </header>
+          <main className="flex flex-1 flex-col items-center justify-center pb-10 text-center">
+            <TrinityPulse state="idle" className="-my-4 w-80 max-w-[82vw] sm:-my-8 sm:w-[28rem]" />
+            <h1 className="font-display relative -mt-4 text-[3.25rem] sm:text-8xl">
+              TRINITY <span className="text-primary">ONE</span>
+            </h1>
+            <p className="font-editorial mt-4 text-2xl text-foreground/90 sm:text-3xl">
+              {t("One intelligence. Your entire life.")}
+            </p>
+            <p className="mt-6 max-w-md text-[0.9375rem] leading-relaxed text-muted-foreground">
+              {t(
+                "A personal intelligence that learns how you live and work, keeps your priorities in order and acts only with your authorization.",
+              )}
+            </p>
+            <div className="mt-10 grid w-full max-w-xs gap-3">
+              {showAccess ? (
+                <>
+                  <LiveAccess
+                    onAuthenticated={async () => {
+                      if (!(await connectLive())) throw new Error("authentication_required");
+                    }}
+                  />
+                  <Button variant="ghost" onClick={() => setShowAccess(false)}>
+                    {t("Back")}
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <Button size="lg" onClick={() => setShowAccess(true)}>
+                    {t("Activate or sign in")}
+                  </Button>
+                  <Button
+                    size="lg"
+                    variant="ghost"
+                    onClick={() => {
+                      services.analytics.track("onboarding_started");
+                      onStep(2);
+                    }}
+                  >
+                    {t("Explore the demonstration")}
+                  </Button>
+                </>
+              )}
+            </div>
+          </main>
+          <footer className="pb-safe">
+            <p className="pb-5 text-center text-xs leading-relaxed text-muted-foreground">
+              {t(
+                "Already purchased? Activate your secure workspace. The optional demonstration uses simulated data.",
+              )}
+            </p>
+          </footer>
+        </div>
       </div>
     );
   }

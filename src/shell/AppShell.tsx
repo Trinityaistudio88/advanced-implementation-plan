@@ -44,9 +44,9 @@ function NavLink({
       {...(onNavigate ? { onClick: onNavigate } : {})}
       aria-current={active ? "page" : undefined}
       className={cn(
-        "grid min-h-11 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-xl px-3 text-sm transition-colors",
+        "relative grid min-h-11 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-xl px-3 text-sm transition-colors",
         active
-          ? "bg-secondary text-foreground"
+          ? "bg-linear-to-r from-primary/18 to-foreground/4 font-medium text-foreground before:absolute before:inset-y-2.5 before:left-0 before:w-0.75 before:rounded-full before:bg-primary before:shadow-[0_0_14px_var(--primary)]"
           : "text-muted-foreground hover:bg-secondary/60 hover:text-foreground",
       )}
     >
@@ -128,7 +128,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       </a>
 
       {/* Desktop sidebar */}
-      <aside className="sticky top-0 hidden h-dvh flex-col border-r border-hairline px-4 py-6 lg:flex">
+      <aside className="sticky top-0 hidden h-dvh flex-col border-r border-hairline bg-foreground/2 px-4 py-6 lg:flex">
         <div className="flex items-center justify-between px-3">
           <Link to="/" aria-label="TRINITY ONE">
             <Wordmark />
@@ -209,7 +209,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
         <main
           id="main"
-          className="mx-auto w-full max-w-5xl flex-1 px-5 pb-32 pt-6 sm:px-8 lg:pb-16 lg:pt-4"
+          className="mx-auto w-full max-w-5xl flex-1 px-5 pb-36 pt-6 sm:px-8 lg:pb-16 lg:pt-4"
         >
           {children}
         </main>
@@ -217,9 +217,9 @@ export function AppShell({ children }: { children: ReactNode }) {
         {/* Mobile bottom navigation */}
         <nav
           aria-label={t("Primary")}
-          className="pb-safe fixed inset-x-0 bottom-0 z-30 border-t border-hairline bg-background/90 backdrop-blur-xl lg:hidden"
+          className="surface fixed inset-x-3 bottom-[calc(0.75rem+env(safe-area-inset-bottom,0px))] z-30 mx-auto max-w-lg rounded-[1.75rem] shadow-float backdrop-blur-2xl lg:hidden"
         >
-          <ul className="mx-auto grid max-w-lg grid-cols-5">
+          <ul className="grid grid-cols-5 px-1">
             {PRIMARY_NAV.map((item) => {
               const active = isActive(pathname, item.to);
               return (
@@ -228,8 +228,10 @@ export function AppShell({ children }: { children: ReactNode }) {
                     to={item.to}
                     aria-current={active ? "page" : undefined}
                     className={cn(
-                      "flex h-16 flex-col items-center justify-center gap-1 text-[0.6875rem] font-medium transition-colors",
-                      active ? "text-foreground" : "text-muted-foreground",
+                      "relative flex h-16 flex-col items-center justify-center gap-1 rounded-[1.5rem] text-[0.6875rem] font-medium transition-colors",
+                      active
+                        ? "bg-radial-[at_50%_0%] from-primary/22 to-transparent to-70% text-foreground before:absolute before:top-0 before:h-0.5 before:w-7 before:rounded-full before:bg-primary before:shadow-[0_0_14px_var(--primary)]"
+                        : "text-muted-foreground",
                     )}
                   >
                     <item.icon

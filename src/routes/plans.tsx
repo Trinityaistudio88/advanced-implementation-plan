@@ -9,6 +9,7 @@ import { useI18n } from "@/i18n";
 import { PlanCard } from "@/licensing/commerce";
 import { TIER_NAME } from "@/licensing/Gate";
 import { useApp } from "@/store/store";
+import artwork from "@/assets/art/plans.webp.asset.json";
 
 export const Route = createFileRoute("/plans")({
   head: () => ({
@@ -54,6 +55,7 @@ function Plans() {
   return (
     <>
       <PageHeader
+        art={artwork.url}
         eyebrow={t("Plans")}
         title={t("One app. Three levels.")}
         demo

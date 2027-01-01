@@ -8,6 +8,7 @@ import { LiveOperationsBoard } from "@/workspaces/LiveOperationsBoard";
 import { useApp, useLive } from "@/store/store";
 import { PERSONAL_CATEGORIES } from "@/workspaces/categories";
 import { ItemBoard } from "@/workspaces/ItemBoard";
+import artwork from "@/assets/art/personal.webp.asset.json";
 
 export const Route = createFileRoute("/workspace/personal")({
   head: () => ({
@@ -34,6 +35,7 @@ function PersonalWorkspace() {
   return (
     <>
       <PageHeader
+        art={artwork.url}
         eyebrow={t("Workspace")}
         title={t("Personal life")}
         description={t(

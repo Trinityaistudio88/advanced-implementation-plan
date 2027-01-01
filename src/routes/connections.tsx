@@ -22,6 +22,7 @@ const TAB_LABEL: Record<IntegrationCategory, string> = {
   business: "Business",
   device: "Device and home",
 };
+import artwork from "@/assets/art/connections.webp.asset.json";
 
 export const Route = createFileRoute("/connections")({
   validateSearch: (search: Record<string, unknown>): { tab?: IntegrationCategory } => {
@@ -190,6 +191,7 @@ function Connections() {
     return (
       <>
         <PageHeader
+          art={artwork.url}
           eyebrow={t("Connections")}
           title={t("Apps and providers")}
           description={t("Manage your authorized actions and connected intelligence.")}
@@ -212,6 +214,7 @@ function Connections() {
   return (
     <>
       <PageHeader
+        art={artwork.url}
         eyebrow={t("Connections")}
         title={t("What your assistant can reach")}
         demo
