@@ -10,8 +10,7 @@ export async function processActivationDelivery(db: SQL, invite: DeliveryInvite)
   await db`UPDATE activation_deliveries SET state='failed',claim_id=NULL,lease_until=NULL
     WHERE state='sending' AND lease_until<=now() AND attempts>=5`;
   const claim = crypto.randomUUID();
-  const [job] =
-    await db`WITH candidate AS (
+  const [job] = await db`WITH candidate AS (
     SELECT order_id FROM activation_deliveries WHERE attempts<5 AND
       ((state='pending' AND next_at<=now()) OR (state='sending' AND lease_until<=now()))
     ORDER BY next_at,order_id LIMIT 1 FOR UPDATE SKIP LOCKED
