@@ -2,6 +2,10 @@ package studio.trinity.jarvis.companion;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import com.google.firebase.FirebaseApp;
+import com.google.firebase.messaging.FirebaseMessaging;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.speech.RecognitionListener;
@@ -50,6 +54,9 @@ public final class MainActivity extends Activity {
     private EditText prompt;
     private Button chatsButton, newChatButton, refreshChatButton, sendChatButton;
     private boolean chatEnabled;
+    private boolean pushAvailable, pushRegistered;
+    private Button enablePushButton, disablePushButton;
+    private static final int NOTIFICATION_REQUEST = 402;
     private String conversationId;
     private Button dictateButton, stopVoiceButton;
     private SpeechRecognizer recognizer;
@@ -106,6 +113,11 @@ public final class MainActivity extends Activity {
         root.addView(pollButton);
         disconnectButton = button("Disconnect and revoke", this::disconnect);
         root.addView(disconnectButton);
+        enablePushButton = button("Enable or refresh private request notifications", () -> confirm("Enable notifications?",
+            "Google Firebase will register this app for generic device-request alerts. No private request text is sent. Pairing expiry and workspace permissions still apply.", this::registerPush));
+        root.addView(enablePushButton);
+        disablePushButton = button("Disable request notifications", this::unregisterPush);
+        root.addView(disablePushButton);
         trustButton = button("Trust this device with biometrics", () -> confirm("Save encrypted pairing?",
             "Use strong biometrics to unlock this pairing until it expires or is revoked. JARVIS will lock it when this app goes to the background.", this::trust));
         root.addView(trustButton);
@@ -277,6 +289,8 @@ public final class MainActivity extends Activity {
             JSONArray items = result.getJSONArray("requests");
             validating = false;
             chatEnabled = result.optBoolean("chatEnabled", false);
+            pushAvailable = result.optBoolean("pushAvailable", false);
+            pushRegistered = result.optBoolean("pushRegistered", false);
             if (!chatEnabled) clearChat();
             accepted.setVisibility(View.VISIBLE);
             for (int i = 0; i < Math.min(items.length(), 10); i++) {
@@ -386,6 +400,9 @@ public final class MainActivity extends Activity {
     }
     @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(requestCode, permissions, results);
+        if (requestCode == NOTIFICATION_REQUEST)
+            status.setText(results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED
+                ? "Notifications allowed. Tap Enable to register." : "Notifications denied.");
         if (requestCode == MICROPHONE_REQUEST)
             status.setText(results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED
                 ? "Microphone granted. Tap Dictate to begin." : "Microphone denied. You can still type.");
@@ -495,6 +512,57 @@ public final class MainActivity extends Activity {
             call(origin, "chat/send", data, result -> { showConversation(id, result); prompt.setText(""); }, null);
         } catch (Exception e) { status.setText("Message unavailable. Refresh before retrying."); }
     }
+    private boolean firebaseConfigured() {
+        return getResources().getIdentifier("google_app_id", "string", getPackageName()) != 0;
+    }
+    private boolean notificationAllowed() {
+        NotificationManager manager = getSystemService(NotificationManager.class);
+        return manager != null && manager.areNotificationsEnabled() &&
+            (Build.VERSION.SDK_INT < 33 || checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED);
+    }
+    private void registerPush() {
+        if (credential == null || validating || !pushAvailable || !firebaseConfigured()) {
+            status.setText("Native notifications are not configured for this build or workspace."); return;
+        }
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[] { android.Manifest.permission.POST_NOTIFICATIONS }, NOTIFICATION_REQUEST);
+            return;
+        }
+        if (!notificationAllowed()) { status.setText("Enable notifications in Android settings first."); return; }
+        try {
+            NotificationManager manager = getSystemService(NotificationManager.class);
+            NotificationChannel channel = new NotificationChannel("jarvis_requests", "JARVIS device requests", NotificationManager.IMPORTANCE_DEFAULT);
+            channel.setLockscreenVisibility(android.app.Notification.VISIBILITY_PRIVATE);
+            manager.createNotificationChannel(channel);
+            if (FirebaseApp.initializeApp(this) == null) throw new IllegalStateException();
+            FirebaseMessaging messaging = FirebaseMessaging.getInstance();
+            messaging.setAutoInitEnabled(false);
+            final int started = generation;
+            busy = true; updateControls();
+            messaging.getToken().addOnCompleteListener(command -> handler.post(command), task -> {
+                busy = false;
+                if (destroyed || !visible || started != generation || credential == null || !notificationAllowed()) {
+                    updateControls(); return;
+                }
+                if (!task.isSuccessful() || task.getResult() == null) {
+                    status.setText("Notification registration unavailable.");
+                    updateControls(); return;
+                }
+                try {
+                    JSONObject data = body(credential).put("token", task.getResult()).put("consent", true);
+                    call(origin, "push/register", data, response -> {
+                        pushRegistered = true; status.setText("Notifications registered. Delivery is not yet tested.");
+                    }, null);
+                } catch (Exception e) { status.setText("Notification registration unavailable."); updateControls(); }
+            });
+        } catch (Exception e) { busy = false; status.setText("Notification registration unavailable."); updateControls(); }
+    }
+    private void unregisterPush() {
+        if (credential == null || validating) return;
+        call(origin, "push/unregister", body(credential), response -> {
+            pushRegistered = false; status.setText("Server notifications disabled.");
+        }, null);
+    }
     private void disconnect() {
         if (credential == null) return;
         call(origin, "disconnect", body(credential),
@@ -505,6 +573,7 @@ public final class MainActivity extends Activity {
         validating = false;
         credential = null; origin = null; code.setText(""); requests.removeAllViews();
         chatEnabled = false; clearChat();
+        pushAvailable = false; pushRegistered = false;
         // The server has erased accepted content, so a lock hides it instead of discarding it.
         accepted.setVisibility(View.GONE);
         status.setText(vault.has() ? "Trusted device locked" : "Not paired");
@@ -561,6 +630,8 @@ public final class MainActivity extends Activity {
         unlockButton.setEnabled(!busy && credential == null && saved && vault.available());
         lockButton.setEnabled(!busy && credential != null && saved);
         forgetButton.setEnabled(!busy && saved);
+        enablePushButton.setEnabled(!busy && credential != null && !validating && pushAvailable && firebaseConfigured());
+        disablePushButton.setEnabled(!busy && credential != null && !validating && pushRegistered);
         chatPanel.setVisibility(chatReady() ? View.VISIBLE : View.GONE);
         chatsButton.setEnabled(!busy && !listening && chatReady()); newChatButton.setEnabled(!busy && !listening && chatReady());
         refreshChatButton.setEnabled(!busy && !listening && chatReady() && chatId(conversationId));

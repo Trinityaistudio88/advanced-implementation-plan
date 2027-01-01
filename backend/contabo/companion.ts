@@ -6,6 +6,12 @@ import { scoped } from "./gateway";
 import { lockWorkspace } from "./studio-policy";
 import type { OperationIdentity } from "./operations";
 import { conversations } from "./conversations";
+import {
+  clearNativePush,
+  nativePushConfig,
+  registerNativePush,
+  scrubNativePush,
+} from "./native-push";
 import { intelligence } from "./intelligence";
 
 const uuid = (v: unknown): v is string =>
@@ -56,6 +62,7 @@ export function companionPayload(kind: unknown, value: unknown) {
 }
 /** Workspace-scoped retention sweep. Called by scheduler even when paused or unlicensed. */
 export async function scrubCompanion(tx: SQL) {
+  await scrubNativePush(tx);
   await tx`UPDATE companion_requests r SET payload='[redacted]',image_data=NULL,image_expires_at=NULL
     WHERE (r.payload<>'[redacted]' OR r.image_data IS NOT NULL)
       AND (r.status IN ('cancelled','declined') OR (r.status='accepted' AND r.image_data IS NULL) OR r.expires_at<=now() AND r.status='pending'
@@ -181,13 +188,21 @@ async function notifyDecision(tx: SQL, who: OperationIdentity, id: string, accep
 
 /** Narrow machine interface. No cookie, no account privileges. The pairing token rotates
  * atomically; each request checks credential, session, entitlement and pause under the lock. */
-export async function companionClient(db: SQL, req: Request, path: string, infer = intelligence) {
+export async function companionClient(
+  db: SQL,
+  req: Request,
+  path: string,
+  infer = intelligence,
+  pushConfig = nativePushConfig(),
+) {
   if (
     ![
       "/v1/companion/client/pair",
       "/v1/companion/client/poll",
       "/v1/companion/client/decide",
       "/v1/companion/client/disconnect",
+      "/v1/companion/client/push/register",
+      "/v1/companion/client/push/unregister",
       "/v1/companion/client/chat/list",
       "/v1/companion/client/chat/detail",
       "/v1/companion/client/chat/send",
@@ -256,9 +271,16 @@ export async function companionClient(db: SQL, req: Request, path: string, infer
       await scrubCompanion(tx);
       return json("revoked");
     }
+    if (path.endsWith("/push/unregister")) {
+      const [paired] =
+        await tx`SELECT id FROM companion_devices WHERE id=${id} AND paired_at IS NOT NULL`;
+      if (!paired) return json("invalid_credential", 401);
+      await clearNativePush(tx, id);
+      return json("unregistered");
+    }
     if (!w.tier || w.paused) return json("not_authorized", 403);
     const [d] =
-      await tx`SELECT d.id,d.paired_at,d.chat_access FROM companion_devices d JOIN sessions s ON s.id=d.session_id
+      await tx`SELECT d.id,d.paired_at,d.chat_access,d.platform,d.push_ciphertext FROM companion_devices d JOIN sessions s ON s.id=d.session_id
       WHERE d.id=${id} AND d.credential_hash=${hash} AND d.revoked_at IS NULL AND d.expires_at>now()
       AND s.revoked_at IS NULL AND s.expires_at>now() FOR SHARE OF s`;
     if (!d) return json("invalid_credential", 401);
@@ -287,12 +309,25 @@ export async function companionClient(db: SQL, req: Request, path: string, infer
         : json("invalid_pairing", 409);
     }
     if (!d.paired_at) return json("invalid_credential", 401);
+    if (path.endsWith("/push/register")) {
+      if (d.platform !== "android-native" || body.consent !== true)
+        return json("not_authorized", 403);
+      if (!pushConfig) return json("push_not_configured", 503);
+      return (await registerNativePush(tx, who, id, body.token, pushConfig))
+        ? json("registered", 201)
+        : json("invalid_push_token", 400);
+    }
     await scrubCompanion(tx);
     if (path.endsWith("/poll")) {
       await tx`UPDATE companion_devices SET last_seen_at=now() WHERE id=${id}`;
       const requests =
         await tx`SELECT id,kind,payload,expires_at FROM companion_requests WHERE device_id=${id} AND status='pending' AND expires_at>now() ORDER BY created_at LIMIT 10`;
-      return json("ok", 200, { requests, chatEnabled: d.chat_access });
+      return json("ok", 200, {
+        requests,
+        chatEnabled: d.chat_access,
+        pushAvailable: !!pushConfig && d.platform === "android-native",
+        pushRegistered: !!d.push_ciphertext,
+      });
     }
     if (!uuid(body?.id) || typeof body?.accept !== "boolean") return json("invalid_decision", 400);
     const [pending] =

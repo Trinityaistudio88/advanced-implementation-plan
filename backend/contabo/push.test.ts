@@ -1,4 +1,7 @@
 import { expect, test } from "bun:test";
+import { generateKeyPairSync } from "node:crypto";
+import { companion, companionClient } from "./companion";
+import { fcmCredentials, fcmSender, nativePushPending } from "./native-push";
 import type { PushSubscriptionData } from "../../src/domain/push";
 import { scoped } from "./gateway";
 import { saveInboxPreferences } from "./inbox-preferences";
@@ -189,4 +192,112 @@ test("revoked or expired sessions cannot receive or re-register push subscriptio
   await db`UPDATE sessions SET expires_at=now()-interval '1 second' WHERE id=${expired.who.session_id}`;
   await notify(expired.who, "Private title");
   expect(await expired.push()).toBe(0);
+});
+
+test("native device notifications require opt-in, encrypt tokens and stop on revocation", async () => {
+  const a = await fixture();
+  const b = await fixture();
+  const [session] = await db`INSERT INTO sessions(hash,customer_id,expires_at)
+    VALUES(${crypto.randomUUID().replaceAll("-", "").repeat(2)},${a.customer_id},now()+interval '1 hour') RETURNING id`;
+  const owner = { ...a, session_id: session.id };
+  const config = { key: "c".repeat(64), project: "jarvis-fixture" };
+  const control = async (suffix: string, body: object) => {
+    const path = "/v1/companion/owner/" + suffix;
+    return (await companion(
+      db,
+      new Request("https://test.invalid" + path, {
+        method: "POST",
+        body: JSON.stringify(body),
+      }),
+      owner,
+      path,
+    ))!;
+  };
+  const client = async (suffix: string, body: object) => {
+    const path = "/v1/companion/client/" + suffix;
+    return (await companionClient(
+      db,
+      new Request("https://test.invalid" + path, {
+        method: "POST",
+        body: JSON.stringify(body),
+      }),
+      path,
+      undefined,
+      config,
+    ))!;
+  };
+  const created = await (await control("pair", { label: "Phone", consent: true })).json();
+  const paired = await (
+    await client("pair", {
+      credential: created.pairingCode,
+      platform: "android-native",
+      consent: true,
+    })
+  ).json();
+  const credential = paired.credential;
+  const id = credential.split(".")[2];
+  const token = "synthetic-token:" + crypto.randomUUID();
+  expect((await client("push/register", { credential, token })).status).toBe(403);
+  expect((await client("push/register", { credential, token, consent: true })).status).toBe(201);
+  await scoped(db, a, async (tx) => {
+    const [row] = await tx`SELECT push_ciphertext FROM companion_devices WHERE id=${id}`;
+    expect(row.push_ciphertext).not.toContain(token);
+  });
+  const queue = () =>
+    control("send", {
+      deviceId: id,
+      kind: "note",
+      payload: "private note",
+      consent: true,
+      requestId: crypto.randomUUID(),
+    });
+  expect((await queue()).status).toBe(201);
+  const captured: string[] = [];
+  const send = async (value: string) => {
+    captured.push(value);
+    return "sent" as const;
+  };
+  expect(await nativePushPending(db, b, config, send)).toBe(0);
+  expect(await nativePushPending(db, a, config, send)).toBe(1);
+  expect(captured).toEqual([token]);
+  expect(await nativePushPending(db, a, config, send)).toBe(0);
+  expect((await queue()).status).toBe(201);
+  expect((await control("revoke", { id })).status).toBe(200);
+  expect(await nativePushPending(db, a, config, send)).toBe(0);
+  await scoped(db, a, async (tx) => {
+    const [row] = await tx`SELECT push_ciphertext FROM companion_devices WHERE id=${id}`;
+    expect(row.push_ciphertext).toBeNull();
+  });
+});
+
+test("FCM sender uses fixed OAuth and send endpoints, caches access and sends generic content", async () => {
+  const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const config = fcmCredentials({
+    TRINITY_NATIVE_PUSH_VAULT_KEY: "d".repeat(64),
+    TRINITY_FCM_PROJECT_ID: "jarvis-fixture",
+    TRINITY_FCM_SERVICE_ACCOUNT_JSON: JSON.stringify({
+      type: "service_account",
+      project_id: "jarvis-fixture",
+      client_email: "sender@jarvis-fixture.iam.gserviceaccount.com",
+      private_key: privateKey.export({ format: "pem", type: "pkcs8" }),
+    }),
+  })!;
+  expect(config).not.toBeNull();
+  const calls: string[] = [];
+  const send = fcmSender(config, (async (url: string, init: RequestInit) => {
+    calls.push(url);
+    expect(init.redirect).toBe("error");
+    if (url === "https://oauth2.googleapis.com/token")
+      return Response.json({ access_token: "fixture-access", expires_in: 3600 });
+    expect(url).toBe("https://fcm.googleapis.com/v1/projects/jarvis-fixture/messages:send");
+    expect(new Headers(init.headers).get("authorization")).toBe("Bearer fixture-access");
+    const body = JSON.parse(String(init.body));
+    expect(body.message.notification.body).toBe("Open JARVIS to review a device request.");
+    expect(body.message.data).toBeUndefined();
+    return Response.json({ name: "fixture" });
+  }) as unknown as typeof fetch);
+  const token = "synthetic-token:" + crypto.randomUUID();
+  expect(await send(token)).toBe("sent");
+  expect(await send(token)).toBe("sent");
+  expect(calls).toHaveLength(3);
 });

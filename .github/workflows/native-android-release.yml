@@ -30,6 +30,11 @@ jobs:
         with:
           gradle-version: '8.9'
       - name: Build and lint unsigned release
+        env:
+          JARVIS_FIREBASE_APP_ID: ${{ vars.JARVIS_FIREBASE_APP_ID }}
+          JARVIS_FIREBASE_API_KEY: ${{ vars.JARVIS_FIREBASE_API_KEY }}
+          JARVIS_FIREBASE_SENDER_ID: ${{ vars.JARVIS_FIREBASE_SENDER_ID }}
+          JARVIS_FIREBASE_PROJECT_ID: ${{ vars.JARVIS_FIREBASE_PROJECT_ID }}
         working-directory: native/android
         run: gradle --no-daemon :app:assembleRelease :app:lintRelease
       - name: Install signing tools
