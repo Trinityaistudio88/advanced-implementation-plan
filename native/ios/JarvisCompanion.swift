@@ -3,6 +3,8 @@ import Foundation
 import LocalAuthentication
 import Security
 import AVFoundation
+import UIKit
+import UserNotifications
 
 struct DeviceRequest: Codable, Identifiable {
     let id: String
@@ -29,6 +31,8 @@ struct Reply: Decodable {
     let request: DeviceRequest?
     let chatEnabled: Bool?
     let briefEnabled: Bool?
+    let pushAvailable: Bool?
+    let pushRegistered: Bool?
     let summary: String?
     let conversations: [PersonalChat]?
     let conversation: PersonalChat?
@@ -166,6 +170,8 @@ final class CompanionModel: ObservableObject {
     @Published var draft = ""
     @Published private(set) var chatEnabled = false
     @Published private(set) var briefEnabled = false
+    @Published private(set) var pushAvailable = false
+    @Published private(set) var pushRegistered = false
     @Published private(set) var chats: [PersonalChat] = []
     @Published private(set) var current: PersonalChat?
     @Published private(set) var conversationId: String?
@@ -212,6 +218,7 @@ final class CompanionModel: ObservableObject {
         requests = []
         accepted = nil
         chatEnabled = false; briefEnabled = false
+        pushAvailable = false; pushRegistered = false
         clearChat(); briefing = ""
     }
 
@@ -221,6 +228,7 @@ final class CompanionModel: ObservableObject {
     }
     private func applyGrants(_ reply: Reply) {
         chatEnabled = reply.chatEnabled == true; briefEnabled = reply.briefEnabled == true
+        pushAvailable = reply.pushAvailable == true; pushRegistered = reply.pushRegistered == true
         if !chatEnabled { clearChat() }
         if !briefEnabled { briefing = "" }
     }
@@ -322,6 +330,36 @@ final class CompanionModel: ObservableObject {
                 ["note", "link"].contains($0.kind)
             }
             status = requests.isEmpty ? "No pending requests" : "Review requests below"
+        } catch { if started == generation { failure(error) } }
+    }
+
+    func registerPush(_ token: String) async {
+        guard !busy, pushAvailable, let origin, let credential else {
+            status = "Notification registration unavailable. Check requests and retry."
+            return
+        }
+        busy = true
+        let started = generation
+        defer { busy = false }
+        do {
+            _ = try await CompanionAPI.call(origin, "push/register",
+                ["credential": credential, "token": token, "consent": true])
+            guard started == generation else { return }
+            pushRegistered = true
+            status = "Private request notifications enabled."
+        } catch { if started == generation { failure(error) } }
+    }
+    func unregisterPush() async {
+        guard !busy, let origin, let credential else { return }
+        busy = true
+        let started = generation
+        defer { busy = false }
+        do {
+            _ = try await CompanionAPI.call(origin, "push/unregister", ["credential": credential])
+            guard started == generation else { return }
+            pushRegistered = false
+            UIApplication.shared.unregisterForRemoteNotifications()
+            status = "Private request notifications disabled."
         } catch { if started == generation { failure(error) } }
     }
 
@@ -432,6 +470,22 @@ final class CompanionModel: ObservableObject {
     }
 }
 
+private extension Notification.Name {
+    static let jarvisPushToken = Notification.Name("studio.trinity.jarvis.push-token")
+    static let jarvisPushFailed = Notification.Name("studio.trinity.jarvis.push-failed")
+}
+
+final class JarvisPushDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication,
+                     didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        let token = deviceToken.map { String(format: "%02x", $0) }.joined()
+        NotificationCenter.default.post(name: .jarvisPushToken, object: token)
+    }
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        NotificationCenter.default.post(name: .jarvisPushFailed, object: nil)
+    }
+}
+
 struct CompanionView: View {
     @StateObject private var model = CompanionModel()
     @Environment(\.scenePhase) private var phase
@@ -441,6 +495,9 @@ struct CompanionView: View {
     @State private var trusting = false
     @State private var forgetting = false
     @State private var sending = false
+    @State private var enablingPush = false
+    @State private var awaitingPush = false
+    @State private var pushMessage = ""
     private let orange = Color(red: 1, green: 0.416, blue: 0)
 
     var body: some View {
@@ -465,6 +522,13 @@ struct CompanionView: View {
                     if model.saved { Button("Lock trusted device") { model.lock() }.buttonStyle(.bordered) }
                     else { Button("Trust this device with biometrics") { trusting = true }.buttonStyle(.bordered) }
                     Button("Check requests") { Task { await model.poll() } }.buttonStyle(.borderedProminent)
+                    if model.pushAvailable {
+                        Button("Enable or refresh private request notifications") { enablingPush = true }.buttonStyle(.bordered)
+                    }
+                    if model.pushRegistered {
+                        Button("Disable private request notifications") { Task { await model.unregisterPush() } }.buttonStyle(.bordered)
+                    }
+                    if !pushMessage.isEmpty { Text(pushMessage).font(.footnote).foregroundStyle(.secondary) }
                     Button("Disconnect and revoke", role: .destructive) {
                         Task { await model.disconnect() }
                     }.buttonStyle(.bordered)
@@ -547,8 +611,32 @@ struct CompanionView: View {
             Button("Cancel", role: .cancel) {}
             Button("Send") { Task { await model.sendChat() } }
         } message: { Text(model.draft + "\n\nThis may use your configured AI budget.") }
+        .alert("Enable private notifications?", isPresented: $enablingPush) {
+            Button("Cancel", role: .cancel) {}
+            Button("Enable") {
+                awaitingPush = true
+                Task {
+                    do {
+                        let allowed = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
+                        guard awaitingPush, allowed else {
+                            awaitingPush = false; pushMessage = "Notification permission unavailable."; return
+                        }
+                        UIApplication.shared.registerForRemoteNotifications()
+                        pushMessage = "Waiting for Apple device registration."
+                    } catch { awaitingPush = false; pushMessage = "Notification permission unavailable." }
+                }
+            }
+        } message: { Text("Apple will receive only a generic device-request alert. No private request text is included.") }
+        .onReceive(NotificationCenter.default.publisher(for: .jarvisPushToken)) { event in
+            guard awaitingPush, phase == .active, let token = event.object as? String else { return }
+            awaitingPush = false; pushMessage = ""
+            Task { await model.registerPush(token) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .jarvisPushFailed)) { _ in
+            if awaitingPush { awaitingPush = false; pushMessage = "Apple registration unavailable. Verify device signing and retry." }
+        }
         .onChange(of: phase) { _, next in
-            if next == .background { reviewing = nil; pairing = false; trusting = false; forgetting = false; sending = false; model.background() }
+            if next == .background { reviewing = nil; pairing = false; trusting = false; forgetting = false; sending = false; enablingPush = false; awaitingPush = false; pushMessage = ""; model.background() }
         }
         .task(id: phase) {
             guard phase == .active else { return }
@@ -562,5 +650,6 @@ struct CompanionView: View {
 
 @main
 struct JarvisCompanionApp: App {
+    @UIApplicationDelegateAdaptor(JarvisPushDelegate.self) private var pushDelegate
     var body: some Scene { WindowGroup { CompanionView() } }
 }
