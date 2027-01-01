@@ -2807,4 +2807,10 @@ export const es: Record<string, string> = {
   "Allow this native device to read your personal briefing (Pro or Omni). No task execution or approvals.":
     "Permitir que este dispositivo nativo lea tu resumen personal (Pro u Omni). Sin ejecutar tareas ni aprobar acciones.",
   "Personal briefing authorized": "Resumen personal autorizado",
+  "Add TRINITY ONE to your phone": "Agrega TRINITY ONE a tu teléfono",
+  "No app store needed. Put TRINITY ONE on your home screen from your browser.":
+    "Sin tienda de aplicaciones. Pon TRINITY ONE en tu pantalla de inicio desde el navegador.",
+  "Opened this from a chat or social app? Open the link in Safari or Chrome first.":
+    "¿Abriste esto desde un chat o una red social? Abre primero el enlace en Safari o Chrome.",
+  "Open TRINITY ONE": "Abrir TRINITY ONE",
 };

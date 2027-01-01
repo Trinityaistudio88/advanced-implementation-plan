@@ -5,6 +5,14 @@ interface InstallEvent extends Event {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
 }
+/** The manual steps, shared by the install page and the public link. */
+export const HOME_SCREEN_STEPS = {
+  android:
+    "In Chrome, open the menu and choose “Install app” or “Add to Home screen”. It needs a current browser and an internet connection.",
+  iphone:
+    "In Safari, tap Share and then “Add to Home Screen”. It needs a current version of iOS and an internet connection.",
+} as const;
+
 /** Shows a real supported browser prompt; does not claim installation merely from a click. */
 export function InstallPrompt() {
   const { t } = useI18n();
