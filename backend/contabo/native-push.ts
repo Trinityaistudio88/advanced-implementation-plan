@@ -191,7 +191,9 @@ export function fcmSender(
       if (response.status === 401) cached = null;
       if (response.status === 404) {
         const data = await response.json();
-        if (data?.error?.details?.some((d: { errorCode?: string }) => d.errorCode === "UNREGISTERED"))
+        if (
+          data?.error?.details?.some((d: { errorCode?: string }) => d.errorCode === "UNREGISTERED")
+        )
           return "gone";
       }
       return "unavailable";

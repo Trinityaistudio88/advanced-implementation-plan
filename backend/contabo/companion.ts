@@ -6,7 +6,12 @@ import { scoped } from "./gateway";
 import { lockWorkspace } from "./studio-policy";
 import type { OperationIdentity } from "./operations";
 import { conversations } from "./conversations";
-import { clearNativePush, nativePushConfig, registerNativePush, scrubNativePush } from "./native-push";
+import {
+  clearNativePush,
+  nativePushConfig,
+  registerNativePush,
+  scrubNativePush,
+} from "./native-push";
 import { intelligence } from "./intelligence";
 
 const uuid = (v: unknown): v is string =>
