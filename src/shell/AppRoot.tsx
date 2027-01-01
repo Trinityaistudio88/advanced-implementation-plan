@@ -26,6 +26,8 @@ export function AppRoot({ children }: { children: ReactNode }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const navigate = useNavigate();
   const inOnboarding = pathname.startsWith("/welcome");
+  // The shareable install page stands alone: no onboarding redirect and no app frame.
+  const standalonePage = pathname === "/get";
 
   useEffect(() => {
     hydrate();
@@ -54,12 +56,14 @@ export function AppRoot({ children }: { children: ReactNode }) {
   }, [hydrated, language, appearance, motion]);
 
   useEffect(() => {
-    if (!hydrated || !sessionChecked) return;
+    if (!hydrated || !sessionChecked || standalonePage) return;
     if (!onboarded && !inOnboarding) void navigate({ to: "/welcome", replace: true });
     if (onboarded && inOnboarding) void navigate({ to: "/", replace: true });
-  }, [hydrated, sessionChecked, onboarded, inOnboarding, navigate]);
+  }, [hydrated, sessionChecked, onboarded, inOnboarding, standalonePage, navigate]);
 
   const waiting = !hydrated || (!onboarded && !inOnboarding) || (onboarded && inOnboarding);
+
+  if (standalonePage) return <>{children}</>;
 
   return (
     <>

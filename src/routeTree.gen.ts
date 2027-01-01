@@ -17,6 +17,7 @@ import { Route as CapabilitiesRouteImport } from './routes/capabilities'
 import { Route as CheckoutRouteImport } from './routes/checkout'
 import { Route as CommandsRouteImport } from './routes/commands'
 import { Route as ConnectionsRouteImport } from './routes/connections'
+import { Route as GetRouteImport } from './routes/get'
 import { Route as HealthRouteImport } from './routes/health'
 import { Route as HelpRouteImport } from './routes/help'
 import { Route as InstallRouteImport } from './routes/install'
@@ -72,6 +73,11 @@ const CommandsRoute = CommandsRouteImport.update({
 const ConnectionsRoute = ConnectionsRouteImport.update({
   id: '/connections',
   path: '/connections',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const GetRoute = GetRouteImport.update({
+  id: '/get',
+  path: '/get',
   getParentRoute: () => rootRouteImport,
 } as any)
 const HealthRoute = HealthRouteImport.update({
@@ -164,6 +170,7 @@ export interface FileRoutesByFullPath {
   '/checkout': typeof CheckoutRoute
   '/commands': typeof CommandsRoute
   '/connections': typeof ConnectionsRoute
+  '/get': typeof GetRoute
   '/health': typeof HealthRoute
   '/help': typeof HelpRoute
   '/install': typeof InstallRoute
@@ -190,6 +197,7 @@ export interface FileRoutesByTo {
   '/checkout': typeof CheckoutRoute
   '/commands': typeof CommandsRoute
   '/connections': typeof ConnectionsRoute
+  '/get': typeof GetRoute
   '/health': typeof HealthRoute
   '/help': typeof HelpRoute
   '/install': typeof InstallRoute
@@ -217,6 +225,7 @@ export interface FileRoutesById {
   '/checkout': typeof CheckoutRoute
   '/commands': typeof CommandsRoute
   '/connections': typeof ConnectionsRoute
+  '/get': typeof GetRoute
   '/health': typeof HealthRoute
   '/help': typeof HelpRoute
   '/install': typeof InstallRoute
@@ -245,6 +254,7 @@ export interface FileRouteTypes {
     | '/checkout'
     | '/commands'
     | '/connections'
+    | '/get'
     | '/health'
     | '/help'
     | '/install'
@@ -271,6 +281,7 @@ export interface FileRouteTypes {
     | '/checkout'
     | '/commands'
     | '/connections'
+    | '/get'
     | '/health'
     | '/help'
     | '/install'
@@ -297,6 +308,7 @@ export interface FileRouteTypes {
     | '/checkout'
     | '/commands'
     | '/connections'
+    | '/get'
     | '/health'
     | '/help'
     | '/install'
@@ -324,6 +336,7 @@ export interface RootRouteChildren {
   CheckoutRoute: typeof CheckoutRoute
   CommandsRoute: typeof CommandsRoute
   ConnectionsRoute: typeof ConnectionsRoute
+  GetRoute: typeof GetRoute
   HealthRoute: typeof HealthRoute
   HelpRoute: typeof HelpRoute
   InstallRoute: typeof InstallRoute
@@ -398,6 +411,13 @@ declare module '@tanstack/react-router' {
       path: '/connections'
       fullPath: '/connections'
       preLoaderRoute: typeof ConnectionsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/get': {
+      id: '/get'
+      path: '/get'
+      fullPath: '/get'
+      preLoaderRoute: typeof GetRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/health': {
@@ -524,6 +544,7 @@ const rootRouteChildren: RootRouteChildren = {
   CheckoutRoute: CheckoutRoute,
   CommandsRoute: CommandsRoute,
   ConnectionsRoute: ConnectionsRoute,
+  GetRoute: GetRoute,
   HealthRoute: HealthRoute,
   HelpRoute: HelpRoute,
   InstallRoute: InstallRoute,

@@ -24,6 +24,7 @@ import {
 import { TrinityPulse } from "@/pulse/TrinityPulse";
 import { services } from "@/services";
 import { Wordmark } from "@/shell/AppShell";
+import { LanguageToggle } from "@/shell/LanguageToggle";
 import { useApp } from "@/store/store";
 
 const TOTAL = 8;
@@ -36,32 +37,6 @@ export const FIRST_ACTIONS = [
   "Create a morning briefing routine",
   "Help me organize my projects",
 ] as const;
-
-function LanguageToggle() {
-  const lang = useApp((s) => s.preferences.language);
-  return (
-    <div
-      role="group"
-      aria-label="Language / Idioma"
-      className="flex rounded-full border border-border p-0.5 text-xs"
-    >
-      {(["en", "es"] as const).map((l) => (
-        <button
-          key={l}
-          type="button"
-          aria-pressed={lang === l}
-          onClick={() => services.profile.updatePreferences({ language: l })}
-          className={cn(
-            "min-h-8 cursor-pointer rounded-full px-3 font-medium uppercase",
-            lang === l ? "bg-foreground text-background" : "text-muted-foreground",
-          )}
-        >
-          {l}
-        </button>
-      ))}
-    </div>
-  );
-}
 
 function StepFrame({
   step,
