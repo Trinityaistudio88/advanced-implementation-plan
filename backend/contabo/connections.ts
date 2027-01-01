@@ -144,7 +144,7 @@ export async function connections(
   if (!isProvider(provider)) return json("invalid_provider", 400);
   return scoped(db, who, async (tx) => {
     const [w] =
-      await tx`SELECT tier,paused FROM workspaces WHERE id=${who.workspace_id} AND customer_id=${who.customer_id} FOR UPDATE`;
+      await tx`SELECT effective_workspace_tier(tier,license_expires_at) AS tier,paused FROM workspaces WHERE id=${who.workspace_id} AND customer_id=${who.customer_id} FOR UPDATE`;
     if (!w) return json("not_authorized", 403);
     if (req.method === "DELETE") {
       await tx`DELETE FROM provider_connections WHERE provider=${provider}`;
@@ -254,7 +254,7 @@ async function verifyConnection(
   const checkId = crypto.randomUUID();
   const reserved = await scoped(db, who, async (tx) => {
     const [w] =
-      await tx`SELECT tier,paused FROM workspaces WHERE id=${who.workspace_id} AND customer_id=${who.customer_id} FOR UPDATE`;
+      await tx`SELECT effective_workspace_tier(tier,license_expires_at) AS tier,paused FROM workspaces WHERE id=${who.workspace_id} AND customer_id=${who.customer_id} FOR UPDATE`;
     if (!w?.tier || w.paused) return { code: "not_authorized", status: 403 };
     const [found] = await tx`SELECT version FROM provider_connections WHERE provider=${provider}`;
     if (!found) return { code: "connection_not_found", status: 404 };

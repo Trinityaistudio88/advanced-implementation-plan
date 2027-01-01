@@ -15,6 +15,7 @@ export const RELEASE_GATES = [
   "macos_signed_install_and_update",
   "desktop_permissions_and_emergency_stop",
   "test_purchase_license_and_refund",
+  "recurring_billing_renewal_cancellation_and_entitlement_expiry",
   "customer_activation_and_delivery",
 ] as const;
 

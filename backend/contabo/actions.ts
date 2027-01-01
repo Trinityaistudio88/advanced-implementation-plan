@@ -410,7 +410,8 @@ async function finishOAuth(
   const refresh = await exchangeCode(app, appUrl, code, attempt.verifier, send).catch(() => null);
   if (!refresh) return json("authorization_failed", 502);
   return scoped(db, who, async (tx) => {
-    const [w] = await tx`SELECT tier FROM workspaces WHERE id=${who.workspace_id} FOR UPDATE`;
+    const [w] =
+      await tx`SELECT effective_workspace_tier(tier,license_expires_at) AS tier FROM workspaces WHERE id=${who.workspace_id} FOR UPDATE`;
     return storeConnection(tx, who, w.tier as Tier, {
       kind: "google",
       name: "Google",
@@ -425,7 +426,8 @@ async function signInToServer(db: SQL, who: OperationIdentity, id: string, oauth
   const vault = vaultConfig();
   if (!appUrl || !vault) return json("oauth_not_configured", 503);
   const found = await scoped(db, who, async (tx) => {
-    const [w] = await tx`SELECT tier,paused FROM workspaces WHERE id=${who.workspace_id}`;
+    const [w] =
+      await tx`SELECT effective_workspace_tier(tier,license_expires_at) AS tier,paused FROM workspaces WHERE id=${who.workspace_id}`;
     if (!w?.tier || w.paused || !hasFeature(w.tier as Tier, "actions.read")) return null;
     const [c] =
       await tx`SELECT id,url FROM mcp_connections WHERE id=${id} AND kind='mcp' AND url LIKE 'https://%'`;
@@ -643,7 +645,7 @@ export async function actions(
   }
   return scoped(db, who, async (tx) => {
     const [w] =
-      await tx`SELECT tier,paused FROM workspaces WHERE id=${who.workspace_id} AND customer_id=${who.customer_id} FOR UPDATE`;
+      await tx`SELECT effective_workspace_tier(tier,license_expires_at) AS tier,paused FROM workspaces WHERE id=${who.workspace_id} AND customer_id=${who.customer_id} FOR UPDATE`;
     if (!w?.tier) return json("not_authorized", 403);
     const tier = w.tier as Tier;
     let m: RegExpExecArray | null;

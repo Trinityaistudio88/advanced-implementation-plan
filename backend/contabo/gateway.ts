@@ -100,7 +100,7 @@ export function inferencePorts(
         return null;
       return scoped(db, who, async (tx) => {
         const [w] =
-          await tx`SELECT tier,paused FROM workspaces WHERE id=${who.workspace_id} AND customer_id=${who.customer_id} FOR UPDATE`;
+          await tx`SELECT effective_workspace_tier(tier,license_expires_at) AS tier,paused FROM workspaces WHERE id=${who.workspace_id} AND customer_id=${who.customer_id} FOR UPDATE`;
         if (!w?.tier || w.paused) return null;
         if (!(await allowInvocation(tx, identity.requestId, "ai"))) return null;
         const [mission] = await tx`SELECT m.request_id FROM mission_attempts a
