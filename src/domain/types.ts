@@ -207,6 +207,8 @@ export interface Message {
   attachments?: { name: string; size: number }[];
   rating?: "up" | "down";
   correction?: string;
+  /** Shown on this device only and never stored by the server, so history sync must not drop it. */
+  localOnly?: boolean;
 }
 
 export interface Conversation {

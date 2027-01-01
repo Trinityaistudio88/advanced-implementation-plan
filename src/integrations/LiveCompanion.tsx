@@ -130,6 +130,8 @@ export function LiveCompanion({ paused = false }: { paused?: boolean }) {
   const [devices, setDevices] = useState<CompanionDevice[]>([]);
   const [history, setHistory] = useState<CompanionRequest[]>([]);
   const [label, setLabel] = useState("");
+  const [chatConsent, setChatConsent] = useState(false);
+  const [briefConsent, setBriefConsent] = useState(false);
   const [pairing, setPairing] = useState<{ pairingCode: string; expiresAt: string } | null>(null);
   const [deviceId, setDeviceId] = useState("");
   const [kind, setKind] = useState<"note" | "link" | "visual">("note");
@@ -271,13 +273,37 @@ export function LiveCompanion({ paused = false }: { paused?: boolean }) {
               aria-label={t("Device name")}
               placeholder={t("Device name")}
             />
+            <label className="flex gap-2 items-start text-sm">
+              <input
+                type="checkbox"
+                checked={chatConsent}
+                onChange={(e) => setChatConsent(e.target.checked)}
+                disabled={busy}
+              />
+              {t(
+                "Allow this native device to read and send personal AI conversations. Sending may use your configured AI budget.",
+              )}
+            </label>
+            <label className="flex gap-2 items-start text-sm">
+              <input
+                type="checkbox"
+                checked={briefConsent}
+                onChange={(e) => setBriefConsent(e.target.checked)}
+                disabled={busy}
+              />
+              {t(
+                "Allow this native device to read your personal briefing (Pro or Omni). No task execution or approvals.",
+              )}
+            </label>
             <Button
               disabled={busy || !label.trim()}
               onClick={() =>
                 void run(async () => {
                   if (!window.confirm(t("Create a one-time pairing code for this device?"))) return;
-                  setPairing(await companionService.pair(label));
+                  setPairing(await companionService.pair(label, chatConsent, briefConsent));
                   setLabel("");
+                  setChatConsent(false);
+                  setBriefConsent(false);
                   await refresh();
                 })
               }
@@ -548,6 +574,8 @@ export function LiveCompanion({ paused = false }: { paused?: boolean }) {
         <div key={d.id} className="flex flex-wrap items-center justify-between gap-2 border-b py-2">
           <div>
             <p>{d.label}</p>
+            {d.chat_access && <p className="text-xs">{t("Personal AI chat authorized")}</p>}
+            {d.brief_access && <p className="text-xs">{t("Personal briefing authorized")}</p>}
             <p className="text-xs text-muted-foreground">
               {d.active ? (d.paired_at ? t("Paired") : t("Awaiting pairing")) : t("Inactive")}{" "}
               {d.last_seen_at ? new Date(d.last_seen_at).toLocaleString() : ""}

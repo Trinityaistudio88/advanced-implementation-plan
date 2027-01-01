@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { failureRecord, hasUsableBody, sameSecret } from "./request-guard";
+import { failureRecord, hasUsableBody, sameSecret, unstorableText } from "./request-guard";
 
 const post = (body?: string) =>
   new Request("https://unit.test/v1/x", {
@@ -38,4 +38,11 @@ test("a failure log carries no message, query or identifier", () => {
     error: "Error",
     code: "42501",
   });
+});
+
+test("text the database cannot hold is the caller's error; other failures stay server errors", () => {
+  expect(unstorableText({ errno: "22021" })).toBe(true);
+  expect(unstorableText({ errno: "22P05" })).toBe(true);
+  expect(unstorableText({ errno: "40001" })).toBe(false);
+  expect(unstorableText(null)).toBe(false);
 });

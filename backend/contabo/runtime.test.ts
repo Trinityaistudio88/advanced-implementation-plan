@@ -526,6 +526,31 @@ test("paired companion uses one-time codes, rotates credentials, isolates tenant
   expect((await client("decide", { credential, id })).status).toBe(400);
   expect((await client("decide", { credential, id, accept: true })).status).toBe(200);
   expect((await client("decide", { credential, id, accept: true })).status).toBe(409);
+  await scoped(db, a, async (tx) => {
+    const rows =
+      await tx`SELECT title,body,scope FROM workspace_notifications WHERE source_key=${"companion:decision:" + id}`;
+    expect(rows).toHaveLength(1);
+    expect(rows[0].title).toBe("Device request accepted");
+    expect(rows[0].scope).toBe("personal");
+    expect(rows[0].body).not.toContain(payload.payload);
+    expect(rows[0].body).not.toContain(credential);
+  });
+  await scoped(db, b, async (tx) => {
+    const rows =
+      await tx`SELECT id FROM workspace_notifications WHERE source_key=${"companion:decision:" + id}`;
+    expect(rows).toHaveLength(0);
+  });
+  const declined = await control(owner, "/send", {
+    ...payload,
+    requestId: crypto.randomUUID(),
+  });
+  const declinedId = (await declined.json()).id;
+  expect((await client("decide", { credential, id: declinedId, accept: false })).status).toBe(200);
+  await scoped(db, a, async (tx) => {
+    const [notice] =
+      await tx`SELECT title FROM workspace_notifications WHERE source_key=${"companion:decision:" + declinedId}`;
+    expect(notice.title).toBe("Device request declined");
+  });
   await db`UPDATE workspaces SET paused=true WHERE id=${a.workspace_id}`;
   expect((await client("poll", { credential })).status).toBe(403);
   expect((await control(owner, "/revoke", { id: deviceId })).status).toBe(200);
@@ -791,6 +816,13 @@ test("visual companion enforces local image consent, device binding, single-use 
     });
   expect((await share(id)).status).toBe(200);
   expect((await share(id)).status).toBe(409);
+  await scoped(db, a, async (tx) => {
+    const rows =
+      await tx`SELECT title,body FROM workspace_notifications WHERE source_key=${"companion:decision:" + id}`;
+    expect(rows).toHaveLength(1);
+    expect(rows[0].title).toBe("Device request accepted");
+    expect(rows[0].body).not.toContain(image.data);
+  });
   const list = await (await control(owner, "")).json();
   expect(list.requests.find((r: { id: string }) => r.id === id).image_available).toBe(true);
   expect(JSON.stringify(list)).not.toContain(image.data);
@@ -1015,4 +1047,210 @@ test("personal intelligence review and focus do not expose hidden memory, busine
     "Unscheduled task",
   ]);
   expect((await api(basic, "/brief")).status).toBe(403);
+});
+
+test("native personal chat requires two explicit grants and never grants account or business access", async () => {
+  const a = await fixture(),
+    b = await fixture();
+  const [session] =
+    await db`INSERT INTO sessions(hash,customer_id,expires_at) VALUES(${crypto.randomUUID().replaceAll("-", "").repeat(2)},${a.customer_id},now()+interval '1 hour') RETURNING id`;
+  const owner = { ...a, session_id: session.id };
+  let calls = 0;
+  let documentSeen = "";
+  const infer = async (_db: SQL, req: Request) => {
+    calls++;
+    documentSeen = (await req.json()).documentText;
+    return Response.json({ text: "Native synchronized answer" });
+  };
+  const client = async (suffix: string, body: object) =>
+    (await companionClient(
+      db,
+      request("/v1/companion/client/" + suffix, body),
+      "/v1/companion/client/" + suffix,
+      infer,
+    ))!;
+  const pair = async (ownerGrant: boolean, localGrant: boolean, platform = "android-native") => {
+    const path = "/v1/companion/owner/pair";
+    const created = (await companion(
+      db,
+      request(path, { label: "Test native", consent: true, chatConsent: ownerGrant }),
+      owner,
+      path,
+    ))!;
+    const { pairingCode } = await created.json();
+    const connected = await client("pair", {
+      credential: pairingCode,
+      platform,
+      consent: true,
+      nativeChatConsent: localGrant,
+    });
+    expect(connected.status).toBe(200);
+    return connected.json();
+  };
+  const noOwner = await pair(false, true),
+    noLocal = await pair(true, false),
+    browser = await pair(true, true, "mobile-web"),
+    native = await pair(true, true);
+  for (const denied of [noOwner, noLocal, browser]) {
+    expect(denied.chatEnabled).toBe(false);
+    expect((await client("chat/list", { credential: denied.credential })).status).toBe(403);
+  }
+  expect(native.chatEnabled).toBe(true);
+  const credential = native.credential;
+  const conversationId = crypto.randomUUID();
+  const input = {
+    credential,
+    conversationId,
+    requestId: crypto.randomUUID(),
+    prompt: "Native hello",
+  };
+  expect((await client("chat/send", { ...input, scope: "business" })).status).toBe(403);
+  const documentText = "Reviewed private document context";
+  expect((await client("chat/send", { ...input, documentText })).status).toBe(400);
+  expect(
+    (await client("chat/send", { ...input, documentText: "x".repeat(8001), documentConsent: true }))
+      .status,
+  ).toBe(400);
+  expect(
+    (await client("chat/send", { ...input, documentText, documentConsent: true })).status,
+  ).toBe(200);
+  expect(documentSeen).toBe(documentText);
+  expect((await client("chat/send", input)).status).toBe(409);
+  expect(calls).toBe(1);
+  const webPath = "/v1/conversations?id=" + conversationId + "&scope=personal";
+  const webRead = (await conversations(db, request(webPath), a, "/v1/conversations"))!;
+  const readBack = await webRead.json();
+  expect(readBack.conversation.turns[0].answer).toBe("Native synchronized answer");
+  expect(JSON.stringify(readBack)).not.toContain(documentText);
+  const otherRead = (await conversations(db, request(webPath), b, "/v1/conversations"))!;
+  expect(otherRead.status).toBe(404);
+  const businessId = crypto.randomUUID();
+  const sendPath = "/v1/conversations/send";
+  expect(
+    (
+      await conversations(
+        db,
+        request(sendPath, {
+          scope: "business",
+          conversationId: businessId,
+          requestId: crypto.randomUUID(),
+          prompt: "Private business chat",
+        }),
+        a,
+        sendPath,
+        infer,
+      )
+    )?.status,
+  ).toBe(200);
+  const listed = await (await client("chat/list", { credential })).json();
+  expect(listed.conversations.map((x: { id: string }) => x.id)).toEqual([conversationId]);
+  expect((await client("chat/detail", { credential, conversationId: businessId })).status).toBe(
+    404,
+  );
+  await db`UPDATE workspaces SET paused=true WHERE id=${a.workspace_id}`;
+  expect((await client("chat/list", { credential })).status).toBe(403);
+  await db`UPDATE workspaces SET paused=false WHERE id=${a.workspace_id}`;
+  const revokeDuringInference = async () => {
+    await db`UPDATE sessions SET revoked_at=now() WHERE id=${session.id}`;
+    return Response.json({ text: "Completed in flight but not disclosed" });
+  };
+  const path = "/v1/companion/client/chat/send";
+  const response = (await companionClient(
+    db,
+    request(path, { ...input, requestId: crypto.randomUUID() }),
+    path,
+    revokeDuringInference,
+  ))!;
+  expect(response.status).toBe(403);
+  expect(JSON.stringify(await response.json())).not.toContain("Completed in flight");
+  expect((await client("chat/list", { credential })).status).toBe(403);
+});
+
+test("native briefing is read-only, independently granted, personal-only and revoked", async () => {
+  const a = await fixture(),
+    b = await fixture(),
+    basic = await fixture("essential");
+  const pair = async (
+    who: typeof a,
+    ownerGrant: boolean,
+    localGrant: boolean,
+    platform = "android-native",
+  ) => {
+    const [session] =
+      await db`INSERT INTO sessions(hash,customer_id,expires_at) VALUES(${crypto.randomUUID().replaceAll("-", "").repeat(2)},${who.customer_id},now()+interval '1 hour') RETURNING id`;
+    const owner = { ...who, session_id: session.id };
+    const path = "/v1/companion/owner/pair";
+    const created = (await companion(
+      db,
+      request(path, { label: "Brief device", consent: true, briefConsent: ownerGrant }),
+      owner,
+      path,
+    ))!;
+    expect(created.status).toBe(201);
+    const { pairingCode } = await created.json();
+    const connected = await client("pair", {
+      credential: pairingCode,
+      platform,
+      consent: true,
+      nativeBriefConsent: localGrant,
+    });
+    expect(connected.status).toBe(200);
+    return { ...(await connected.json()), owner, session };
+  };
+  const client = async (suffix: string, body: object) =>
+    (await companionClient(
+      db,
+      request("/v1/companion/client/" + suffix, body),
+      "/v1/companion/client/" + suffix,
+    ))!;
+  const create = async (who: typeof a, scope: string, title: string) => {
+    const { plan } = await (
+      await op(who, "/plan", {
+        requestId: crypto.randomUUID(),
+        command: "Task: " + title,
+        scope,
+        dueAt: new Date(Date.now() - 3600000).toISOString(),
+      })
+    ).json();
+    expect((await op(who, "/decision", { id: plan.id, approve: true })).status).toBe(200);
+  };
+  await create(a, "personal", "Native briefing task");
+  await create(a, "business", "Hidden business task");
+  await create(b, "personal", "Hidden tenant task");
+  const denied = [
+    await pair(a, false, true),
+    await pair(a, true, false),
+    await pair(a, true, true, "mobile-web"),
+    await pair(basic, true, true),
+  ];
+  for (const device of denied) {
+    expect(device.briefEnabled).toBe(false);
+    expect((await client("brief", { credential: device.credential })).status).toBe(403);
+  }
+  const { credential, session, briefEnabled, chatEnabled } = await pair(a, true, true);
+  expect(briefEnabled).toBe(true);
+  expect(chatEnabled).toBe(false);
+  expect((await client("chat/list", { credential })).status).toBe(403);
+  expect((await client("brief", { credential, scope: "business" })).status).toBe(403);
+  const response = await client("brief", { credential });
+  expect(response.status).toBe(200);
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  const brief = await response.json();
+  expect(brief.counts.overdue).toBe(1);
+  expect(brief.summary).toContain("Native briefing task");
+  expect(brief.summary).not.toContain("Hidden");
+  expect((await (await client("poll", { credential })).json()).briefEnabled).toBe(true);
+  await db`UPDATE workspaces SET tier='essential' WHERE id=${a.workspace_id}`;
+  expect((await client("brief", { credential })).status).toBe(403);
+  await db`UPDATE workspaces SET tier='pro',paused=true WHERE id=${a.workspace_id}`;
+  expect((await client("brief", { credential })).status).toBe(403);
+  await db`UPDATE workspaces SET paused=false WHERE id=${a.workspace_id}`;
+  await db`UPDATE sessions SET revoked_at=now() WHERE id=${session.id}`;
+  expect((await client("brief", { credential })).status).toBe(401);
+  const next = await pair(a, true, true);
+  const path = "/v1/companion/owner/emergency-stop";
+  expect((await companion(db, request(path, { confirm: true }), next.owner, path))?.status).toBe(
+    200,
+  );
+  expect((await client("brief", { credential: next.credential })).status).toBe(401);
 });

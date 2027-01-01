@@ -41,3 +41,18 @@ export function parsePreferences(body: Record<string, unknown>): Partial<ModelPr
   }
   return out;
 }
+
+/** An explicitly preferred customer-owned model may lead even without a gateway.
+ * Never auto-select a different customer-owned provider or bypass a block. */
+export function chooseChatModel(
+  requested: unknown,
+  prefs: ModelPreferences,
+  gatewayModels: string[],
+): string | null {
+  const allowed = gatewayModels.filter((m) => !isBlocked(m, prefs.blocked));
+  if (requested !== undefined && requested !== null)
+    return typeof requested === "string" && !isBlocked(requested, prefs.blocked) ? requested : null;
+  if (prefs.preferred?.startsWith("byok/"))
+    return isBlocked(prefs.preferred, prefs.blocked) ? null : prefs.preferred;
+  return allowed.find((m) => m === prefs.preferred) ?? allowed[0] ?? null;
+}

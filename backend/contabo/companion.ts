@@ -1,9 +1,19 @@
+import { companionText } from "../../src/domain/companion-text";
 import { validImage } from "../../src/domain/media";
 import type { SQL } from "bun";
 import { hashActivationToken } from "../../src/server/activation.server";
 import { scoped } from "./gateway";
 import { lockWorkspace } from "./studio-policy";
 import type { OperationIdentity } from "./operations";
+import { conversations } from "./conversations";
+import {
+  clearNativePush,
+  nativePushConfig,
+  registerNativePush,
+  scrubNativePush,
+} from "./native-push";
+import { intelligence } from "./intelligence";
+import { personalBrief, briefNotification } from "./personal-brief";
 
 const uuid = (v: unknown): v is string =>
   typeof v === "string" &&
@@ -35,7 +45,7 @@ function parseToken(value: unknown) {
 }
 export function companionPayload(kind: unknown, value: unknown) {
   if (typeof value !== "string" || !value.trim() || value.length > 2000) return null;
-  if (kind === "note" || kind === "visual") return value.trim();
+  if (kind === "note" || kind === "visual") return companionText(value).trim() || null;
   if (kind !== "link") return null;
   try {
     const url = new URL(value.trim());
@@ -53,6 +63,7 @@ export function companionPayload(kind: unknown, value: unknown) {
 }
 /** Workspace-scoped retention sweep. Called by scheduler even when paused or unlicensed. */
 export async function scrubCompanion(tx: SQL) {
+  await scrubNativePush(tx);
   await tx`UPDATE companion_requests r SET payload='[redacted]',image_data=NULL,image_expires_at=NULL
     WHERE (r.payload<>'[redacted]' OR r.image_data IS NOT NULL)
       AND (r.status IN ('cancelled','declined') OR (r.status='accepted' AND r.image_data IS NULL) OR r.expires_at<=now() AND r.status='pending'
@@ -71,7 +82,7 @@ export async function companion(db: SQL, req: Request, who: OperationIdentity, p
     await scrubCompanion(tx);
     if (path === "/v1/companion/owner" && req.method === "GET") {
       const devices =
-        await tx`SELECT d.id,d.label,d.platform,d.paired_at,d.last_seen_at,d.revoked_at,d.expires_at,
+        await tx`SELECT d.id,d.label,d.platform,d.paired_at,d.last_seen_at,d.revoked_at,d.expires_at,d.chat_access,d.brief_access,
         (d.revoked_at IS NULL AND d.expires_at>now() AND s.revoked_at IS NULL AND s.expires_at>now()) AS active
         FROM companion_devices d JOIN sessions s ON s.id=d.session_id ORDER BY d.created_at DESC LIMIT 50`;
       const requests =
@@ -121,8 +132,8 @@ export async function companion(db: SQL, req: Request, who: OperationIdentity, p
       const value = secret(),
         hashed = await hashActivationToken(value);
       const [d] =
-        await tx`INSERT INTO companion_devices(customer_id,workspace_id,session_id,label,credential_hash,expires_at)
-        VALUES(${who.customer_id},${who.workspace_id},${who.session_id},${label},${hashed},now()+interval '5 minutes') RETURNING id,expires_at`;
+        await tx`INSERT INTO companion_devices(customer_id,workspace_id,session_id,label,credential_hash,expires_at,chat_access,brief_access)
+        VALUES(${who.customer_id},${who.workspace_id},${who.session_id},${label},${hashed},now()+interval '5 minutes',${body.chatConsent === true},${body.briefConsent === true && ["pro", "omni"].includes(w.tier)}) RETURNING id,expires_at`;
       return json("pairing_created", 201, {
         pairingCode: token(who, d.id, value),
         expiresAt: d.expires_at,
@@ -166,15 +177,37 @@ export async function companion(db: SQL, req: Request, who: OperationIdentity, p
     return json("not_found", 404);
   });
 }
+/** Private inbox receipts are transactional with the decision. Generic copy is intentional:
+ * a device label, request payload, image or credential never enters a notification. */
+async function notifyDecision(tx: SQL, who: OperationIdentity, id: string, accepted: boolean) {
+  await tx`INSERT INTO workspace_notifications(customer_id,workspace_id,scope,source_key,title,body)
+    VALUES(${who.customer_id},${who.workspace_id},'personal',${"companion:decision:" + id},
+      ${accepted ? "Device request accepted" : "Device request declined"},
+      'A paired device recorded a local decision. Review companion history for the receipt.')
+    ON CONFLICT(workspace_id,source_key) DO NOTHING`;
+}
+
 /** Narrow machine interface. No cookie, no account privileges. The pairing token rotates
  * atomically; each request checks credential, session, entitlement and pause under the lock. */
-export async function companionClient(db: SQL, req: Request, path: string) {
+export async function companionClient(
+  db: SQL,
+  req: Request,
+  path: string,
+  infer = intelligence,
+  pushConfig = nativePushConfig(),
+) {
   if (
     ![
       "/v1/companion/client/pair",
       "/v1/companion/client/poll",
+      "/v1/companion/client/brief",
       "/v1/companion/client/decide",
       "/v1/companion/client/disconnect",
+      "/v1/companion/client/push/register",
+      "/v1/companion/client/push/unregister",
+      "/v1/companion/client/chat/list",
+      "/v1/companion/client/chat/detail",
+      "/v1/companion/client/chat/send",
     ].includes(path)
   )
     return null;
@@ -184,6 +217,46 @@ export async function companionClient(db: SQL, req: Request, path: string) {
   if (!parsed) return json("invalid_credential", 401);
   const { who, id, credential } = parsed,
     hash = await hashActivationToken(credential);
+  if (path.includes("/chat/")) {
+    // No account cookie, business scope, memory export, deletion or tool authority.
+    const authorize = async (tx: SQL) => {
+      const [device] =
+        await tx`SELECT d.id FROM companion_devices d JOIN sessions s ON s.id=d.session_id
+        WHERE d.id=${id} AND d.credential_hash=${hash} AND d.chat_access AND d.paired_at IS NOT NULL
+        AND d.platform IN ('android-native','ios-native') AND d.revoked_at IS NULL AND d.expires_at>now()
+        AND s.revoked_at IS NULL AND s.expires_at>now() FOR SHARE OF s`;
+      return !!device;
+    };
+    if (!(await scoped(db, who, authorize))) return json("chat_not_authorized", 403);
+    const url = new URL("https://internal.invalid/v1/conversations");
+    url.searchParams.set("scope", "personal");
+    if (body.scope !== undefined && body.scope !== "personal") return json("not_authorized", 403);
+    if (path.endsWith("/detail")) {
+      if (!uuid(body?.conversationId)) return json("invalid_id", 400);
+      url.searchParams.set("id", body.conversationId);
+    }
+    if (path.endsWith("/send")) {
+      return conversations(
+        db,
+        new Request(url.origin + "/v1/conversations/send", {
+          method: "POST",
+          body: JSON.stringify({
+            scope: "personal",
+            conversationId: body.conversationId,
+            requestId: body.requestId,
+            prompt: body.prompt,
+            documentText: body.documentText,
+            documentConsent: body.documentConsent,
+          }),
+        }),
+        who,
+        "/v1/conversations/send",
+        infer,
+        authorize,
+      );
+    }
+    return conversations(db, new Request(url), who, "/v1/conversations", infer, authorize);
+  }
   return scoped(db, who, async (tx) => {
     // Reject unverified identities before acquiring the workspace lock.
     const [candidate] =
@@ -202,9 +275,16 @@ export async function companionClient(db: SQL, req: Request, path: string) {
       await scrubCompanion(tx);
       return json("revoked");
     }
+    if (path.endsWith("/push/unregister")) {
+      const [paired] =
+        await tx`SELECT id FROM companion_devices WHERE id=${id} AND paired_at IS NOT NULL`;
+      if (!paired) return json("invalid_credential", 401);
+      await clearNativePush(tx, id);
+      return json("unregistered");
+    }
     if (!w.tier || w.paused) return json("not_authorized", 403);
     const [d] =
-      await tx`SELECT d.id,d.paired_at FROM companion_devices d JOIN sessions s ON s.id=d.session_id
+      await tx`SELECT d.id,d.paired_at,d.chat_access,d.brief_access,d.platform,d.push_ciphertext FROM companion_devices d JOIN sessions s ON s.id=d.session_id
       WHERE d.id=${id} AND d.credential_hash=${hash} AND d.revoked_at IS NULL AND d.expires_at>now()
       AND s.revoked_at IS NULL AND s.expires_at>now() FOR SHARE OF s`;
     if (!d) return json("invalid_credential", 401);
@@ -221,18 +301,54 @@ export async function companionClient(db: SQL, req: Request, path: string) {
         hashed = await hashActivationToken(value);
       const [r] =
         await tx`UPDATE companion_devices SET credential_hash=${hashed},platform=${body.platform},paired_at=now(),
-        expires_at=now()+interval '24 hours',last_seen_at=now() WHERE id=${id} AND paired_at IS NULL RETURNING expires_at`;
+        expires_at=now()+interval '24 hours',last_seen_at=now(),
+        chat_access=chat_access AND ${body.nativeChatConsent === true && ["android-native", "ios-native"].includes(body.platform)},
+        brief_access=brief_access AND ${body.nativeBriefConsent === true && ["android-native", "ios-native"].includes(body.platform) && ["pro", "omni"].includes(w.tier)}
+        WHERE id=${id} AND paired_at IS NULL RETURNING expires_at,chat_access,brief_access`;
       return r
-        ? json("paired", 200, { credential: token(who, id, value), expiresAt: r.expires_at })
+        ? json("paired", 200, {
+            credential: token(who, id, value),
+            expiresAt: r.expires_at,
+            chatEnabled: r.chat_access,
+            briefEnabled: r.brief_access,
+          })
         : json("invalid_pairing", 409);
     }
     if (!d.paired_at) return json("invalid_credential", 401);
+    const briefEnabled =
+      d.brief_access &&
+      ["android-native", "ios-native"].includes(d.platform) &&
+      ["pro", "omni"].includes(w.tier);
+    if (path.endsWith("/brief")) {
+      if (!briefEnabled || (body.scope !== undefined && body.scope !== "personal"))
+        return json("not_authorized", 403);
+      const brief = await personalBrief(tx);
+      return json("ok", 200, {
+        generatedAt: brief.generatedAt,
+        counts: brief.counts,
+        summary: briefNotification(brief),
+      });
+    }
+    if (path.endsWith("/push/register")) {
+      if (d.platform !== "android-native" || body.consent !== true)
+        return json("not_authorized", 403);
+      if (!pushConfig) return json("push_not_configured", 503);
+      return (await registerNativePush(tx, who, id, body.token, pushConfig))
+        ? json("registered", 201)
+        : json("invalid_push_token", 400);
+    }
     await scrubCompanion(tx);
     if (path.endsWith("/poll")) {
       await tx`UPDATE companion_devices SET last_seen_at=now() WHERE id=${id}`;
       const requests =
         await tx`SELECT id,kind,payload,expires_at FROM companion_requests WHERE device_id=${id} AND status='pending' AND expires_at>now() ORDER BY created_at LIMIT 10`;
-      return json("ok", 200, { requests });
+      return json("ok", 200, {
+        requests,
+        chatEnabled: d.chat_access,
+        briefEnabled,
+        pushAvailable: !!pushConfig && d.platform === "android-native",
+        pushRegistered: !!d.push_ciphertext,
+      });
     }
     if (!uuid(body?.id) || typeof body?.accept !== "boolean") return json("invalid_decision", 400);
     const [pending] =
@@ -243,10 +359,12 @@ export async function companionClient(db: SQL, req: Request, path: string) {
       if (body.visualConsent !== true || !validImage(image) || image.mediaType !== "image/jpeg")
         return json("invalid_image", 400);
       await tx`UPDATE companion_requests SET status='accepted',decided_at=now(),payload='[redacted]',image_data=${image.data},image_expires_at=now()+interval '10 minutes' WHERE id=${pending.id}`;
+      await notifyDecision(tx, who, pending.id, true);
       return json("accepted", 200);
     }
     if (image !== undefined) return json("invalid_image", 400);
     await tx`UPDATE companion_requests SET status=${body.accept ? "accepted" : "declined"},decided_at=now(),payload='[redacted]' WHERE id=${pending.id}`;
+    await notifyDecision(tx, who, pending.id, body.accept);
     return json(
       body.accept ? "accepted" : "declined",
       200,

@@ -21,6 +21,12 @@ export function sameSecret(given: string, expected: string) {
   return timingSafeEqual(digest(given), digest(expected));
 }
 
+/** Postgres cannot store U+0000 in text (22021) or jsonb (22P05). That is bad input from the
+ * caller, not an outage, and every route shares this one answer. */
+export function unstorableText(error: unknown) {
+  return ["22021", "22P05"].includes(String((error as { errno?: unknown })?.errno));
+}
+
 /** One log line for an unexpected failure. Messages, bodies, queries and identifiers are left out:
  * any of them can carry customer data. */
 export function failureRecord(error: unknown, req: Request, id: string) {
