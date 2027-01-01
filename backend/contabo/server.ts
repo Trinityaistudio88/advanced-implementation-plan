@@ -22,6 +22,7 @@ import { artifacts } from "./artifacts";
 import { plugins } from "./plugins";
 import { metrics, workerHealth } from "./health";
 import { loginLinks } from "./login-links";
+import { processActivationDelivery } from "./activation-delivery";
 import { failureRecord, hasUsableBody, sameSecret, unstorableText } from "./request-guard";
 import { hashActivationToken } from "../../src/server/activation.server";
 
@@ -97,8 +98,24 @@ const sales = commerce({
   appUrl,
   creditPacks: env["TRINITY_CREDIT_PACK_TEST_ENABLED"] === "true",
   ghlSecret: env["TRINITY_GHL_WEBHOOK_SECRET"] ?? "",
-  invite: (email) => links.invite(email),
 });
+
+// The existing API has the authorized mail identity; no credentials go to another worker.
+// Multiple replicas are safe because each attempt claims a durable DB lease.
+let delivering = false;
+if (stripeEnabled && links.configured() && (env["TRINITY_GHL_WEBHOOK_SECRET"]?.length ?? 0) >= 32) {
+  setInterval(async () => {
+    if (delivering) return;
+    delivering = true;
+    try {
+      await processActivationDelivery(db, (email) => links.invite(email));
+    } catch {
+      console.error("activation_delivery_tick_failed");
+    } finally {
+      delivering = false;
+    }
+  }, 15000);
+}
 
 const measured = metrics();
 
