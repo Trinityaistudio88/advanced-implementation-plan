@@ -22,6 +22,7 @@ services:
       - ./studio-schema.sql:/opt/trinity-one/studio-schema.sql:ro
       - ./guardian-schema.sql:/opt/trinity-one/guardian-schema.sql:ro
       - ./companion-schema.sql:/opt/trinity-one/companion-schema.sql:ro
+      - ./access-schema.sql:/opt/trinity-one/access-schema.sql:ro
       - ./upgrade.sh:/opt/trinity-one/upgrade.sh:ro
       - ./commerce-schema.sql:/opt/trinity-one/commerce-schema.sql:ro
     networks: [private]
@@ -66,6 +67,7 @@ services:
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       AUTH_DELIVERY_URL: ${AUTH_DELIVERY_URL:-}
       AUTH_DELIVERY_TOKEN: ${AUTH_DELIVERY_TOKEN:-}
+      TRINITY_ACCESS_KEY_SECRET: ${TRINITY_ACCESS_KEY_SECRET:-}
       NOTIFY_DELIVERY_URL: ${NOTIFY_DELIVERY_URL:-}
       NOTIFY_DELIVERY_TOKEN: ${NOTIFY_DELIVERY_TOKEN:-}
       TRINITY_METRICS_TOKEN: ${TRINITY_METRICS_TOKEN:-}

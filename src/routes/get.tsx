@@ -32,6 +32,9 @@ function Get() {
       </header>
       <h1 className="pt-4 text-2xl font-semibold">{t(TITLE)}</h1>
       <p className="text-muted-foreground">{t(DESCRIPTION)}</p>
+      <p className="text-sm">
+        {t("Bought a plan? Add the app first, then open it and enter your access key.")}
+      </p>
       <InstallPrompt />
       <section className="surface grid gap-2 p-5">
         <h2 className="font-semibold">{t("iPhone")}</h2>

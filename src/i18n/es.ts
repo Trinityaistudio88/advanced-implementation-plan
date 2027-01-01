@@ -2813,4 +2813,25 @@ export const es: Record<string, string> = {
   "Opened this from a chat or social app? Open the link in Safari or Chrome first.":
     "¿Abriste esto desde un chat o una red social? Abre primero el enlace en Safari o Chrome.",
   "Open TRINITY ONE": "Abrir TRINITY ONE",
+  "That key was not accepted. Copy it exactly from your purchase email.":
+    "No se aceptó esa clave. Cópiala exactamente del correo de tu compra.",
+  "This key has no active plan. Contact the seller if you believe this is wrong.":
+    "Esta clave no tiene un plan activo. Contacta al vendedor si crees que es un error.",
+  "Enter the access key from your purchase email.":
+    "Escribe la clave de acceso del correo de tu compra.",
+  "Access key": "Clave de acceso",
+  "Unlock my plan": "Activar mi plan",
+  "Lost your key? Sign in with email": "¿Perdiste tu clave? Entra con tu correo",
+  "The demonstration uses simulated data.": "La demostración usa datos simulados.",
+  "Bought a plan? Add the app first, then open it and enter your access key.":
+    "¿Compraste un plan? Primero agrega la app, luego ábrela y escribe tu clave de acceso.",
+  "No active plan": "Sin plan activo",
+  "Your plan is active. These are the features it includes.":
+    "Tu plan está activo. Estas son las funciones que incluye.",
+  "This account has no active plan. Contact your seller to restore access.":
+    "Esta cuenta no tiene un plan activo. Contacta a tu vendedor para recuperar el acceso.",
+  "Not included in your plan": "No está incluido en tu plan",
+  "This is part of {tier}. Contact your seller to change your plan.":
+    "Esto es parte de {tier}. Contacta a tu vendedor para cambiar de plan.",
+  "Contact your seller to change your plan.": "Contacta a tu vendedor para cambiar de plan.",
 };

@@ -88,6 +88,14 @@ const LABELS: Record<Feature, { en: string; es: string }> = {
   },
 };
 
+/** Listed in a plan but not built on the server yet. Customers are never told they have these. */
+export const NOT_YET_DELIVERED: ReadonlySet<Feature> = new Set<Feature>([
+  "workspace.multiBusiness",
+  "business.intelligence",
+  "autonomy.expanded",
+  "specialists.advanced",
+]);
+
 export const ENTITLEMENTS: Entitlement[] = (Object.keys(FEATURES) as Feature[]).map((feature) => ({
   feature,
   minTier: FEATURES[feature],

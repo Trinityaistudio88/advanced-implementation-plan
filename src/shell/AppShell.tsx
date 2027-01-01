@@ -70,6 +70,7 @@ function SecondaryNav({
   onNavigate?: () => void;
   unread: number;
 }) {
+  const live = useLive();
   const { t } = useI18n();
   return (
     <>
@@ -77,15 +78,17 @@ function SecondaryNav({
         <div key={group.group} className="mt-6">
           <p className="eyebrow mb-2 px-3">{t(group.group)}</p>
           <div className="grid gap-0.5">
-            {group.items.map((item) => (
-              <NavLink
-                key={item.to}
-                item={item}
-                pathname={pathname}
-                {...(onNavigate ? { onNavigate } : {})}
-                {...(item.to === "/notifications" && unread ? { badge: unread } : {})}
-              />
-            ))}
+            {group.items
+              .filter((item) => !(live && item.to === "/plans"))
+              .map((item) => (
+                <NavLink
+                  key={item.to}
+                  item={item}
+                  pathname={pathname}
+                  {...(onNavigate ? { onNavigate } : {})}
+                  {...(item.to === "/notifications" && unread ? { badge: unread } : {})}
+                />
+              ))}
           </div>
         </div>
       ))}

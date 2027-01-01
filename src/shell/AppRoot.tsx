@@ -61,6 +61,12 @@ export function AppRoot({ children }: { children: ReactNode }) {
     if (onboarded && inOnboarding) void navigate({ to: "/", replace: true });
   }, [hydrated, sessionChecked, onboarded, inOnboarding, standalonePage, navigate]);
 
+  // A signed-in customer already bought: the price pages belong to the demonstration.
+  const pricePage = live && (pathname === "/plans" || pathname === "/checkout");
+  useEffect(() => {
+    if (pricePage) void navigate({ to: "/license", replace: true });
+  }, [pricePage, navigate]);
+
   const waiting = !hydrated || (!onboarded && !inOnboarding) || (onboarded && inOnboarding);
 
   if (standalonePage) return <>{children}</>;

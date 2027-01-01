@@ -7,7 +7,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { ChoiceChip, DemoTag, RadioCard, RovingGroup } from "@/design-system/ui";
 import { commandById } from "@/domain/commands";
-import { featuresIntroducedBy, TIER_ORDER, TIER_PRICE, tierRank } from "@/domain/entitlements";
+import { featuresIntroducedBy, TIER_ORDER, tierRank } from "@/domain/entitlements";
 import { personalize } from "@/domain/personalization";
 import { useI18n } from "@/i18n";
 import { LiveAccess } from "@/integrations/LiveAccess";
@@ -279,7 +279,7 @@ function AccountStep() {
               key={x}
               selected={tier === x}
               onSelect={() => void services.license.changeTier(x)}
-              title={`TRINITY ONE ${TIER_NAME[x]} — $${TIER_PRICE[x]}`}
+              title={`TRINITY ONE ${TIER_NAME[x]}`}
               description={featuresIntroducedBy(x)
                 .map((e) => tx(e.label))
                 .slice(0, 3)
@@ -342,7 +342,6 @@ export function Onboarding({ step, onStep }: { step: number; onStep: (step: numb
   const tier = useApp((s) => s.license.tier);
   const accountReady = customer.name.trim().length > 0 && EMAIL.test(customer.email);
   const [showTuning, setShowTuning] = useState(false);
-  const [showAccess, setShowAccess] = useState(false);
   const name = assistant.name.trim() || "Trinity";
 
   const back = () => onStep(Math.max(1, step - 1));
@@ -370,54 +369,38 @@ export function Onboarding({ step, onStep }: { step: number; onStep: (step: numb
             <LanguageToggle />
           </header>
           <main className="flex flex-1 flex-col items-center justify-center pb-10 text-center">
-            <TrinityPulse state="idle" className="-my-4 w-80 max-w-[82vw] sm:-my-8 sm:w-[28rem]" />
+            <TrinityPulse state="idle" className="-my-4 w-52 sm:-my-8 sm:w-[28rem]" />
             <h1 className="font-display relative -mt-4 text-[3.25rem] sm:text-8xl">
               TRINITY <span className="text-primary">ONE</span>
             </h1>
             <p className="font-editorial mt-4 text-2xl text-foreground/90 sm:text-3xl">
               {t("One intelligence. Your entire life.")}
             </p>
-            <p className="mt-6 max-w-md text-[0.9375rem] leading-relaxed text-muted-foreground">
+            <p className="mt-6 max-w-md text-[0.9375rem] leading-relaxed text-muted-foreground max-sm:hidden">
               {t(
                 "A personal intelligence that learns how you live and work, keeps your priorities in order and acts only with your authorization.",
               )}
             </p>
             <div className="mt-10 grid w-full max-w-xs gap-3">
-              {showAccess ? (
-                <>
-                  <LiveAccess
-                    onAuthenticated={async () => {
-                      if (!(await connectLive())) throw new Error("authentication_required");
-                    }}
-                  />
-                  <Button variant="ghost" onClick={() => setShowAccess(false)}>
-                    {t("Back")}
-                  </Button>
-                </>
-              ) : (
-                <>
-                  <Button size="lg" onClick={() => setShowAccess(true)}>
-                    {t("Activate or sign in")}
-                  </Button>
-                  <Button
-                    size="lg"
-                    variant="ghost"
-                    onClick={() => {
-                      services.analytics.track("onboarding_started");
-                      onStep(2);
-                    }}
-                  >
-                    {t("Explore the demonstration")}
-                  </Button>
-                </>
-              )}
+              <LiveAccess
+                onAuthenticated={async () => {
+                  if (!(await connectLive())) throw new Error("authentication_required");
+                }}
+              />
             </div>
           </main>
-          <footer className="pb-safe">
-            <p className="pb-5 text-center text-xs leading-relaxed text-muted-foreground">
-              {t(
-                "Already purchased? Activate your secure workspace. The optional demonstration uses simulated data.",
-              )}
+          <footer className="pb-safe grid justify-items-center gap-2 pb-5">
+            <Button
+              variant="link"
+              onClick={() => {
+                services.analytics.track("onboarding_started");
+                onStep(2);
+              }}
+            >
+              {t("Explore the demonstration")}
+            </Button>
+            <p className="text-center text-xs leading-relaxed text-muted-foreground">
+              {t("The demonstration uses simulated data.")}
             </p>
           </footer>
         </div>

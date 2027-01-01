@@ -37,6 +37,7 @@ describe("real access", () => {
     vi.stubGlobal("fetch", send);
     const authenticated = vi.fn(async () => {});
     render(<LiveAccess onAuthenticated={authenticated} />);
+    fireEvent.click(screen.getByRole("button", { name: "Lost your key? Sign in with email" }));
     const request = screen.getByRole("button", { name: "Request access code" });
     expect((request as HTMLButtonElement).disabled).toBe(true);
     fireEvent.change(screen.getByLabelText("Email"), { target: { value: "buyer@example.com" } });
@@ -59,6 +60,7 @@ describe("real access", () => {
     );
     const authenticated = vi.fn(async () => {});
     render(<LiveAccess onAuthenticated={authenticated} />);
+    fireEvent.click(screen.getByRole("button", { name: "Lost your key? Sign in with email" }));
     fireEvent.click(screen.getByRole("button", { name: "I already have an access code" }));
     fireEvent.change(screen.getByLabelText("Access code"), { target: { value: "expired" } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
@@ -71,6 +73,7 @@ describe("real access", () => {
       vi.fn(async () => Response.json({ code: "backend_not_configured" }, { status: 503 })),
     );
     render(<LiveAccess onAuthenticated={vi.fn(async () => {})} />);
+    fireEvent.click(screen.getByRole("button", { name: "Lost your key? Sign in with email" }));
     fireEvent.change(screen.getByLabelText("Email"), { target: { value: "buyer@example.com" } });
     fireEvent.click(screen.getByRole("button", { name: "Request access code" }));
     expect((await screen.findByRole("alert")).textContent).toContain("not set up on this site");

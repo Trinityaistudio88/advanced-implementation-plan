@@ -6,13 +6,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { DemoTag, PageHeader, Pill, Section, StateView, Surface } from "@/design-system/ui";
 import { PACKS } from "@/domain/enhancements";
-import { ENTITLEMENTS, tierIncludes } from "@/domain/entitlements";
+import { ENTITLEMENTS, NOT_YET_DELIVERED, tierIncludes, type Feature } from "@/domain/entitlements";
 import { formatMoney, ORDER_STATUS_LABEL, productBySku, upgradeQuotes } from "@/domain/pricing";
 import { formatDate, useI18n } from "@/i18n";
 import { TIER_NAME } from "@/licensing/Gate";
 import { Devices } from "@/security/Devices";
 import { services } from "@/services";
-import { useApp } from "@/store/store";
+import { useApp, useLive } from "@/store/store";
 
 export const Route = createFileRoute("/license")({
   head: () => ({
@@ -32,8 +32,52 @@ export const Route = createFileRoute("/license")({
       { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
-  component: LicenseCenter,
+  component: LicenseRoute,
 });
+
+function LicenseRoute() {
+  return useLive() ? <CustomerPlan /> : <LicenseCenter />;
+}
+
+/** What a real customer sees: their plan and what it unlocks. Selling happens outside the app. */
+function CustomerPlan() {
+  const { t, tx } = useI18n();
+  const license = useApp((s) => s.license);
+  const active = license.status === "active";
+  return (
+    <>
+      <PageHeader
+        eyebrow={t("License center")}
+        title={active ? `TRINITY ONE ${TIER_NAME[license.tier]}` : t("No active plan")}
+        description={
+          active
+            ? t("Your plan is active. These are the features it includes.")
+            : t("This account has no active plan. Contact your seller to restore access.")
+        }
+      />
+      {active ? (
+        <Section title={t("Feature entitlements")}>
+          <Surface className="p-0">
+            <ul>
+              {ENTITLEMENTS.filter(
+                (e) =>
+                  tierIncludes(license.tier, e.minTier) &&
+                  !NOT_YET_DELIVERED.has(e.feature as Feature),
+              ).map((e) => (
+                <li
+                  key={e.feature}
+                  className="min-h-12 border-b border-hairline px-5 py-3 text-sm last:border-b-0"
+                >
+                  {tx(e.label)}
+                </li>
+              ))}
+            </ul>
+          </Surface>
+        </Section>
+      ) : null}
+    </>
+  );
+}
 
 const STATUS: Record<string, string> = {
   demo: "Demonstration license",
