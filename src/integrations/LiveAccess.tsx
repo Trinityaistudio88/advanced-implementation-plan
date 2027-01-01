@@ -84,7 +84,7 @@ export function LiveAccess({ onAuthenticated }: { onAuthenticated: () => Promise
             autoComplete="off"
             spellCheck={false}
             onChange={(event) => setKey(event.target.value)}
-            placeholder="TRI-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX"
+            placeholder="TRI-XXXXX-XXXXX-…"
             className="font-mono uppercase"
             disabled={busy}
           />

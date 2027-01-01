@@ -17,7 +17,7 @@ import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { services } from "@/services";
 import { closeUpgrade, restoreFocus, useUi } from "@/shell/ui-store";
-import { useApp } from "@/store/store";
+import { useApp, useLive } from "@/store/store";
 import { PriceBreakdown, useMoney } from "./commerce";
 import { TIER_NAME } from "./Gate";
 
@@ -26,6 +26,7 @@ export function UpgradeDialog() {
   const { t, tx } = useI18n();
   const navigate = useNavigate();
   const money = useMoney();
+  const live = useLive();
   const { open, feature } = useUi((s) => s.upgrade);
   const current = useApp((s) => s.license.tier);
   // Only tiers above the current one are ever offered.
@@ -52,6 +53,29 @@ export function UpgradeDialog() {
     close();
     void navigate({ to: "/checkout", search: { tier: quote.target } });
   };
+
+  if (live)
+    return (
+      <Dialog open={open} onOpenChange={(o) => (o ? undefined : close())}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="font-display text-2xl">
+              {t("Not included in your plan")}
+            </DialogTitle>
+            <DialogDescription>
+              {needed
+                ? t("This is part of {tier}. Contact your seller to change your plan.", {
+                    tier: TIER_NAME[needed],
+                  })
+                : t("Contact your seller to change your plan.")}
+            </DialogDescription>
+          </DialogHeader>
+          <Button variant="secondary" onClick={close}>
+            {t("Close")}
+          </Button>
+        </DialogContent>
+      </Dialog>
+    );
 
   return (
     <Dialog

@@ -369,14 +369,14 @@ export function Onboarding({ step, onStep }: { step: number; onStep: (step: numb
             <LanguageToggle />
           </header>
           <main className="flex flex-1 flex-col items-center justify-center pb-10 text-center">
-            <TrinityPulse state="idle" className="-my-4 w-80 max-w-[82vw] sm:-my-8 sm:w-[28rem]" />
+            <TrinityPulse state="idle" className="-my-4 w-52 sm:-my-8 sm:w-[28rem]" />
             <h1 className="font-display relative -mt-4 text-[3.25rem] sm:text-8xl">
               TRINITY <span className="text-primary">ONE</span>
             </h1>
             <p className="font-editorial mt-4 text-2xl text-foreground/90 sm:text-3xl">
               {t("One intelligence. Your entire life.")}
             </p>
-            <p className="mt-6 max-w-md text-[0.9375rem] leading-relaxed text-muted-foreground">
+            <p className="mt-6 max-w-md text-[0.9375rem] leading-relaxed text-muted-foreground max-sm:hidden">
               {t(
                 "A personal intelligence that learns how you live and work, keeps your priorities in order and acts only with your authorization.",
               )}
