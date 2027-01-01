@@ -10,6 +10,7 @@ import { inferenceConfiguration } from "./gateway";
 import { vaultConfig } from "./connections";
 import { priceFor } from "./budget";
 import { apnsConfig } from "./apns";
+import { recurringPrices } from "./recurring";
 
 export interface Check {
   name: string;
@@ -41,6 +42,13 @@ export function settingChecks(env: Record<string, string | undefined>): Check[] 
     check("secret_vault", /^[0-9a-f]{64}$/i.test(env["TRINITY_BYOK_VAULT_KEY"] ?? ""), true),
     check("stripe_test", has("STRIPE_TEST_SECRET", "STRIPE_TEST_WEBHOOK_SECRET")),
     check("stripe_prices", has("STRIPE_TEST_PRICE_IDS_JSON")),
+    check(
+      "recurring_test_configuration",
+      !!recurringPrices(env["STRIPE_TEST_MONTHLY_PRICE_IDS_JSON"]) &&
+        /^(rk|sk)_test_/.test(env["STRIPE_TEST_SECRET"] ?? "") &&
+        (env["TRINITY_GHL_WEBHOOK_SECRET"]?.length ?? 0) >= 32,
+      env["TRINITY_RECURRING_TEST_ENABLED"] === "true",
+    ),
     check("gateway_configuration", !!gateway, gatewayRequested),
     check("provider_vault_configuration", !!vault, !!env["TRINITY_BYOK_VAULT_KEY"]),
     check("model_catalog_configured", modelIds.length > 0),
@@ -94,6 +102,9 @@ if (import.meta.main) {
     await db`SELECT days_before FROM objective_workflows LIMIT 0`;
     await db`SELECT 1 FROM ghl_sales LIMIT 0`;
     await db`SELECT order_id,state,attempts,lease_until FROM activation_deliveries LIMIT 0`;
+    await db`SELECT subscription_id,state,next_check_at FROM recurring_licenses LIMIT 0`;
+    await db`SELECT subscription_id,state,attempts FROM recurring_activation_deliveries LIMIT 0`;
+    await db`SELECT effective_workspace_tier(tier,license_expires_at) FROM workspaces LIMIT 0`;
     await db`SELECT id FROM sessions LIMIT 0`;
     await db`SELECT 1 FROM workflow_gaps LIMIT 0`;
     await db`SELECT metadata_status,metadata_check_id FROM provider_connections LIMIT 0`;

@@ -27,7 +27,7 @@ while (!stopping) {
     let cursor = "00000000-0000-0000-0000-000000000000";
     while (!stopping) {
       const rows =
-        await db`SELECT id AS workspace_id,customer_id,tier,paused FROM workspaces WHERE id>${cursor} ORDER BY id LIMIT 100`;
+        await db`SELECT id AS workspace_id,customer_id,effective_workspace_tier(tier,license_expires_at) AS tier,paused FROM workspaces WHERE id>${cursor} ORDER BY id LIMIT 100`;
       if (!rows.length) break;
       for (const who of rows) {
         if (stopping) break;

@@ -27,7 +27,7 @@ export async function automation(
   const input = req.method === "POST" ? await req.json().catch(() => null) : {};
   return db.begin(async (tx) => {
     const [w] =
-      await tx`SELECT tier,paused FROM workspaces WHERE id=${who.workspace_id} AND customer_id=${who.customer_id} FOR UPDATE`;
+      await tx`SELECT effective_workspace_tier(tier,license_expires_at) AS tier,paused FROM workspaces WHERE id=${who.workspace_id} AND customer_id=${who.customer_id} FOR UPDATE`;
     if (!w?.tier || w.paused) return json("not_authorized", 403);
     await tx`SELECT set_config('trinity.customer_id',${who.customer_id},true),set_config('trinity.workspace_id',${who.workspace_id},true)`;
     if (
@@ -189,7 +189,7 @@ export async function processWorkspace(db: SQL, who: OperationIdentity, at = new
   const now = at.toISOString();
   return db.begin(async (tx) => {
     const [w] =
-      await tx`SELECT tier,paused FROM workspaces WHERE id=${who.workspace_id} AND customer_id=${who.customer_id} FOR UPDATE SKIP LOCKED`;
+      await tx`SELECT effective_workspace_tier(tier,license_expires_at) AS tier,paused FROM workspaces WHERE id=${who.workspace_id} AND customer_id=${who.customer_id} FOR UPDATE SKIP LOCKED`;
     if (!w?.tier || w.paused) return { runs: 0, notices: 0 };
     await tx`SELECT set_config('trinity.customer_id',${who.customer_id},true),set_config('trinity.workspace_id',${who.workspace_id},true)`;
     // Approved reminders are dispatched once to the authenticated in-app inbox.

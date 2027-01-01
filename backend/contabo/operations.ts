@@ -20,7 +20,7 @@ export async function operations(
   return db.begin(async (tx) => {
     // Re-check license and pause under the same lock as every mutation.
     const [workspace] =
-      await tx`SELECT tier,paused FROM workspaces WHERE customer_id=${who.customer_id} AND id=${who.workspace_id} FOR UPDATE`;
+      await tx`SELECT effective_workspace_tier(tier,license_expires_at) AS tier,paused FROM workspaces WHERE customer_id=${who.customer_id} AND id=${who.workspace_id} FOR UPDATE`;
     if (!workspace?.tier || workspace.paused) return json("not_authorized", 403);
     await tx`SELECT set_config('trinity.customer_id',${who.customer_id},true),set_config('trinity.workspace_id',${who.workspace_id},true)`;
     if (path === "/v1/operations" && req.method === "GET") {

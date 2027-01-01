@@ -22,7 +22,8 @@ import { artifacts } from "./artifacts";
 import { plugins } from "./plugins";
 import { metrics, workerHealth } from "./health";
 import { loginLinks } from "./login-links";
-import { processActivationDelivery } from "./activation-delivery";
+import { processActivationDelivery, processRecurringActivation } from "./activation-delivery";
+import { recurringLicensing, recurringPrices } from "./recurring";
 import { failureRecord, hasUsableBody, sameSecret, unstorableText } from "./request-guard";
 import { hashActivationToken } from "../../src/server/activation.server";
 
@@ -78,7 +79,7 @@ async function identity(req: Request) {
   if (!token || !/^[a-f0-9]{64}$/.test(token)) return null;
   const h = await hashActivationToken(token);
   const [row] =
-    await db`SELECT c.id AS customer_id,c.email,w.id AS workspace_id,w.tier,w.packs,w.paused,s.id AS session_id
+    await db`SELECT c.id AS customer_id,c.email,w.id AS workspace_id,effective_workspace_tier(w.tier,w.license_expires_at) AS tier,w.packs,w.paused,s.id AS session_id
     FROM sessions s JOIN customers c ON c.id=s.customer_id JOIN workspaces w ON w.customer_id=c.id
     WHERE s.hash=${h} AND s.expires_at>now() AND s.revoked_at IS NULL`;
   return row ?? null;
@@ -100,6 +101,29 @@ const sales = commerce({
   ghlSecret: env["TRINITY_GHL_WEBHOOK_SECRET"] ?? "",
 });
 
+const recurringRequested = env["TRINITY_RECURRING_TEST_ENABLED"] === "true";
+const recurring = recurringLicensing({
+  db,
+  stripe,
+  enabled: stripeEnabled && recurringRequested,
+  prices: recurringPrices(env["STRIPE_TEST_MONTHLY_PRICE_IDS_JSON"]),
+  ghlSecret: env["TRINITY_GHL_WEBHOOK_SECRET"] ?? "",
+});
+let refreshingSubscriptions = false;
+if (recurring.enabled) {
+  setInterval(async () => {
+    if (refreshingSubscriptions) return;
+    refreshingSubscriptions = true;
+    try {
+      await recurring.refreshDue();
+    } catch {
+      console.error("recurring_refresh_failed");
+    } finally {
+      refreshingSubscriptions = false;
+    }
+  }, 15000);
+}
+
 // The existing API has the authorized mail identity; no credentials go to another worker.
 // Multiple replicas are safe because each attempt claims a durable DB lease.
 let delivering = false;
@@ -109,6 +133,7 @@ if (stripeEnabled && links.configured() && (env["TRINITY_GHL_WEBHOOK_SECRET"]?.l
     delivering = true;
     try {
       await processActivationDelivery(db, (email) => links.invite(email));
+      if (recurring.enabled) await processRecurringActivation(db, (email) => links.invite(email));
     } catch {
       console.error("activation_delivery_tick_failed");
     } finally {
@@ -141,7 +166,9 @@ async function handle(req: Request) {
     });
   }
   if (path === "/v1/webhooks/stripe") return sales.intake(req);
-  if (path === "/v1/webhooks/ghl" && req.method === "POST") return sales.ghl(req);
+  if (path === "/v1/webhooks/ghl/subscription") return recurring.report(req);
+  if (path === "/v1/webhooks/ghl" && req.method === "POST")
+    return recurringRequested ? json("use_subscription_report", 409) : sales.ghl(req);
   // Signed machine-to-machine events carry no browser origin.
   if (isHook(path)) return webhook(db, req, path);
   // This API is designed for a same-origin HTTPS reverse proxy, not cross-origin browser calls.
@@ -242,13 +269,15 @@ async function handle(req: Request) {
       paused: who.paused,
     });
   if (path === "/v1/checkout" && req.method === "POST")
-    return sales.checkout(who, await req.json().catch(() => null));
+    return recurringRequested
+      ? json("use_ghl_subscription_checkout", 409)
+      : sales.checkout(who, await req.json().catch(() => null));
   if (path === "/v1/memory") {
     // Read the body first: a slow client must never hold the workspace row lock or a pool slot.
     const input = req.method === "POST" || req.method === "DELETE" ? await req.json() : {};
     return db.begin(async (tx) => {
       const [w] =
-        await tx`SELECT tier,paused FROM workspaces WHERE id=${who.workspace_id} AND customer_id=${who.customer_id} FOR UPDATE`;
+        await tx`SELECT effective_workspace_tier(tier,license_expires_at) AS tier,paused FROM workspaces WHERE id=${who.workspace_id} AND customer_id=${who.customer_id} FOR UPDATE`;
       if (!w?.tier || w.paused) return json("not_authorized", 403);
       await tx`SELECT set_config('trinity.customer_id',${who.customer_id},true),set_config('trinity.workspace_id',${who.workspace_id},true)`;
       if (req.method === "GET") {

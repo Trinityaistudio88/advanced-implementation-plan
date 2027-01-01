@@ -217,7 +217,8 @@ async function suggestSpecialists(
   const [w] = await scoped(
     db,
     who,
-    async (tx) => tx`SELECT tier,paused FROM workspaces WHERE id=${who.workspace_id}`,
+    async (tx) =>
+      tx`SELECT effective_workspace_tier(tier,license_expires_at) AS tier,paused FROM workspaces WHERE id=${who.workspace_id}`,
   );
   if (!w?.tier || w.paused || !inferenceConfiguration()) return null;
   const max = workforceLimits(w.tier as Tier).specialists;
@@ -655,7 +656,7 @@ export async function workforce(
       : null;
   return scoped(db, who, async (tx) => {
     const [w] =
-      await tx`SELECT tier,paused FROM workspaces WHERE id=${who.workspace_id} AND customer_id=${who.customer_id} FOR UPDATE`;
+      await tx`SELECT effective_workspace_tier(tier,license_expires_at) AS tier,paused FROM workspaces WHERE id=${who.workspace_id} AND customer_id=${who.customer_id} FOR UPDATE`;
     if (!w?.tier || w.paused) return json("not_authorized", 403);
     const tier = w.tier as Tier;
     let m: RegExpExecArray | null;
