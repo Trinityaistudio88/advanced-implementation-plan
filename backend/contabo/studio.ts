@@ -45,7 +45,7 @@ const json = (code: string, status = 200, extra: object = {}) =>
     },
   );
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
-const fromJson = <T>(v: unknown): T => (typeof v === "string" ? JSON.parse(v) : v) as T;
+const fromJson = <T,>(v: unknown): T => (typeof v === "string" ? JSON.parse(v) : v) as T;
 const route = (path: string, pattern: string) =>
   new RegExp(`^/v1/studio${pattern.replaceAll(":id", `(${UUID})`)}$`, "i").exec(path);
 type Input = Record<string, unknown>;
@@ -562,7 +562,7 @@ export async function webhook(db: SQL, req: Request, path: string): Promise<Resp
     const locked = await lockWorkspace(tx, who);
     if (!canExecuteStudio(locked)) return denied;
     const [w] =
-      await tx`SELECT w.id,w.active_version,w.hook_nonce,w.hook_ciphertext,w.suspended_at,s.tier,s.paused,
+      await tx`SELECT w.id,w.active_version,w.hook_nonce,w.hook_ciphertext,w.suspended_at,effective_workspace_tier(s.tier,s.license_expires_at) AS tier,s.paused,
       v.definition->'trigger'->>'source' AS source,w.snoozed_until>now() AS snoozed
       FROM workflows w JOIN workspaces s ON s.id=w.workspace_id
       JOIN workflow_versions v ON v.workflow_id=w.id AND v.version=w.active_version

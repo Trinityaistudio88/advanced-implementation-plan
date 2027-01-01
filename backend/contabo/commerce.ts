@@ -47,7 +47,7 @@ export function commerce(config: CommerceConfig) {
       workspace_id: workspaceId,
     });
     const projection = projectFulfillment(customerId, workspaceId, orders);
-    await tx`UPDATE workspaces SET tier=${projection.tier},packs=${JSON.stringify(projection.packs)}::text::jsonb WHERE id=${workspaceId} AND customer_id=${customerId}`;
+    await tx`UPDATE workspaces SET tier=${projection.tier},packs=${JSON.stringify(projection.packs)}::text::jsonb WHERE id=${workspaceId} AND customer_id=${customerId} AND license_expires_at IS NULL`;
     return projection;
   }
 
@@ -203,6 +203,7 @@ export function commerce(config: CommerceConfig) {
     const quoteFor = async (tx: SQL) => {
       const [w] =
         await tx`SELECT *,packs::text AS packs_json FROM workspaces WHERE id=${who.workspace_id} AND customer_id=${who.customer_id} FOR UPDATE`;
+      if (!w || w.license_expires_at !== null) return null;
       const quote = buildOrder({
         currentTier: w.tier as Tier | null,
         targetTier: targetTier as Tier | null,
@@ -314,7 +315,12 @@ export function commerce(config: CommerceConfig) {
       const [c] =
         await tx`INSERT INTO customers(email) VALUES(${email}) ON CONFLICT(email) DO UPDATE SET email=excluded.email RETURNING id`;
       await tx`INSERT INTO workspaces(customer_id) VALUES(${c.id}) ON CONFLICT(customer_id) DO NOTHING`;
-      const [w] = await tx`SELECT id FROM workspaces WHERE customer_id=${c.id} FOR UPDATE`;
+      const [w] =
+        await tx`SELECT id,license_expires_at FROM workspaces WHERE customer_id=${c.id} FOR UPDATE`;
+      if (w.license_expires_at !== null) {
+        await record("review", tx);
+        return "review";
+      }
       const [order] =
         await tx`INSERT INTO checkout_orders(customer_id,workspace_id,skus,price_ids,payment_id,paid_minor,state)
         VALUES(${c.id},${w.id},${JSON.stringify(skus)}::text::jsonb,'{}'::jsonb,${paymentId},${total},'paid')
@@ -347,5 +353,13 @@ export async function reconcileSales(db: SQL) {
     ORDER BY o.created_at DESC LIMIT 500`;
   const delivery = await db`SELECT order_id,state,attempts,next_at FROM activation_deliveries
     WHERE state IN ('pending','sending','failed','cancelled') ORDER BY next_at LIMIT 500`;
-  return { unmatched: [...unmatched], unreported: [...unreported], delivery: [...delivery] };
+  const recurringDelivery =
+    await db`SELECT subscription_id,state,attempts,next_at FROM recurring_activation_deliveries
+    WHERE state IN ('pending','sending','failed','cancelled') ORDER BY next_at LIMIT 500`;
+  return {
+    unmatched: [...unmatched],
+    unreported: [...unreported],
+    delivery: [...delivery],
+    recurringDelivery: [...recurringDelivery],
+  };
 }

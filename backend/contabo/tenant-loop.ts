@@ -30,7 +30,7 @@ export async function tenantLoop(
       let cursor = "00000000-0000-0000-0000-000000000000";
       while (!stopping) {
         const rows = await db`SELECT id AS workspace_id,customer_id FROM workspaces
-          WHERE id>${cursor} AND tier IS NOT NULL AND NOT paused ORDER BY id LIMIT 100`;
+          WHERE id>${cursor} AND effective_workspace_tier(tier,license_expires_at) IS NOT NULL AND NOT paused ORDER BY id LIMIT 100`;
         if (!rows.length) break;
         // Bounded parallelism so one slow call cannot stall every other tenant.
         for (let i = 0; i < rows.length && !stopping; i += PARALLEL_WORKSPACES)

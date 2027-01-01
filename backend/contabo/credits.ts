@@ -35,7 +35,7 @@ export async function creditBalance(tx: SQL, who: OperationIdentity) {
 export async function readCredits(db: SQL, who: OperationIdentity) {
   return db.begin(async (tx) => {
     const [w] =
-      await tx`SELECT tier FROM workspaces WHERE id=${who.workspace_id} AND customer_id=${who.customer_id} FOR UPDATE`;
+      await tx`SELECT effective_workspace_tier(tier,license_expires_at) AS tier FROM workspaces WHERE id=${who.workspace_id} AND customer_id=${who.customer_id} FOR UPDATE`;
     if (!w) return null;
     await tx`SELECT set_config('trinity.customer_id',${who.customer_id},true),set_config('trinity.workspace_id',${who.workspace_id},true)`;
     const balance = await creditBalance(tx, who);

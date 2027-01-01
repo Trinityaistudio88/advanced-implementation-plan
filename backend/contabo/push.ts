@@ -75,7 +75,8 @@ export async function pushPending(
   at = new Date(),
 ): Promise<number> {
   const job = await scoped(db, who, async (tx) => {
-    const [w] = await tx`SELECT tier,paused FROM workspaces
+    const [w] =
+      await tx`SELECT effective_workspace_tier(tier,license_expires_at) AS tier,paused FROM workspaces
       WHERE id=${who.workspace_id} AND customer_id=${who.customer_id}`;
     if (!w?.tier || w.paused) return null;
     // Quiet hours hold the push exactly as they hold the inbox.

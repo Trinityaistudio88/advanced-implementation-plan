@@ -18,7 +18,7 @@ const uuid = (v: unknown): v is string =>
 /** Only counts, names and states: nothing here is content or a secret. */
 async function facts(db: SQL, who: OperationIdentity): Promise<Facts> {
   const [w] =
-    await db`SELECT tier,paused FROM workspaces WHERE id=${who.workspace_id} AND customer_id=${who.customer_id}`;
+    await db`SELECT effective_workspace_tier(tier,license_expires_at) AS tier,paused FROM workspaces WHERE id=${who.workspace_id} AND customer_id=${who.customer_id}`;
   const providers = await connectionOptions(db, who, vaultConfig());
   const models =
     (inferenceConfiguration()?.models.length ?? 0) +

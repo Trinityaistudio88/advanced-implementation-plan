@@ -26,7 +26,7 @@ import {
 } from "./runtimes/contract";
 import type { DiscoveredTool } from "./runtimes/mcp";
 
-const fromJson = <T>(value: unknown): T =>
+const fromJson = <T,>(value: unknown): T =>
   (typeof value === "string" ? JSON.parse(value) : value) as T;
 export const sha256 = (value: string) => new Bun.CryptoHasher("sha256").update(value).digest("hex");
 
@@ -140,7 +140,7 @@ async function claim(
 ): Promise<Job | null> {
   return scoped(db, who, async (tx) => {
     const [w] =
-      await tx`SELECT tier,paused FROM workspaces WHERE id=${who.workspace_id} AND customer_id=${who.customer_id} FOR UPDATE`;
+      await tx`SELECT effective_workspace_tier(tier,license_expires_at) AS tier,paused FROM workspaces WHERE id=${who.workspace_id} AND customer_id=${who.customer_id} FOR UPDATE`;
     if (!w?.tier) return null;
     // A lost worker may or may not have acted. Only side-effect free work is repeated.
     const stale =

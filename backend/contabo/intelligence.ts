@@ -24,7 +24,7 @@ export async function intelligence(
 ): Promise<Response | null> {
   if (!path.startsWith("/v1/intelligence")) return null;
   const [w] =
-    await db`SELECT tier,paused FROM workspaces WHERE id=${who.workspace_id} AND customer_id=${who.customer_id}`;
+    await db`SELECT effective_workspace_tier(tier,license_expires_at) AS tier,paused FROM workspaces WHERE id=${who.workspace_id} AND customer_id=${who.customer_id}`;
   if (!w?.tier || w.paused) return json("not_authorized", 403);
   const config = inferenceConfiguration();
   const vault = vaultConfig();

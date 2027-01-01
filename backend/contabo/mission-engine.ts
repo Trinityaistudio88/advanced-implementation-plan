@@ -22,7 +22,7 @@ export const MAX_RETRIES = 3;
 export const MAX_CORRECTIONS = 2;
 
 /** node-postgres style drivers may hand jsonb back as text; accept both. */
-export const fromJson = <T>(value: unknown): T =>
+export const fromJson = <T,>(value: unknown): T =>
   (typeof value === "string" ? JSON.parse(value) : value) as T;
 
 export async function emit(
@@ -89,7 +89,7 @@ interface Claimed {
 async function locked<T>(db: SQL, who: OperationIdentity, fn: (tx: SQL, tier: Tier) => Promise<T>) {
   return scoped(db, who, async (tx) => {
     const [w] =
-      await tx`SELECT tier,paused FROM workspaces WHERE id=${who.workspace_id} AND customer_id=${who.customer_id} FOR UPDATE`;
+      await tx`SELECT effective_workspace_tier(tier,license_expires_at) AS tier,paused FROM workspaces WHERE id=${who.workspace_id} AND customer_id=${who.customer_id} FOR UPDATE`;
     if (!w?.tier || w.paused) return null;
     return fn(tx, w.tier as Tier);
   });
@@ -446,7 +446,8 @@ export async function runWorkspace(
       );
       try {
         const { system, message, options } = await prompt(db, who, task);
-        const [w] = await db`SELECT tier FROM workspaces WHERE id=${who.workspace_id}`;
+        const [w] =
+          await db`SELECT effective_workspace_tier(tier,license_expires_at) AS tier FROM workspaces WHERE id=${who.workspace_id}`;
         const result = await call(db, who, w.tier, {
           requestId: task.request_id,
           modelId: options.modelId,
