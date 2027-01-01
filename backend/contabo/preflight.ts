@@ -38,6 +38,7 @@ export function settingChecks(env: Record<string, string | undefined>): Check[] 
   return [
     check("app_address", https("PUBLIC_APP_URL"), true),
     check("sign_in_email", https("AUTH_DELIVERY_URL") && has("AUTH_DELIVERY_TOKEN"), true),
+    check("access_keys", (env["TRINITY_ACCESS_KEY_SECRET"]?.length ?? 0) >= 32, false),
     check("secret_vault", /^[0-9a-f]{64}$/i.test(env["TRINITY_BYOK_VAULT_KEY"] ?? ""), true),
     check("stripe_test", has("STRIPE_TEST_SECRET", "STRIPE_TEST_WEBHOOK_SECRET")),
     check("stripe_prices", has("STRIPE_TEST_PRICE_IDS_JSON")),

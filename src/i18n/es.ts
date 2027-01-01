@@ -2813,4 +2813,16 @@ export const es: Record<string, string> = {
   "Opened this from a chat or social app? Open the link in Safari or Chrome first.":
     "¿Abriste esto desde un chat o una red social? Abre primero el enlace en Safari o Chrome.",
   "Open TRINITY ONE": "Abrir TRINITY ONE",
+  "That key was not accepted. Copy it exactly from your purchase email.":
+    "No se aceptó esa clave. Cópiala exactamente del correo de tu compra.",
+  "This key has no active plan. Contact the seller if you believe this is wrong.":
+    "Esta clave no tiene un plan activo. Contacta al vendedor si crees que es un error.",
+  "Enter the access key from your purchase email.":
+    "Escribe la clave de acceso del correo de tu compra.",
+  "Access key": "Clave de acceso",
+  "Unlock my plan": "Activar mi plan",
+  "Lost your key? Sign in with email": "¿Perdiste tu clave? Entra con tu correo",
+  "The demonstration uses simulated data.": "La demostración usa datos simulados.",
+  "Bought a plan? Add the app first, then open it and enter your access key.":
+    "¿Compraste un plan? Primero agrega la app, luego ábrela y escribe tu clave de acceso.",
 };

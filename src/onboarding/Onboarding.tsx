@@ -7,7 +7,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { ChoiceChip, DemoTag, RadioCard, RovingGroup } from "@/design-system/ui";
 import { commandById } from "@/domain/commands";
-import { featuresIntroducedBy, TIER_ORDER, TIER_PRICE, tierRank } from "@/domain/entitlements";
+import { featuresIntroducedBy, TIER_ORDER, tierRank } from "@/domain/entitlements";
 import { personalize } from "@/domain/personalization";
 import { useI18n } from "@/i18n";
 import { LiveAccess } from "@/integrations/LiveAccess";
@@ -279,7 +279,7 @@ function AccountStep() {
               key={x}
               selected={tier === x}
               onSelect={() => void services.license.changeTier(x)}
-              title={`TRINITY ONE ${TIER_NAME[x]} — $${TIER_PRICE[x]}`}
+              title={`TRINITY ONE ${TIER_NAME[x]}`}
               description={featuresIntroducedBy(x)
                 .map((e) => tx(e.label))
                 .slice(0, 3)
@@ -342,7 +342,6 @@ export function Onboarding({ step, onStep }: { step: number; onStep: (step: numb
   const tier = useApp((s) => s.license.tier);
   const accountReady = customer.name.trim().length > 0 && EMAIL.test(customer.email);
   const [showTuning, setShowTuning] = useState(false);
-  const [showAccess, setShowAccess] = useState(false);
   const name = assistant.name.trim() || "Trinity";
 
   const back = () => onStep(Math.max(1, step - 1));
@@ -383,41 +382,25 @@ export function Onboarding({ step, onStep }: { step: number; onStep: (step: numb
               )}
             </p>
             <div className="mt-10 grid w-full max-w-xs gap-3">
-              {showAccess ? (
-                <>
-                  <LiveAccess
-                    onAuthenticated={async () => {
-                      if (!(await connectLive())) throw new Error("authentication_required");
-                    }}
-                  />
-                  <Button variant="ghost" onClick={() => setShowAccess(false)}>
-                    {t("Back")}
-                  </Button>
-                </>
-              ) : (
-                <>
-                  <Button size="lg" onClick={() => setShowAccess(true)}>
-                    {t("Activate or sign in")}
-                  </Button>
-                  <Button
-                    size="lg"
-                    variant="ghost"
-                    onClick={() => {
-                      services.analytics.track("onboarding_started");
-                      onStep(2);
-                    }}
-                  >
-                    {t("Explore the demonstration")}
-                  </Button>
-                </>
-              )}
+              <LiveAccess
+                onAuthenticated={async () => {
+                  if (!(await connectLive())) throw new Error("authentication_required");
+                }}
+              />
             </div>
           </main>
-          <footer className="pb-safe">
-            <p className="pb-5 text-center text-xs leading-relaxed text-muted-foreground">
-              {t(
-                "Already purchased? Activate your secure workspace. The optional demonstration uses simulated data.",
-              )}
+          <footer className="pb-safe grid justify-items-center gap-2 pb-5">
+            <Button
+              variant="link"
+              onClick={() => {
+                services.analytics.track("onboarding_started");
+                onStep(2);
+              }}
+            >
+              {t("Explore the demonstration")}
+            </Button>
+            <p className="text-center text-xs leading-relaxed text-muted-foreground">
+              {t("The demonstration uses simulated data.")}
             </p>
           </footer>
         </div>
