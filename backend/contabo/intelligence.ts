@@ -49,7 +49,10 @@ export async function intelligence(
       runs,
       managedCreditsEnabled: false,
       credits: await readCredits(db, who),
-      creditPackTestAvailable: Bun.env["TRINITY_CREDIT_PACK_TEST_ENABLED"] === "true",
+      // Subscription mode refuses one-time checkout, so the button must not be offered.
+      creditPackTestAvailable:
+        Bun.env["TRINITY_CREDIT_PACK_TEST_ENABLED"] === "true" &&
+        Bun.env["TRINITY_RECURRING_TEST_ENABLED"] !== "true",
     });
   }
   if (path !== "/v1/intelligence/chat" || req.method !== "POST") return json("not_found", 404);
