@@ -58,6 +58,11 @@ public final class MainActivity extends Activity {
     private Button enablePushButton, disablePushButton;
     private static final int NOTIFICATION_REQUEST = 402;
     private String conversationId;
+    private Uri pendingDocument;
+    private String documentText = "";
+    private TextView documentStatus;
+    private Button chooseDocumentButton, reviewDocumentButton, removeDocumentButton;
+    private static final int DOCUMENT_REQUEST = 403;
     private Button dictateButton, stopVoiceButton;
     private SpeechRecognizer recognizer;
     private TextToSpeech tts;
@@ -147,7 +152,7 @@ public final class MainActivity extends Activity {
         chatsButton = button("Load recent conversations", this::listChats);
         chatPanel.addView(chatsButton);
         newChatButton = button("New conversation", () -> {
-            stopVoice();
+            stopVoice(); documentText = "";
             conversationId = java.util.UUID.randomUUID().toString();
             chatTurns.removeAllViews(); prompt.setText(""); status.setText("New personal conversation");
             updateControls();
@@ -163,6 +168,12 @@ public final class MainActivity extends Activity {
         prompt.setSaveEnabled(false); prompt.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         prompt.setFilters(new android.text.InputFilter[] { new android.text.InputFilter.LengthFilter(6000) });
         chatPanel.addView(prompt);
+        chooseDocumentButton = button("Choose a text file", this::chooseDocument);
+        reviewDocumentButton = button("Review selected text", this::reviewDocument);
+        removeDocumentButton = button("Remove selected text", () -> { clearDocument(); updateControls(); });
+        documentStatus = label("No document attached", 12);
+        chatPanel.addView(chooseDocumentButton); chatPanel.addView(reviewDocumentButton);
+        chatPanel.addView(removeDocumentButton); chatPanel.addView(documentStatus);
         dictateButton = button("Dictate on this device", () -> confirm("Use on-device speech recognition?",
             "The microphone is used only during this dictation. Review the resulting text before sending it to JARVIS.", this::dictate));
         chatPanel.addView(dictateButton);
@@ -336,6 +347,7 @@ public final class MainActivity extends Activity {
     }
     private void clearChat() {
         stopVoice();
+        clearDocument();
         conversationId = null;
         if (chatList != null) chatList.removeAllViews();
         if (chatTurns != null) chatTurns.removeAllViews();
@@ -465,7 +477,7 @@ public final class MainActivity extends Activity {
     }
     private void openChat(String id) {
         if (!chatReady() || !chatId(id)) return;
-        stopVoice();
+        stopVoice(); documentText = "";
         try {
             call(origin, "chat/detail", body(credential).put("conversationId", id), result -> {
                 showConversation(id, result);
@@ -495,21 +507,91 @@ public final class MainActivity extends Activity {
         conversationId = id;
         status.setText("Conversation synchronized");
     }
+    private void clearDocument() {
+        pendingDocument = null; documentText = "";
+        if (documentStatus != null) documentStatus.setText("No document attached");
+    }
+    private void chooseDocument() {
+        if (!chatReady()) return;
+        clearDocument(); stopVoice();
+        try {
+            Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*")
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .putExtra(Intent.EXTRA_MIME_TYPES, new String[] { "text/plain", "text/markdown", "text/csv", "application/json" })
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivityForResult(picker, DOCUMENT_REQUEST);
+        } catch (Exception e) { status.setText("File picker unavailable."); }
+    }
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != DOCUMENT_REQUEST || resultCode != RESULT_OK || data == null) return;
+        Uri selected = data.getData();
+        if (selected == null || !"content".equals(selected.getScheme())) return;
+        pendingDocument = selected; documentText = "";
+        status.setText("File selected. Unlock if needed, then review the selected text.");
+        updateControls();
+    }
+    private void reviewDocument() {
+        if (!chatReady() || pendingDocument == null) return;
+        final Uri selected = pendingDocument;
+        final int started = generation;
+        busy = true; updateControls();
+        network.execute(() -> {
+            String decoded = null;
+            try (InputStream stream = getContentResolver().openInputStream(selected);
+                 ByteArrayOutputStream bytes = new ByteArrayOutputStream()) {
+                if (stream == null) throw new IllegalArgumentException();
+                byte[] buffer = new byte[4096]; int n;
+                while ((n = stream.read(buffer)) != -1) {
+                    if (bytes.size() + n > 24000) throw new IllegalArgumentException();
+                    bytes.write(buffer, 0, n);
+                }
+                String text = StandardCharsets.UTF_8.newDecoder()
+                    .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+                    .decode(java.nio.ByteBuffer.wrap(bytes.toByteArray())).toString();
+                if (text.isEmpty() || text.length() > 8000) throw new IllegalArgumentException();
+                for (int i = 0; i < text.length(); i++) {
+                    char ch = text.charAt(i);
+                    if ((ch < 32 && ch != '\t' && ch != '\n' && ch != '\r') ||
+                        (ch >= 127 && ch <= 159) || (ch >= 0x202a && ch <= 0x202e) ||
+                        (ch >= 0x2066 && ch <= 0x2069)) throw new IllegalArgumentException();
+                }
+                decoded = text;
+            } catch (Exception ignored) { }
+            final String reviewed = decoded;
+            handler.post(() -> {
+                if (destroyed) return;
+                busy = false; updateControls();
+                if (!visible || started != generation || !chatReady() || !selected.equals(pendingDocument)) return;
+                if (reviewed == null) {
+                    clearDocument(); status.setText("Select valid UTF-8 text up to 8,000 characters / 24 KB."); updateControls(); return;
+                }
+                confirm("Attach this exact text?", reviewed + "\n\nOnly sent when you approve your next message. The AI provider may process it, and its answer may quote it.", () -> {
+                    if (!chatReady() || started != generation || !selected.equals(pendingDocument)) return;
+                    documentText = reviewed; pendingDocument = null; updateControls();
+                });
+            });
+        });
+    }
     private void reviewChat() {
         if (!chatReady() || !chatId(conversationId)) return;
         String text = prompt.getText().toString().trim();
         if (text.isEmpty() || text.length() > 6000) return;
-        confirm("Send to your AI workspace?", text + "\n\nThis may use your configured AI budget.", () -> sendChat(text));
+        final String reviewedDocument = documentText;
+        String attachment = reviewedDocument.isEmpty() ? "" : "\n\nAttached reviewed text: " + reviewedDocument.length() + " characters.";
+        confirm("Send to your AI workspace?", text + attachment + "\n\nThis may use your configured AI budget.", () -> sendChat(text, reviewedDocument));
     }
-    private void sendChat(String text) {
-        if (!chatReady() || !chatId(conversationId)) return;
+    private void sendChat(String text, String reviewedDocument) {
+        if (!chatReady() || !chatId(conversationId) || !reviewedDocument.equals(documentText)) return;
         String id = conversationId;
         try {
             JSONObject data = body(credential).put("conversationId", id)
                 .put("requestId", java.util.UUID.randomUUID().toString()).put("prompt", text);
+            if (!reviewedDocument.isEmpty()) data.put("documentText", reviewedDocument).put("documentConsent", true);
             status.setText("Sending once. If interrupted, refresh history before trying again.");
             // The draft stays until the server confirms, so a failed send loses no typing.
-            call(origin, "chat/send", data, result -> { showConversation(id, result); prompt.setText(""); }, null);
+            call(origin, "chat/send", data, result -> { showConversation(id, result); prompt.setText(""); clearDocument(); }, null);
         } catch (Exception e) { status.setText("Message unavailable. Refresh before retrying."); }
     }
     private boolean firebaseConfigured() {
@@ -636,6 +718,10 @@ public final class MainActivity extends Activity {
         chatsButton.setEnabled(!busy && !listening && chatReady()); newChatButton.setEnabled(!busy && !listening && chatReady());
         refreshChatButton.setEnabled(!busy && !listening && chatReady() && chatId(conversationId));
         sendChatButton.setEnabled(!busy && !listening && chatReady() && chatId(conversationId)); prompt.setEnabled(!busy && !listening && chatReady());
+        chooseDocumentButton.setEnabled(!busy && !listening && chatReady());
+        reviewDocumentButton.setEnabled(!busy && !listening && chatReady() && pendingDocument != null);
+        removeDocumentButton.setEnabled(!busy && chatReady() && (pendingDocument != null || !documentText.isEmpty()));
+        documentStatus.setText(!documentText.isEmpty() ? "Reviewed text attached: " + documentText.length() + " characters" : pendingDocument != null ? "File selected; review before attaching" : "No document attached");
         dictateButton.setEnabled(!busy && !listening && chatReady() && chatId(conversationId) && offlineSpeechAvailable());
         stopVoiceButton.setEnabled(chatReady());
     }

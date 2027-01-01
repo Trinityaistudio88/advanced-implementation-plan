@@ -1056,8 +1056,10 @@ test("native personal chat requires two explicit grants and never grants account
     await db`INSERT INTO sessions(hash,customer_id,expires_at) VALUES(${crypto.randomUUID().replaceAll("-", "").repeat(2)},${a.customer_id},now()+interval '1 hour') RETURNING id`;
   const owner = { ...a, session_id: session.id };
   let calls = 0;
-  const infer = async () => {
+  let documentSeen = "";
+  const infer = async (_db: SQL, req: Request) => {
     calls++;
+    documentSeen = (await req.json()).documentText;
     return Response.json({ text: "Native synchronized answer" });
   };
   const client = async (suffix: string, body: object) =>
@@ -1103,12 +1105,23 @@ test("native personal chat requires two explicit grants and never grants account
     prompt: "Native hello",
   };
   expect((await client("chat/send", { ...input, scope: "business" })).status).toBe(403);
-  expect((await client("chat/send", input)).status).toBe(200);
+  const documentText = "Reviewed private document context";
+  expect((await client("chat/send", { ...input, documentText })).status).toBe(400);
+  expect(
+    (await client("chat/send", { ...input, documentText: "x".repeat(8001), documentConsent: true }))
+      .status,
+  ).toBe(400);
+  expect(
+    (await client("chat/send", { ...input, documentText, documentConsent: true })).status,
+  ).toBe(200);
+  expect(documentSeen).toBe(documentText);
   expect((await client("chat/send", input)).status).toBe(409);
   expect(calls).toBe(1);
   const webPath = "/v1/conversations?id=" + conversationId + "&scope=personal";
   const webRead = (await conversations(db, request(webPath), a, "/v1/conversations"))!;
-  expect((await webRead.json()).conversation.turns[0].answer).toBe("Native synchronized answer");
+  const readBack = await webRead.json();
+  expect(readBack.conversation.turns[0].answer).toBe("Native synchronized answer");
+  expect(JSON.stringify(readBack)).not.toContain(documentText);
   const otherRead = (await conversations(db, request(webPath), b, "/v1/conversations"))!;
   expect(otherRead.status).toBe(404);
   const businessId = crypto.randomUUID();

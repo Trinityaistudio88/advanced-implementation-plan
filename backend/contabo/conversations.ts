@@ -1,4 +1,5 @@
 import type { SQL } from "bun";
+import { validDocumentContext } from "../../src/domain/document-context";
 import { scoped } from "./gateway";
 import { intelligence } from "./intelligence";
 import type { OperationIdentity } from "./operations";
@@ -85,6 +86,13 @@ export async function conversations(
     prompt.length > 6000
   )
     return json("invalid_prompt", 400);
+  // Only an explicitly reviewed native attachment may enter the existing untrusted context path.
+  const documentText = input?.documentText ?? "";
+  if (
+    !validDocumentContext(documentText) ||
+    (documentText && (!nativeAccess || input.documentConsent !== true))
+  )
+    return json("invalid_document", 400);
   const reserved = await scoped(db, who, async (tx) => {
     const w = await lockWorkspace(tx, who);
     if (!w?.tier || w.paused || !scopeAllowed(w.tier, scope))
@@ -125,7 +133,7 @@ export async function conversations(
       db,
       new Request("https://internal.invalid/v1/intelligence/chat", {
         method: "POST",
-        body: JSON.stringify({ requestId, prompt, history: reserved.history }),
+        body: JSON.stringify({ requestId, prompt, history: reserved.history, documentText }),
       }),
       who,
       "/v1/intelligence/chat",
