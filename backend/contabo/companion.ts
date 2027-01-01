@@ -13,6 +13,7 @@ import {
   scrubNativePush,
 } from "./native-push";
 import { intelligence } from "./intelligence";
+import { personalBrief, briefNotification } from "./personal-brief";
 
 const uuid = (v: unknown): v is string =>
   typeof v === "string" &&
@@ -81,7 +82,7 @@ export async function companion(db: SQL, req: Request, who: OperationIdentity, p
     await scrubCompanion(tx);
     if (path === "/v1/companion/owner" && req.method === "GET") {
       const devices =
-        await tx`SELECT d.id,d.label,d.platform,d.paired_at,d.last_seen_at,d.revoked_at,d.expires_at,d.chat_access,
+        await tx`SELECT d.id,d.label,d.platform,d.paired_at,d.last_seen_at,d.revoked_at,d.expires_at,d.chat_access,d.brief_access,
         (d.revoked_at IS NULL AND d.expires_at>now() AND s.revoked_at IS NULL AND s.expires_at>now()) AS active
         FROM companion_devices d JOIN sessions s ON s.id=d.session_id ORDER BY d.created_at DESC LIMIT 50`;
       const requests =
@@ -131,8 +132,8 @@ export async function companion(db: SQL, req: Request, who: OperationIdentity, p
       const value = secret(),
         hashed = await hashActivationToken(value);
       const [d] =
-        await tx`INSERT INTO companion_devices(customer_id,workspace_id,session_id,label,credential_hash,expires_at,chat_access)
-        VALUES(${who.customer_id},${who.workspace_id},${who.session_id},${label},${hashed},now()+interval '5 minutes',${body.chatConsent === true}) RETURNING id,expires_at`;
+        await tx`INSERT INTO companion_devices(customer_id,workspace_id,session_id,label,credential_hash,expires_at,chat_access,brief_access)
+        VALUES(${who.customer_id},${who.workspace_id},${who.session_id},${label},${hashed},now()+interval '5 minutes',${body.chatConsent === true},${body.briefConsent === true && ["pro", "omni"].includes(w.tier)}) RETURNING id,expires_at`;
       return json("pairing_created", 201, {
         pairingCode: token(who, d.id, value),
         expiresAt: d.expires_at,
@@ -199,6 +200,7 @@ export async function companionClient(
     ![
       "/v1/companion/client/pair",
       "/v1/companion/client/poll",
+      "/v1/companion/client/brief",
       "/v1/companion/client/decide",
       "/v1/companion/client/disconnect",
       "/v1/companion/client/push/register",
@@ -282,7 +284,7 @@ export async function companionClient(
     }
     if (!w.tier || w.paused) return json("not_authorized", 403);
     const [d] =
-      await tx`SELECT d.id,d.paired_at,d.chat_access,d.platform,d.push_ciphertext FROM companion_devices d JOIN sessions s ON s.id=d.session_id
+      await tx`SELECT d.id,d.paired_at,d.chat_access,d.brief_access,d.platform,d.push_ciphertext FROM companion_devices d JOIN sessions s ON s.id=d.session_id
       WHERE d.id=${id} AND d.credential_hash=${hash} AND d.revoked_at IS NULL AND d.expires_at>now()
       AND s.revoked_at IS NULL AND s.expires_at>now() FOR SHARE OF s`;
     if (!d) return json("invalid_credential", 401);
@@ -300,17 +302,33 @@ export async function companionClient(
       const [r] =
         await tx`UPDATE companion_devices SET credential_hash=${hashed},platform=${body.platform},paired_at=now(),
         expires_at=now()+interval '24 hours',last_seen_at=now(),
-        chat_access=chat_access AND ${body.nativeChatConsent === true && ["android-native", "ios-native"].includes(body.platform)}
-        WHERE id=${id} AND paired_at IS NULL RETURNING expires_at,chat_access`;
+        chat_access=chat_access AND ${body.nativeChatConsent === true && ["android-native", "ios-native"].includes(body.platform)},
+        brief_access=brief_access AND ${body.nativeBriefConsent === true && ["android-native", "ios-native"].includes(body.platform) && ["pro", "omni"].includes(w.tier)}
+        WHERE id=${id} AND paired_at IS NULL RETURNING expires_at,chat_access,brief_access`;
       return r
         ? json("paired", 200, {
             credential: token(who, id, value),
             expiresAt: r.expires_at,
             chatEnabled: r.chat_access,
+            briefEnabled: r.brief_access,
           })
         : json("invalid_pairing", 409);
     }
     if (!d.paired_at) return json("invalid_credential", 401);
+    const briefEnabled =
+      d.brief_access &&
+      ["android-native", "ios-native"].includes(d.platform) &&
+      ["pro", "omni"].includes(w.tier);
+    if (path.endsWith("/brief")) {
+      if (!briefEnabled || (body.scope !== undefined && body.scope !== "personal"))
+        return json("not_authorized", 403);
+      const brief = await personalBrief(tx);
+      return json("ok", 200, {
+        generatedAt: brief.generatedAt,
+        counts: brief.counts,
+        summary: briefNotification(brief),
+      });
+    }
     if (path.endsWith("/push/register")) {
       if (d.platform !== "android-native" || body.consent !== true)
         return json("not_authorized", 403);
@@ -327,6 +345,7 @@ export async function companionClient(
       return json("ok", 200, {
         requests,
         chatEnabled: d.chat_access,
+        briefEnabled,
         pushAvailable: !!pushConfig && d.platform === "android-native",
         pushRegistered: !!d.push_ciphertext,
       });

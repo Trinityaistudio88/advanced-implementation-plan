@@ -49,7 +49,11 @@ public final class MainActivity extends Activity {
     private boolean validating;
     private int generation;
     private TextView status;
-    private CheckBox nativeChatConsent;
+    private CheckBox nativeChatConsent, nativeBriefConsent;
+    private LinearLayout briefPanel;
+    private Button loadBriefButton;
+    private TextView briefText;
+    private boolean briefEnabled;
     private LinearLayout chatPanel, chatList, chatTurns;
     private EditText prompt;
     private Button chatsButton, newChatButton, refreshChatButton, sendChatButton;
@@ -110,6 +114,10 @@ public final class MainActivity extends Activity {
         nativeChatConsent.setText("Allow this phone to read and send personal AI chats if the workspace owner also approved it");
         nativeChatConsent.setTextColor(Color.WHITE); nativeChatConsent.setSaveEnabled(false);
         root.addView(nativeChatConsent);
+        nativeBriefConsent = new CheckBox(this);
+        nativeBriefConsent.setText("Allow this phone to read personal tasks and pending approvals if the workspace owner also approved it");
+        nativeBriefConsent.setTextColor(Color.WHITE); nativeBriefConsent.setSaveEnabled(false);
+        root.addView(nativeBriefConsent);
         pairButton = button("Review and pair", () -> confirm("Pair device",
             "Allow this device to receive note and link requests from the workspace you enter?",
             this::pair));
@@ -145,6 +153,14 @@ public final class MainActivity extends Activity {
         accepted = new LinearLayout(this);
         accepted.setOrientation(LinearLayout.VERTICAL);
         root.addView(accepted);
+        briefPanel = new LinearLayout(this);
+        briefPanel.setOrientation(LinearLayout.VERTICAL);
+        briefPanel.addView(label("Personal briefing", 22));
+        loadBriefButton = button("Load personal briefing", this::loadBrief);
+        briefPanel.addView(loadBriefButton);
+        briefText = label("", 16); briefText.setSaveEnabled(false);
+        briefPanel.addView(briefText);
+        root.addView(briefPanel);
         chatPanel = new LinearLayout(this);
         chatPanel.setOrientation(LinearLayout.VERTICAL);
         chatPanel.addView(label("Personal AI conversations", 22));
@@ -265,7 +281,7 @@ public final class MainActivity extends Activity {
                         // good, so only an invalid credential erases it. The next poll enforces revocation.
                         boolean chat = operation.startsWith("chat/");
                         int http = error instanceof ApiError ? ((ApiError)error).http : 0;
-                        if (!chat) requests.removeAllViews();
+                        if (!chat) { requests.removeAllViews(); briefText.setText(""); }
                         if (http == 401 || (http == 403 && !chat)) clearDevice();
                         if (validating) lockDevice();
                         status.setText(chat ? "Chat request unavailable. Refresh history before trying again."
@@ -283,12 +299,14 @@ public final class MainActivity extends Activity {
             if (token.length() > 180 || token.isEmpty()) throw new IllegalArgumentException();
             code.setText("");
             JSONObject data = body(token).put("platform", "android-native").put("consent", true)
-                .put("nativeChatConsent", nativeChatConsent.isChecked());
+                .put("nativeChatConsent", nativeChatConsent.isChecked())
+                .put("nativeBriefConsent", nativeBriefConsent.isChecked());
             call(base, "pair", data, result -> {
                 String next = result.getString("credential");
                 if (next.isEmpty() || next.length() > 180) throw new IllegalArgumentException();
                 credential = next; origin = base;
                 chatEnabled = result.optBoolean("chatEnabled", false); nativeChatConsent.setChecked(false);
+                briefEnabled = result.optBoolean("briefEnabled", false); nativeBriefConsent.setChecked(false);
                 status.setText("Paired. Credentials remain in memory only.");
             }, null);
         } catch (Exception e) { status.setText("Enter the exact trusted HTTPS origin and pairing code."); }
@@ -300,6 +318,8 @@ public final class MainActivity extends Activity {
             JSONArray items = result.getJSONArray("requests");
             validating = false;
             chatEnabled = result.optBoolean("chatEnabled", false);
+            briefEnabled = result.optBoolean("briefEnabled", false);
+            if (!briefEnabled) briefText.setText("");
             pushAvailable = result.optBoolean("pushAvailable", false);
             pushRegistered = result.optBoolean("pushRegistered", false);
             if (!chatEnabled) clearChat();
@@ -316,6 +336,17 @@ public final class MainActivity extends Activity {
                 requests.addView(button("Decline", () -> decide(id, kind, text, false)));
             }
             status.setText(items.length() == 0 ? "No pending requests" : "Review requests below");
+        }, null);
+    }
+    private boolean briefReady() { return visible && credential != null && briefEnabled && !validating; }
+    private void loadBrief() {
+        if (!briefReady()) return;
+        briefText.setText("");
+        call(origin, "brief", body(credential), result -> {
+            if (!briefReady()) return;
+            String summary = result.getString("summary");
+            if (summary.length() > 16000) throw new IllegalArgumentException("brief_limit");
+            briefText.setText(summary);
         }, null);
     }
     private void decide(String id, String kind, String reviewed, boolean accept) {
@@ -655,6 +686,7 @@ public final class MainActivity extends Activity {
         validating = false;
         credential = null; origin = null; code.setText(""); requests.removeAllViews();
         chatEnabled = false; clearChat();
+        briefEnabled = false; briefText.setText("");
         pushAvailable = false; pushRegistered = false;
         // The server has erased accepted content, so a lock hides it instead of discarding it.
         accepted.setVisibility(View.GONE);
@@ -705,6 +737,9 @@ public final class MainActivity extends Activity {
         boolean saved = vault.has();
         pairButton.setEnabled(!busy && credential == null && !saved);
         nativeChatConsent.setEnabled(!busy && credential == null && !saved);
+        nativeBriefConsent.setEnabled(!busy && credential == null && !saved);
+        briefPanel.setVisibility(briefReady() ? View.VISIBLE : View.GONE);
+        loadBriefButton.setEnabled(!busy && briefReady());
         originField.setEnabled(!busy && credential == null && !saved); code.setEnabled(!busy && credential == null && !saved);
         pollButton.setEnabled(!busy && credential != null && !validating);
         disconnectButton.setEnabled(!busy && credential != null && !validating);
@@ -733,7 +768,10 @@ public final class MainActivity extends Activity {
     @Override protected void onStop() {
         visible = false; handler.removeCallbacks(tick);
         if (vault.has() && credential != null) lockDevice();
-        else if (chatEnabled) { generation++; chatEnabled = false; clearChat(); updateControls(); }
+        else if (chatEnabled || briefEnabled) {
+            generation++; chatEnabled = false; clearChat();
+            briefEnabled = false; briefText.setText(""); updateControls();
+        }
         super.onStop();
     }
     @Override protected void onDestroy() {

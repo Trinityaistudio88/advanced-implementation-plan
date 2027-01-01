@@ -8,6 +8,7 @@ export type CompanionDevice = {
   last_seen_at: string | null;
   active: boolean;
   chat_access?: boolean;
+  brief_access?: boolean;
   revoked_at: string | null;
   expires_at: string;
 };
@@ -29,8 +30,12 @@ export type IncomingRequest = {
 export const companionService = {
   list: (): Promise<{ devices: CompanionDevice[]; requests: CompanionRequest[] }> =>
     callApi("companion/owner"),
-  pair: (label: string, chatConsent = false): Promise<{ pairingCode: string; expiresAt: string }> =>
-    callApi("companion/owner/pair", { label, consent: true, chatConsent }),
+  pair: (
+    label: string,
+    chatConsent = false,
+    briefConsent = false,
+  ): Promise<{ pairingCode: string; expiresAt: string }> =>
+    callApi("companion/owner/pair", { label, consent: true, chatConsent, briefConsent }),
   revoke: (id: string) => callApi("companion/owner/revoke", { id }),
   cancel: (id: string) => callApi("companion/owner/cancel", { id }),
   emergencyStop: (): Promise<{ revoked: number; cancelled: number }> =>

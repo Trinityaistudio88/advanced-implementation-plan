@@ -1165,3 +1165,92 @@ test("native personal chat requires two explicit grants and never grants account
   expect(JSON.stringify(await response.json())).not.toContain("Completed in flight");
   expect((await client("chat/list", { credential })).status).toBe(403);
 });
+
+test("native briefing is read-only, independently granted, personal-only and revoked", async () => {
+  const a = await fixture(),
+    b = await fixture(),
+    basic = await fixture("essential");
+  const pair = async (
+    who: typeof a,
+    ownerGrant: boolean,
+    localGrant: boolean,
+    platform = "android-native",
+  ) => {
+    const [session] =
+      await db`INSERT INTO sessions(hash,customer_id,expires_at) VALUES(${crypto.randomUUID().replaceAll("-", "").repeat(2)},${who.customer_id},now()+interval '1 hour') RETURNING id`;
+    const owner = { ...who, session_id: session.id };
+    const path = "/v1/companion/owner/pair";
+    const created = (await companion(
+      db,
+      request(path, { label: "Brief device", consent: true, briefConsent: ownerGrant }),
+      owner,
+      path,
+    ))!;
+    expect(created.status).toBe(201);
+    const { pairingCode } = await created.json();
+    const connected = await client("pair", {
+      credential: pairingCode,
+      platform,
+      consent: true,
+      nativeBriefConsent: localGrant,
+    });
+    expect(connected.status).toBe(200);
+    return { ...(await connected.json()), owner, session };
+  };
+  const client = async (suffix: string, body: object) =>
+    (await companionClient(
+      db,
+      request("/v1/companion/client/" + suffix, body),
+      "/v1/companion/client/" + suffix,
+    ))!;
+  const create = async (who: typeof a, scope: string, title: string) => {
+    const { plan } = await (
+      await op(who, "/plan", {
+        requestId: crypto.randomUUID(),
+        command: "Task: " + title,
+        scope,
+        dueAt: new Date(Date.now() - 3600000).toISOString(),
+      })
+    ).json();
+    expect((await op(who, "/decision", { id: plan.id, approve: true })).status).toBe(200);
+  };
+  await create(a, "personal", "Native briefing task");
+  await create(a, "business", "Hidden business task");
+  await create(b, "personal", "Hidden tenant task");
+  const denied = [
+    await pair(a, false, true),
+    await pair(a, true, false),
+    await pair(a, true, true, "mobile-web"),
+    await pair(basic, true, true),
+  ];
+  for (const device of denied) {
+    expect(device.briefEnabled).toBe(false);
+    expect((await client("brief", { credential: device.credential })).status).toBe(403);
+  }
+  const { credential, session, briefEnabled, chatEnabled } = await pair(a, true, true);
+  expect(briefEnabled).toBe(true);
+  expect(chatEnabled).toBe(false);
+  expect((await client("chat/list", { credential })).status).toBe(403);
+  expect((await client("brief", { credential, scope: "business" })).status).toBe(403);
+  const response = await client("brief", { credential });
+  expect(response.status).toBe(200);
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  const brief = await response.json();
+  expect(brief.counts.overdue).toBe(1);
+  expect(brief.summary).toContain("Native briefing task");
+  expect(brief.summary).not.toContain("Hidden");
+  expect((await (await client("poll", { credential })).json()).briefEnabled).toBe(true);
+  await db`UPDATE workspaces SET tier='essential' WHERE id=${a.workspace_id}`;
+  expect((await client("brief", { credential })).status).toBe(403);
+  await db`UPDATE workspaces SET tier='pro',paused=true WHERE id=${a.workspace_id}`;
+  expect((await client("brief", { credential })).status).toBe(403);
+  await db`UPDATE workspaces SET paused=false WHERE id=${a.workspace_id}`;
+  await db`UPDATE sessions SET revoked_at=now() WHERE id=${session.id}`;
+  expect((await client("brief", { credential })).status).toBe(401);
+  const next = await pair(a, true, true);
+  const path = "/v1/companion/owner/emergency-stop";
+  expect((await companion(db, request(path, { confirm: true }), next.owner, path))?.status).toBe(
+    200,
+  );
+  expect((await client("brief", { credential: next.credential })).status).toBe(401);
+});

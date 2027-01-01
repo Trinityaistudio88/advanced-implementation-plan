@@ -2804,4 +2804,7 @@ export const es: Record<string, string> = {
   "Allow this native device to read and send personal AI conversations. Sending may use your configured AI budget.":
     "Permitir que este dispositivo nativo lea y envíe conversaciones personales de IA. Los envíos pueden consumir el presupuesto de IA configurado.",
   "Personal AI chat authorized": "Chat personal de IA autorizado",
+  "Allow this native device to read your personal briefing (Pro or Omni). No task execution or approvals.":
+    "Permitir que este dispositivo nativo lea tu resumen personal (Pro u Omni). Sin ejecutar tareas ni aprobar acciones.",
+  "Personal briefing authorized": "Resumen personal autorizado",
 };
