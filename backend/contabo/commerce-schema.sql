@@ -26,9 +26,7 @@ GRANT SELECT,INSERT,UPDATE ON activation_deliveries TO trinity_one_app;
 -- NULL means the existing perpetual test ledger; recurring grants always have an expiry.
 ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS license_expires_at timestamptz;
 CREATE OR REPLACE FUNCTION effective_workspace_tier(plan text, expires_at timestamptz)
-RETURNS text LANGUAGE sql STABLE AS $
-  SELECT CASE WHEN expires_at IS NULL OR expires_at>statement_timestamp() THEN plan ELSE NULL END
-$;
+RETURNS text LANGUAGE sql STABLE AS 'SELECT CASE WHEN expires_at IS NULL OR expires_at>statement_timestamp() THEN plan ELSE NULL END';
 CREATE TABLE IF NOT EXISTS recurring_licenses (
   subscription_id text PRIMARY KEY,
   customer_id uuid NOT NULL, workspace_id uuid NOT NULL UNIQUE,
