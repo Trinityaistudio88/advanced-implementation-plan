@@ -243,6 +243,8 @@ export async function companionClient(
             conversationId: body.conversationId,
             requestId: body.requestId,
             prompt: body.prompt,
+            documentText: body.documentText,
+            documentConsent: body.documentConsent,
           }),
         }),
         who,
