@@ -3,6 +3,10 @@
  * src/test/i18n.test.ts fails when an interface string is missing here.
  */
 export const es: Record<string, string> = {
+  "Graphical desktop qualification": "Calificación de escritorio gráfico",
+  "The native desktop candidate adds a floating window, tray controls and an optional global shortcut. It is not a signed customer installer. Use the browser for voice, connections and exports.":
+    "La versión nativa de prueba añade una ventana flotante, controles de bandeja y un atajo global opcional. No es un instalador firmado para clientes. Usa el navegador para voz, conexiones y exportaciones.",
+  "View graphical desktop qualification": "Ver la calificación de escritorio gráfico",
   "Command center": "Centro de mando",
   "Navigate your workspace without leaving the keyboard.":
     "Navega por tu espacio sin dejar el teclado.",
