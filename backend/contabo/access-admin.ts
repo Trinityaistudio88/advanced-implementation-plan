@@ -42,7 +42,9 @@ async function run(): Promise<string> {
   if (!email) return USAGE;
   if (action === "sell" && tier) {
     const done = await keys.grant(email, tier);
-    return done === "granted" ? welcome() : "already has a plan: use upgrade or show";
+    if (done === "granted") return welcome();
+    if (done === "paid_by_processor") return "processor-managed account: reconcile payment";
+    return "already has a plan: use upgrade or show";
   }
   if (action === "upgrade" && tier) {
     const done = await keys.manage(email, tier);

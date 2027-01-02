@@ -131,3 +131,26 @@ test("a hand sale moves up or ends; a processor payment is never touched", async
     VALUES(${paid.customer_id},${paid.workspace_id},'["TRI-PRO"]'::jsonb,'{}'::jsonb,${crypto.randomUUID()},4900,'paid')`;
   expect(await k.manage(paid.email, null)).toBe("paid_by_processor");
 });
+
+test("an expired recurring lease cannot be converted into an indefinite operator grant", async () => {
+  const k = keys();
+  const who = await buyer("pro");
+  await db`UPDATE workspaces SET license_expires_at=now()-interval '1 minute'
+    WHERE id=${who.workspace_id}`;
+  await db`INSERT INTO recurring_licenses(subscription_id,customer_id,workspace_id,stripe_customer_id,state)
+    VALUES(${"sub_" + crypto.randomUUID()},${who.customer_id},${who.workspace_id},'cus_test','inactive')`;
+  expect(await k.grant(who.email, "omni")).toBe("paid_by_processor");
+  expect(await k.issue(who.email)).toBeNull();
+  const [row] = await db`SELECT tier,license_expires_at FROM workspaces WHERE id=${who.workspace_id}`;
+  expect(row.tier).toBe("pro");
+  expect(row.license_expires_at).not.toBeNull();
+});
+
+test("a previously paid account cannot be granted a new permanent plan by hand", async () => {
+  const k = keys();
+  const who = await buyer(null);
+  await db`INSERT INTO checkout_orders(customer_id,workspace_id,skus,price_ids,payment_id,paid_minor,state)
+    VALUES(${who.customer_id},${who.workspace_id},'["TRI-PRO"]'::jsonb,'{}'::jsonb,${crypto.randomUUID()},4900,'paid')`;
+  expect(await k.grant(who.email, "omni")).toBe("paid_by_processor");
+  expect(await k.issue(who.email)).toBeNull();
+});

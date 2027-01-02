@@ -51,6 +51,16 @@ const PLATFORMS: { name: string; options: [string, string, Status][] }[] = [
     ],
   },
   {
+    name: "Windows and macOS",
+    options: [
+      [
+        "Install the web app",
+        "Use your browser’s install menu if offered. The installed web app supports the command center with Ctrl or Command + K. A native graphical desktop app is not yet certified.",
+        "Available",
+      ],
+    ],
+  },
+  {
     name: "Web",
     options: [
       ["Web access", "Open TRINITY ONE in any modern browser. Nothing to install.", "Available"],
