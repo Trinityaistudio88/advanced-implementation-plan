@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "productId": "client-jarvis",
+  "displayName": "JARVIS",
+  "repository": "Trinityaistudio88/advanced-implementation-plan",
+  "commit": "be083e42eebb8226131e7ff8e306f68a48de4e67",
+  "offerVersion": "2026-12-monthly-v1",
+  "locales": [
+    "en",
+    "es"
+  ],
+  "editions": [
+    {
+      "id": "essential-monthly",
+      "amountMinor": 1900,
+      "currency": "USD",
+      "billing": "monthly"
+    },
+    {
+      "id": "pro-monthly",
+      "amountMinor": 4900,
+      "currency": "USD",
+      "billing": "monthly"
+    },
+    {
+      "id": "omni-monthly",
+      "amountMinor": 9900,
+      "currency": "USD",
+      "billing": "monthly"
+    },
+    {
+      "id": "credits-expansion",
+      "amountMinor": 6900,
+      "currency": "USD",
+      "billing": "one-time"
+    }
+  ]
+}
