@@ -28,6 +28,8 @@ import { DemoTag, Pill, StateView, StatusDot } from "@/design-system/ui";
 import { activeScope, inScope } from "@/domain/context";
 import { commandById, type SmartCommand } from "@/domain/commands";
 import { hasFeature } from "@/domain/entitlements";
+import { ForYou } from "@/personalization/ForYou";
+import { OrbStage, Readout } from "@/pulse/OrbStage";
 import { deliverInsights } from "@/domain/insights";
 import { personalize } from "@/domain/personalization";
 import { formatRelative, useI18n } from "@/i18n";
@@ -248,7 +250,7 @@ function Home() {
   }
 
   return (
-    <div className="mx-auto max-w-4xl">
+    <div className="mx-auto max-w-4xl xl:max-w-none">
       <section className="flex flex-col items-center text-center">
         {!live && (
           <div className="mb-1">
@@ -261,7 +263,16 @@ function Home() {
             </button>
           </div>
         )}
-        <TrinityPulse className="-my-3 w-76 max-w-[80vw] sm:-my-6 sm:w-[26rem]" />
+        <OrbStage
+          {...(live
+            ? {}
+            : {
+                left: <Readout label={t("Waiting for you")} value={pending} />,
+                right: <Readout label={t("Suggestions")} value={topInsights.length} />,
+              })}
+        >
+          <TrinityPulse className="-my-3 w-76 max-w-[80vw] sm:-my-6 sm:w-[26rem]" />
+        </OrbStage>
         <h1 className="font-display relative -mt-5 text-[2.375rem] text-balance sm:-mt-8 sm:text-6xl">
           {greeting}
         </h1>
@@ -287,6 +298,8 @@ function Home() {
           </p>
         ) : null}
       </div>
+
+      <ForYou busy={busy} onAsk={(text) => void send(text)} />
 
       {live ? (
         <section

@@ -213,7 +213,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
         <main
           id="main"
-          className="mx-auto w-full max-w-5xl flex-1 px-5 pb-36 pt-6 sm:px-8 lg:pb-16 lg:pt-4"
+          className="mx-auto w-full max-w-5xl flex-1 xl:max-w-6xl px-5 pb-36 pt-6 sm:px-8 lg:pb-16 lg:pt-4"
         >
           {children}
         </main>
@@ -252,6 +252,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       </div>
 
       <HandsFree />
+      <div aria-hidden className="ambient" />
 
       {/* Mobile secondary navigation */}
       <Sheet open={menuOpen} onOpenChange={setMenu}>

@@ -77,6 +77,8 @@ export interface CustomerPreferences {
   motion: "system" | "reduced" | "full";
   /** Objective ids from src/domain/personalization.ts. */
   objectives: string[];
+  /** Parts of life the customer chose; see src/domain/life.ts. */
+  lifeAreas?: string[];
   /** Simple settings by default; advanced ones are shown only on request. */
   settingsLevel: "simple" | "advanced";
   autonomy: AutonomyMode;

@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from "react";
+import * as Dialog from "@radix-ui/react-dialog";
 import { Mic, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { activeScope, inScope } from "@/domain/context";
 import { isBriefRequest, isStopRequest, spokenBrief, wakeCommand } from "@/domain/handsfree";
 import { useI18n } from "@/i18n";
+import { OrbStage } from "@/pulse/OrbStage";
+import { TrinityPulse } from "@/pulse/TrinityPulse";
 import {
   createRecognition,
   recognitionAvailable,
@@ -24,6 +27,7 @@ export function HandsFree() {
   const [open, setOpen] = useState(false);
   const [phase, setPhase] = useState<Phase>("off");
   const [note, setNote] = useState("");
+  const [caption, setCaption] = useState({ you: "", trinity: "" });
   const approvals = useApp((s) => s.approvals.filter((a) => a.status === "pending").length);
   const seenApprovals = useRef(approvals);
   // Bumped on every stop or interruption, so anything still in flight is ignored.
@@ -36,6 +40,7 @@ export function HandsFree() {
     recognition.current?.abort();
     recognition.current = null;
     silence();
+    services.assistant.setPulse("idle");
   }
   function stop(reason = "") {
     halt();
@@ -45,6 +50,7 @@ export function HandsFree() {
   function say(text: string, then: () => void) {
     const id = session.current;
     setPhase("speaking");
+    setCaption((c) => ({ ...c, trinity: text }));
     speak(text, language, () => id === session.current && then());
   }
 
@@ -91,6 +97,7 @@ export function HandsFree() {
         window.setTimeout(() => id === session.current && listen(), 400);
         return;
       }
+      if (command) setCaption({ you: command, trinity: "" });
       if (command === "") return say(t("Yes?"), () => listen(true));
       if (isStopRequest(command)) return stop();
       if (isBriefRequest(command)) return say(brief(), () => listen());
@@ -122,6 +129,14 @@ export function HandsFree() {
     };
   }, []);
 
+  // The orb shows what hands-free is doing.
+  useEffect(() => {
+    if (phase === "off") return;
+    services.assistant.setPulse(
+      phase === "speaking" ? "speaking" : phase === "thinking" ? "processing" : "listening",
+    );
+  }, [phase]);
+
   // Speaks up on its own when something new needs a decision. It never approves by voice.
   useEffect(() => {
     const added = approvals > seenApprovals.current;
@@ -130,6 +145,14 @@ export function HandsFree() {
     halt();
     say(t("Something new is waiting for your approval."), () => listen());
   }, [approvals]);
+
+  const [clock, setClock] = useState(() => new Date());
+  useEffect(() => {
+    if (phase === "off") return;
+    setClock(new Date());
+    const timer = window.setInterval(() => setClock(new Date()), 15_000);
+    return () => window.clearInterval(timer);
+  }, [phase]);
 
   if (!available) return null;
   const labels: Record<Phase, string> = {
@@ -161,24 +184,53 @@ export function HandsFree() {
           {note && <p role="status">{note}</p>}
         </div>
       )}
-      {phase !== "off" && (
-        <p role="status" className="rounded-full border bg-popover px-3 py-2 text-xs shadow-float">
-          {labels[phase]}
-        </p>
-      )}
       <Button
         size="icon"
-        className="size-12 rounded-full shadow-float"
-        aria-label={phase === "off" ? t("Hands-free voice") : t("Stop hands-free")}
+        className="size-14 rounded-full shadow-float"
+        aria-label={t("Hands-free voice")}
         aria-expanded={open}
-        onClick={() => {
-          if (phase === "off") return setOpen((v) => !v);
+        onClick={() => setOpen((v) => !v)}
+      >
+        <Mic aria-hidden />
+      </Button>
+      <Dialog.Root
+        open={phase !== "off"}
+        onOpenChange={(next) => {
+          if (next) return;
           stop();
           setOpen(false);
         }}
       >
-        {phase === "off" ? <Mic aria-hidden /> : <Square aria-hidden />}
-      </Button>
+        <Dialog.Portal>
+          <Dialog.Content
+            aria-describedby={undefined}
+            className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-6 overflow-y-auto bg-background px-6 py-10 text-center"
+          >
+            <div aria-hidden className="ambient" />
+            <Dialog.Title className="eyebrow">{t("Jarvis mode")}</Dialog.Title>
+            <p className="font-display text-5xl tabular-nums">
+              {clock.toLocaleTimeString(language, { hour: "numeric", minute: "2-digit" })}
+            </p>
+            <OrbStage>
+              <TrinityPulse className="w-[min(72vw,24rem,42dvh)]" />
+            </OrbStage>
+            <p role="status" className="text-lg font-semibold">
+              {labels[phase]}
+            </p>
+            <div className="grid max-w-xl gap-2" aria-live="polite">
+              {caption.you && <p className="text-sm text-muted-foreground">{caption.you}</p>}
+              {caption.trinity && (
+                <p className="font-editorial line-clamp-6 text-2xl">{caption.trinity}</p>
+              )}
+            </div>
+            <Dialog.Close asChild>
+              <Button variant="outline" className="min-h-12 rounded-full px-6">
+                <Square aria-hidden /> {t("Stop hands-free")}
+              </Button>
+            </Dialog.Close>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
     </div>
   );
 }

@@ -215,4 +215,52 @@ export const SKILL_LIBRARY: readonly LibrarySkill[] = [
     instructions:
       "# Red team\n\n## Steps\n1. Assume the plan failed a year from now and list why.\n2. Rank causes by likelihood and damage.\n3. For the top three give an early warning sign and a fix.\n\n## Output\nA ranked risk table, then the one change to make today.",
   },
+  {
+    name: "habit-coach",
+    tier: "essential",
+    title: { en: "Habit coach", es: "Entrenador de hábitos" },
+    description: {
+      en: "Turns a goal into a small habit you can keep.",
+      es: "Convierte una meta en un hábito pequeño que puedes mantener.",
+    },
+    triggers: ["habit", "hábito", "routine", "rutina"],
+    instructions:
+      "# Habit coach\n\n## Steps\n1. Name the goal and why it matters to the person.\n2. Shrink it to an action of a few minutes tied to something they already do.\n3. Plan for the day it gets missed.\n4. Keep medical, diet and weight advice out; point to a professional for those.\n\n## Output\nThe habit in one sentence, when it happens, and how to track a week.",
+  },
+  {
+    name: "household-planner",
+    tier: "essential",
+    title: { en: "Household planner", es: "Planificador del hogar" },
+    description: {
+      en: "Organizes chores, errands and family dates.",
+      es: "Organiza tareas, recados y fechas de la familia.",
+    },
+    triggers: ["household", "chores", "errands", "casa", "recados"],
+    instructions:
+      "# Household planner\n\n## Steps\n1. List chores, errands and fixed dates from what the person wrote.\n2. Share them out fairly among the people named.\n3. Group errands by place and day.\n\n## Output\nA week table of who does what, then what to buy.",
+  },
+  {
+    name: "budget-check",
+    tier: "essential",
+    title: { en: "Budget check", es: "Revisión de presupuesto" },
+    description: {
+      en: "Shows where this month's money goes.",
+      es: "Muestra a dónde va el dinero este mes.",
+    },
+    triggers: ["budget", "presupuesto", "spending", "gastos"],
+    instructions:
+      "# Budget check\n\n## Steps\n1. Use only figures the person gave; ask for missing income or fixed costs.\n2. Total fixed, flexible and savings, showing the arithmetic.\n3. Name the two largest places to adjust. This is not financial advice.\n\n## Output\nA short table and one action this week.",
+  },
+  {
+    name: "quote-builder",
+    tier: "pro",
+    title: { en: "Quote builder", es: "Generador de cotizaciones" },
+    description: {
+      en: "Writes a clear quote from your prices.",
+      es: "Redacta una cotización clara con tus precios.",
+    },
+    triggers: ["quote", "estimate", "cotización", "presupuesto para cliente"],
+    instructions:
+      "# Quote builder\n\n## Steps\n1. List the items, quantities and prices the person gave. Never invent a price.\n2. Add totals, showing tax only if they gave a rate.\n3. State scope, what is excluded, validity and next step.\n\n## Output\nA ready-to-send quote and a two-line cover message.",
+  },
 ];
