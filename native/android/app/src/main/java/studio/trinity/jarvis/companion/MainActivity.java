@@ -277,14 +277,17 @@ public final class MainActivity extends Activity {
                 if (started != generation) { busy = false; updateControls(); return; }
                 try {
                     if (error != null) {
-                        // A chat can be refused (blocked model, paused workspace) while the pairing is still
-                        // good, so only an invalid credential erases it. The next poll enforces revocation.
+                        // Optional features (chat, briefing, notifications) can be refused while the pairing
+                        // is still good (blocked model, lower plan), so only an invalid credential erases it.
+                        // The next poll enforces revocation.
                         boolean chat = operation.startsWith("chat/");
+                        boolean feature = chat || operation.startsWith("push/") || operation.equals("brief");
                         int http = error instanceof ApiError ? ((ApiError)error).http : 0;
-                        if (!chat) { requests.removeAllViews(); briefText.setText(""); }
-                        if (http == 401 || (http == 403 && !chat)) clearDevice();
+                        if (!feature) { requests.removeAllViews(); briefText.setText(""); }
+                        if (http == 401 || (http == 403 && !feature)) clearDevice();
                         if (validating) lockDevice();
                         status.setText(chat ? "Chat request unavailable. Refresh history before trying again."
+                            : feature ? "That feature is unavailable. Your pairing is unchanged."
                             : "Request unavailable. Verify pairing, server and permissions.");
                     } else done.result(answer);
                 } catch (Exception e) { requests.removeAllViews(); if (validating) lockDevice(); status.setText("Invalid server response."); }

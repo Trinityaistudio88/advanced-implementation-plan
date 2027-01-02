@@ -2807,4 +2807,121 @@ export const es: Record<string, string> = {
   "Allow this native device to read your personal briefing (Pro or Omni). No task execution or approvals.":
     "Permitir que este dispositivo nativo lea tu resumen personal (Pro u Omni). Sin ejecutar tareas ni aprobar acciones.",
   "Personal briefing authorized": "Resumen personal autorizado",
+  "Add TRINITY ONE to your phone": "Agrega TRINITY ONE a tu teléfono",
+  "No app store needed. Put TRINITY ONE on your home screen from your browser.":
+    "Sin tienda de aplicaciones. Pon TRINITY ONE en tu pantalla de inicio desde el navegador.",
+  "Opened this from a chat or social app? Open the link in Safari or Chrome first.":
+    "¿Abriste esto desde un chat o una red social? Abre primero el enlace en Safari o Chrome.",
+  "Open TRINITY ONE": "Abrir TRINITY ONE",
+  "That key was not accepted. Copy it exactly from your purchase email.":
+    "No se aceptó esa clave. Cópiala exactamente del correo de tu compra.",
+  "This key has no active plan. Contact the seller if you believe this is wrong.":
+    "Esta clave no tiene un plan activo. Contacta al vendedor si crees que es un error.",
+  "Enter the access key from your purchase email.":
+    "Escribe la clave de acceso del correo de tu compra.",
+  "Access key": "Clave de acceso",
+  "Unlock my plan": "Activar mi plan",
+  "Lost your key? Sign in with email": "¿Perdiste tu clave? Entra con tu correo",
+  "The demonstration uses simulated data.": "La demostración usa datos simulados.",
+  "Bought a plan? Add the app first, then open it and enter your access key.":
+    "¿Compraste un plan? Primero agrega la app, luego ábrela y escribe tu clave de acceso.",
+  "No active plan": "Sin plan activo",
+  "Your plan is active. These are the features it includes.":
+    "Tu plan está activo. Estas son las funciones que incluye.",
+  "This account has no active plan. Contact your seller to restore access.":
+    "Esta cuenta no tiene un plan activo. Contacta a tu vendedor para recuperar el acceso.",
+  "Not included in your plan": "No está incluido en tu plan",
+  "This is part of {tier}. Contact your seller to change your plan.":
+    "Esto es parte de {tier}. Contacta a tu vendedor para cambiar de plan.",
+  "Contact your seller to change your plan.": "Contacta a tu vendedor para cambiar de plan.",
+  "That did not work. Check the key and try again.":
+    "No funcionó. Revisa la clave e inténtalo de nuevo.",
+  "The key was saved, but {name} did not accept it. Check it and try again.":
+    "La clave se guardó, pero {name} no la aceptó. Revísala e inténtalo de nuevo.",
+  "{name} is connected and answers your chats now.":
+    "{name} está conectado y ya responde tus chats.",
+  "Connect your own AI": "Conecta tu propia IA",
+  "Get a key, paste it here, done. Your provider bills you and no tokens are used.":
+    "Consigue una clave, pégala aquí y listo. Te cobra tu proveedor y no se usan tokens.",
+  "Your {name} key page": "Tu página de claves de {name}",
+  "Paste your key": "Pega tu clave",
+  "Which provider is this key from?": "¿De qué proveedor es esta clave?",
+  "Connect {name}": "Conectar {name}",
+  "Connecting sends your requests to that provider, which may charge your account. Use an API key, not a subscription password.":
+    "Al conectar, tus solicitudes se envían a ese proveedor, que puede cobrar en tu cuenta. Usa una clave de API, no la contraseña de una suscripción.",
+  "Disconnected.": "Desconectado.",
+  "TRINITY AI tokens": "Tokens de TRINITY AI",
+  "Left now. Your plan's tokens refill on the 1st; bought tokens stay until used.":
+    "Disponibles ahora. Los tokens del plan se renuevan el día 1; los comprados duran hasta usarse.",
+  "Left now. Your own AI connection uses none of these.":
+    "Disponibles ahora. Tu propia conexión de IA no gasta ninguno.",
+  "Get more tokens or upgrade": "Obtener más tokens o mejorar plan",
+  "Your TRINITY AI tokens are used up. Get more, or connect your own AI.":
+    "Se acabaron tus tokens de TRINITY AI. Consigue más o conecta tu propia IA.",
+  "Skill library": "Biblioteca de habilidades",
+  "Type /name in the chat to use a skill. Skills also join in when your request matches.":
+    "Escribe /nombre en el chat para usar una habilidad. También se activan cuando tu petición coincide.",
+  "Your plan uses up to {n} per answer.": "Tu plan usa hasta {n} por respuesta.",
+  "Needs {tier}": "Requiere {tier}",
+  "See the steps": "Ver los pasos",
+  "Your own skills ({used} of {limit})": "Tus habilidades ({used} de {limit})",
+  "Paste a SKILL.md file": "Pega un archivo SKILL.md",
+  "Add skill": "Añadir habilidad",
+  "Skills used: {names}": "Habilidades usadas: {names}",
+  "Yes?": "¿Sí?",
+  "I could not answer that.": "No pude responder a eso.",
+  "Something new is waiting for your approval.": "Hay algo nuevo esperando tu aprobación.",
+  "Say “Hey Trinity”": "Di «Oye Trinity»",
+  "While on, your browser's speech service processes what the microphone hears. It works only while this screen is open.":
+    "Mientras está activo, el servicio de voz de tu navegador procesa lo que oye el micrófono. Solo funciona con esta pantalla abierta.",
+  "Start hands-free": "Activar manos libres",
+  "Hands-free voice": "Voz manos libres",
+  "Stop hands-free": "Detener manos libres",
+  "About you": "Sobre ti",
+  "What you do, who you serve, what you sell and your goals. It is sent with each question.":
+    "A qué te dedicas, a quién atiendes, qué vendes y tus metas. Se envía con cada pregunta.",
+  "Saved.": "Guardado.",
+  "For you now": "Para ti ahora",
+  "Pick up to three parts of your life.": "Elige hasta tres áreas de tu vida.",
+  Habits: "Hábitos",
+  "Home life": "Hogar",
+  "Waiting for you": "Te esperan",
+  Suggestions: "Sugerencias",
+  "Jarvis mode": "Modo Jarvis",
+  "Skills and about you": "Habilidades y sobre ti",
+  "Your assistant": "Tu asistente",
+  "Your life": "Tu vida",
+  "Choose what matters to you": "Elige lo que te importa",
+  "Turn on your AI": "Activa tu IA",
+  "Connect your apps": "Conecta tus aplicaciones",
+  "Add it to your phone": "Agrégala a tu teléfono",
+  "Gmail, Calendar and Drive. Each one asks for your permission first.":
+    "Gmail, Calendario y Drive. Cada una te pide permiso primero.",
+  "Connect apps": "Conectar aplicaciones",
+  "See all apps": "Ver todas las aplicaciones",
+  "Paste a key from your own AI provider, or skip if AI is already answering.":
+    "Pega una clave de tu propio proveedor de IA, u omite si la IA ya responde.",
+  "Use the included AI or connect your own.": "Usa la IA incluida o conecta la tuya.",
+  "Choose your AI": "Elegir tu IA",
+  "Show me how": "Muéstrame cómo",
+  "Set up Trinity": "Configura Trinity",
+  "Do what you like now. The rest can wait.": "Haz lo que quieras ahora. Lo demás puede esperar.",
+  "{done} of {total} done": "{done} de {total} listos",
+  "Start using Trinity": "Empieza a usar Trinity",
+  "Then tap the orange microphone to talk to it.": "Luego toca el micrófono naranja para hablarle.",
+  "Finish setting up": "Termina la configuración",
+  "View as a client on": "Ver como cliente en",
+  "Try it as a client": "Pruébalo como cliente",
+  "Set up": "Configurar",
+  "One-tap plays": "Jugadas de un toque",
+  "Fill a blank or two and get finished work.":
+    "Llena uno o dos espacios y recibe el trabajo terminado.",
+  "Advisor council": "Consejo de asesores",
+  "Put one hard question to up to three experts.":
+    "Hazle una pregunta difícil a hasta tres expertos.",
+  "Choose up to three advisors, then ask your question.":
+    "Elige hasta tres asesores y haz tu pregunta.",
+  "Your question": "Tu pregunta",
+  "Should I raise my prices this month?": "¿Debo subir mis precios este mes?",
+  "Run it": "Ejecutar",
 };

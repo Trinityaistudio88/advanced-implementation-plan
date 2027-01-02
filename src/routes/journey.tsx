@@ -10,6 +10,7 @@ import { ObjectivePicker } from "@/personalization/pickers";
 import { useJourneyInput } from "@/personalization/useJourney";
 import { setCalibration } from "@/shell/ui-store";
 import { useApp } from "@/store/store";
+import artwork from "@/assets/art/journey.webp.asset.json";
 
 export const Route = createFileRoute("/journey")({
   head: () => ({
@@ -84,6 +85,7 @@ function Journey() {
   return (
     <>
       <PageHeader
+        art={artwork.url}
         eyebrow={t("Learning journey")}
         title={t("How well Trinity knows you")}
         description={t(
@@ -109,10 +111,12 @@ function Journey() {
                 className={cn("surface p-5", m.status === "done" && "border-success/40")}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="eyebrow text-primary-text">{String(i + 1).padStart(2, "0")}</p>
+                  <p className="font-display text-3xl text-primary-text tabular-nums">
+                    {String(i + 1).padStart(2, "0")}
+                  </p>
                   <Pill tone={tone}>{t(label)}</Pill>
                 </div>
-                <h2 className="mt-2 text-base font-semibold">{t(m.title)}</h2>
+                <h2 className="mt-3 text-lg font-semibold tracking-tight">{t(m.title)}</h2>
                 <p className="mt-1 text-sm text-muted-foreground">{t(m.description)}</p>
                 <p className="mt-3 text-xs text-muted-foreground">
                   {t("{done} of {total} steps", { done, total: m.steps.length })}

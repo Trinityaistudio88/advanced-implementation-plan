@@ -21,8 +21,6 @@ export interface CommerceConfig {
   appUrl: string;
   creditPacks: boolean;
   ghlSecret: string;
-  /** Sends the buyer a sign-in link. Failure never undoes a verified purchase. */
-  invite: (email: string) => Promise<unknown>;
 }
 
 export interface Buyer {
@@ -48,8 +46,10 @@ export function commerce(config: CommerceConfig) {
       customer_id: customerId,
       workspace_id: workspaceId,
     });
-    const projection = projectFulfillment(customerId, workspaceId, orders);
-    await tx`UPDATE workspaces SET tier=${projection.tier},packs=${JSON.stringify(projection.packs)}::text::jsonb WHERE id=${workspaceId} AND customer_id=${customerId}`;
+    const [r] =
+      await tx`SELECT EXISTS(SELECT 1 FROM recurring_licenses WHERE workspace_id=${workspaceId}) AS subscribed`;
+    const projection = projectFulfillment(customerId, workspaceId, orders, r.subscribed);
+    await tx`UPDATE workspaces SET tier=${projection.tier},packs=${JSON.stringify(projection.packs)}::text::jsonb WHERE id=${workspaceId} AND customer_id=${customerId} AND license_expires_at IS NULL`;
     return projection;
   }
 
@@ -205,6 +205,7 @@ export function commerce(config: CommerceConfig) {
     const quoteFor = async (tx: SQL) => {
       const [w] =
         await tx`SELECT *,packs::text AS packs_json FROM workspaces WHERE id=${who.workspace_id} AND customer_id=${who.customer_id} FOR UPDATE`;
+      if (!w || w.license_expires_at !== null) return null;
       const quote = buildOrder({
         currentTier: w.tier as Tier | null,
         targetTier: targetTier as Tier | null,
@@ -253,7 +254,7 @@ export function commerce(config: CommerceConfig) {
 
   /** A sale reported by GHL. GHL is not proof of payment: the processor has to confirm the
    * amount, the currency and the buyer before any license is granted. */
-  async function ghl(req: Request): Promise<Response> {
+  async function ghl(req: Request, tokensOnly = false): Promise<Response> {
     if (!config.enabled || config.ghlSecret.length < 32) return json("not_commissioned", 503);
     // Hashing first gives equal lengths, so the comparison leaks nothing about the secret.
     const given = await hashActivationToken(req.headers.get("x-trinity-ghl-secret") ?? "");
@@ -282,10 +283,15 @@ export function commerce(config: CommerceConfig) {
       !skus.every((s) => typeof s === "string" && productBySku(s))
     )
       return json("invalid_sale", 400);
-    const record = (outcome: string) =>
-      db`INSERT INTO ghl_sales(event_id,email,skus,payment_id,outcome)
+    const tokenSale = skus.every((s) => productBySku(s as string)!.kind === "credit");
+    // While plans are monthly, the only one-time sales accepted are token packs.
+    if (tokensOnly && !tokenSale) return json("use_subscription_report", 409);
+    const record = (outcome: string, tx = db) =>
+      tx`INSERT INTO ghl_sales(event_id,email,skus,payment_id,outcome)
         VALUES(${eventId},${email},${JSON.stringify(skus)}::text::jsonb,${paymentId},${outcome})
-        ON CONFLICT(event_id) DO UPDATE SET outcome=excluded.outcome,received_at=now()`;
+        ON CONFLICT(event_id) DO UPDATE SET outcome=excluded.outcome,received_at=now()
+        WHERE ghl_sales.email=excluded.email AND ghl_sales.payment_id=excluded.payment_id
+          AND ghl_sales.skus=excluded.skus AND ghl_sales.outcome<>'applied'`;
     const sessions = await stripe(
       "checkout/sessions?payment_intent=" + encodeURIComponent(paymentId),
     );
@@ -314,18 +320,31 @@ export function commerce(config: CommerceConfig) {
       const [c] =
         await tx`INSERT INTO customers(email) VALUES(${email}) ON CONFLICT(email) DO UPDATE SET email=excluded.email RETURNING id`;
       await tx`INSERT INTO workspaces(customer_id) VALUES(${c.id}) ON CONFLICT(customer_id) DO NOTHING`;
-      const [w] = await tx`SELECT id FROM workspaces WHERE customer_id=${c.id} FOR UPDATE`;
+      const [w] = await tx`SELECT id,license_expires_at,
+        effective_workspace_tier(tier,license_expires_at) AS tier,
+        EXISTS(SELECT 1 FROM recurring_licenses r WHERE r.workspace_id=workspaces.id) AS subscribed
+        FROM workspaces WHERE customer_id=${c.id} FOR UPDATE`;
+      // A subscriber with a running plan can top up; any other expiring plan needs a person.
+      if (w.license_expires_at !== null && !(tokenSale && w.subscribed && w.tier)) {
+        await record("review", tx);
+        return "review";
+      }
       const [order] =
         await tx`INSERT INTO checkout_orders(customer_id,workspace_id,skus,price_ids,payment_id,paid_minor,state)
         VALUES(${c.id},${w.id},${JSON.stringify(skus)}::text::jsonb,'{}'::jsonb,${paymentId},${total},'paid')
         ON CONFLICT(payment_id) DO NOTHING RETURNING id`;
-      if (!order) return "duplicate";
+      if (!order) {
+        await record("duplicate", tx);
+        return "duplicate";
+      }
       const projection = await reproject(tx, c.id, w.id);
       await tx`INSERT INTO audit_events(customer_id,workspace_id,kind) VALUES(${c.id},${w.id},'ghl_sale_provisioned')`;
-      return projection.review.some((r) => r.orderId === order.id) ? "review" : "applied";
+      const outcome = projection.review.some((r) => r.orderId === order.id) ? "review" : "applied";
+      if (outcome === "applied" && projection.tier)
+        await tx`INSERT INTO activation_deliveries(order_id) VALUES(${order.id}) ON CONFLICT DO NOTHING`;
+      await record(outcome, tx);
+      return outcome;
     });
-    await record(outcome);
-    if (outcome === "applied") await config.invite(email).catch(() => {});
     return json(outcome);
   }
 
@@ -340,5 +359,15 @@ export async function reconcileSales(db: SQL) {
     FROM checkout_orders o JOIN customers c ON c.id=o.customer_id
     WHERE o.state='paid' AND NOT EXISTS(SELECT 1 FROM ghl_sales g WHERE g.payment_id=o.payment_id)
     ORDER BY o.created_at DESC LIMIT 500`;
-  return { unmatched: [...unmatched], unreported: [...unreported] };
+  const delivery = await db`SELECT order_id,state,attempts,next_at FROM activation_deliveries
+    WHERE state IN ('pending','sending','failed','cancelled') ORDER BY next_at LIMIT 500`;
+  const recurringDelivery =
+    await db`SELECT subscription_id,state,attempts,next_at FROM recurring_activation_deliveries
+    WHERE state IN ('pending','sending','failed','cancelled') ORDER BY next_at LIMIT 500`;
+  return {
+    unmatched: [...unmatched],
+    unreported: [...unreported],
+    delivery: [...delivery],
+    recurringDelivery: [...recurringDelivery],
+  };
 }

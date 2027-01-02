@@ -22,8 +22,11 @@ import { artifacts } from "./artifacts";
 import { plugins } from "./plugins";
 import { metrics, workerHealth } from "./health";
 import { loginLinks } from "./login-links";
+import { processActivationDelivery, processRecurringActivation } from "./activation-delivery";
+import { recurringLicensing, recurringPrices } from "./recurring";
 import { failureRecord, hasUsableBody, sameSecret, unstorableText } from "./request-guard";
 import { hashActivationToken } from "../../src/server/activation.server";
+import { accessKeys, KEY_SESSION_DAYS } from "./access-keys";
 
 const env = Bun.env;
 const db = new SQL({
@@ -77,7 +80,7 @@ async function identity(req: Request) {
   if (!token || !/^[a-f0-9]{64}$/.test(token)) return null;
   const h = await hashActivationToken(token);
   const [row] =
-    await db`SELECT c.id AS customer_id,c.email,w.id AS workspace_id,w.tier,w.packs,w.paused,s.id AS session_id
+    await db`SELECT c.id AS customer_id,c.email,w.id AS workspace_id,effective_workspace_tier(w.tier,w.license_expires_at) AS tier,w.packs,w.paused,s.id AS session_id
     FROM sessions s JOIN customers c ON c.id=s.customer_id JOIN workspaces w ON w.customer_id=c.id
     WHERE s.hash=${h} AND s.expires_at>now() AND s.revoked_at IS NULL`;
   return row ?? null;
@@ -88,6 +91,29 @@ const links = loginLinks({
   secret: env["AUTH_DELIVERY_TOKEN"] ?? "",
   strangersPerHour: Number(env["TRINITY_NEW_SIGNINS_PER_HOUR"]) || 30,
 });
+const keys = accessKeys({
+  db,
+  secret: env["TRINITY_ACCESS_KEY_SECRET"] ?? "",
+  deliveryUrl: env["AUTH_DELIVERY_URL"] ?? "",
+  deliveryToken: env["AUTH_DELIVERY_TOKEN"] ?? "",
+  appUrl,
+});
+// A buyer receives the key when keys are set up, and otherwise the sign-in link as before.
+const welcome = keys.deliverable ? keys.deliver : (email: string) => links.invite(email);
+function signedIn(session: string, days: number) {
+  return new Response(JSON.stringify({ code: "authenticated" }), {
+    headers: {
+      "content-type": "application/json",
+      "cache-control": "no-store",
+      "set-cookie":
+        "trinity_one_session=" +
+        session +
+        "; Max-Age=" +
+        days * 86400 +
+        "; Path=/v1; Secure; HttpOnly; SameSite=Strict",
+    },
+  });
+}
 const sales = commerce({
   db,
   stripe,
@@ -97,8 +123,48 @@ const sales = commerce({
   appUrl,
   creditPacks: env["TRINITY_CREDIT_PACK_TEST_ENABLED"] === "true",
   ghlSecret: env["TRINITY_GHL_WEBHOOK_SECRET"] ?? "",
-  invite: (email) => links.invite(email),
 });
+
+const recurringRequested = env["TRINITY_RECURRING_TEST_ENABLED"] === "true";
+const recurring = recurringLicensing({
+  db,
+  stripe,
+  enabled: stripeEnabled && recurringRequested,
+  prices: recurringPrices(env["STRIPE_TEST_MONTHLY_PRICE_IDS_JSON"]),
+  ghlSecret: env["TRINITY_GHL_WEBHOOK_SECRET"] ?? "",
+});
+let refreshingSubscriptions = false;
+if (recurring.enabled) {
+  setInterval(async () => {
+    if (refreshingSubscriptions) return;
+    refreshingSubscriptions = true;
+    try {
+      await recurring.refreshDue();
+    } catch {
+      console.error("recurring_refresh_failed");
+    } finally {
+      refreshingSubscriptions = false;
+    }
+  }, 15000);
+}
+
+// The existing API has the authorized mail identity; no credentials go to another worker.
+// Multiple replicas are safe because each attempt claims a durable DB lease.
+let delivering = false;
+if (stripeEnabled && links.configured() && (env["TRINITY_GHL_WEBHOOK_SECRET"]?.length ?? 0) >= 32) {
+  setInterval(async () => {
+    if (delivering) return;
+    delivering = true;
+    try {
+      await processActivationDelivery(db, welcome);
+      if (recurring.enabled) await processRecurringActivation(db, welcome);
+    } catch {
+      console.error("activation_delivery_tick_failed");
+    } finally {
+      delivering = false;
+    }
+  }, 15000);
+}
 
 const measured = metrics();
 
@@ -124,7 +190,9 @@ async function handle(req: Request) {
     });
   }
   if (path === "/v1/webhooks/stripe") return sales.intake(req);
-  if (path === "/v1/webhooks/ghl" && req.method === "POST") return sales.ghl(req);
+  if (path === "/v1/webhooks/ghl/subscription") return recurring.report(req);
+  if (path === "/v1/webhooks/ghl" && req.method === "POST")
+    return sales.ghl(req, recurringRequested);
   // Signed machine-to-machine events carry no browser origin.
   if (isHook(path)) return webhook(db, req, path);
   // This API is designed for a same-origin HTTPS reverse proxy, not cross-origin browser calls.
@@ -159,16 +227,15 @@ async function handle(req: Request) {
       return c;
     });
     if (!result) return json("invalid_token", 401);
-    return new Response(JSON.stringify({ code: "authenticated" }), {
-      headers: {
-        "content-type": "application/json",
-        "cache-control": "no-store",
-        "set-cookie":
-          "trinity_one_session=" +
-          session +
-          "; Max-Age=604800; Path=/v1; Secure; HttpOnly; SameSite=Strict",
-      },
-    });
+    return signedIn(session, 7);
+  }
+  if (path === "/v1/auth/key" && req.method === "POST") {
+    if (!keys.enabled) return json("keys_not_configured", 503);
+    const { key } = await req.json();
+    const session = randomToken();
+    const result = await keys.redeem(key, await hashActivationToken(session));
+    if (result !== "authenticated") return json(result, result === "invalid_key" ? 401 : 403);
+    return signedIn(session, KEY_SESSION_DAYS);
   }
   if (path === "/v1/actions/oauth/callback" && req.method === "GET") return callbackPage();
   const device = await companionClient(db, req, path);
@@ -225,13 +292,15 @@ async function handle(req: Request) {
       paused: who.paused,
     });
   if (path === "/v1/checkout" && req.method === "POST")
-    return sales.checkout(who, await req.json().catch(() => null));
+    return recurringRequested
+      ? json("use_ghl_subscription_checkout", 409)
+      : sales.checkout(who, await req.json().catch(() => null));
   if (path === "/v1/memory") {
     // Read the body first: a slow client must never hold the workspace row lock or a pool slot.
     const input = req.method === "POST" || req.method === "DELETE" ? await req.json() : {};
     return db.begin(async (tx) => {
       const [w] =
-        await tx`SELECT tier,paused FROM workspaces WHERE id=${who.workspace_id} AND customer_id=${who.customer_id} FOR UPDATE`;
+        await tx`SELECT effective_workspace_tier(tier,license_expires_at) AS tier,paused FROM workspaces WHERE id=${who.workspace_id} AND customer_id=${who.customer_id} FOR UPDATE`;
       if (!w?.tier || w.paused) return json("not_authorized", 403);
       await tx`SELECT set_config('trinity.customer_id',${who.customer_id},true),set_config('trinity.workspace_id',${who.workspace_id},true)`;
       if (req.method === "GET") {

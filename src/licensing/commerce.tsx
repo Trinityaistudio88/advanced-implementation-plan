@@ -67,7 +67,11 @@ export function PlanCard({
     <article
       aria-label={`TRINITY ONE ${TIER_NAME[tier]}`}
       aria-current={current ? "true" : undefined}
-      className={cn("surface flex flex-col p-6", current && "border-primary")}
+      className={cn(
+        "surface flex flex-col p-6",
+        (current || recommended) && "surface-lit",
+        current && "border-primary/70 shadow-glow",
+      )}
     >
       <div className="flex min-h-7 items-center justify-between gap-3">
         <p className="eyebrow">TRINITY ONE</p>
@@ -77,12 +81,12 @@ export function PlanCard({
           <Pill tone="success">{t("Recommended for you")}</Pill>
         ) : null}
       </div>
-      <h2 className="font-display mt-2 text-3xl">{TIER_NAME[tier]}</h2>
+      <h2 className="font-display mt-3 text-4xl">{TIER_NAME[tier]}</h2>
       <p className="mt-2 text-sm text-muted-foreground">{t(TIER_TAGLINE[tier])}</p>
       <p className="mt-5 flex flex-wrap items-baseline gap-x-2">
         {quote ? (
           <>
-            <span className="font-display text-4xl">{money(quote.due)}</span>
+            <span className="font-display text-5xl tabular-nums">{money(quote.due)}</span>
             {quote.credit.amount > 0 ? (
               <span className="text-sm text-muted-foreground line-through">
                 {money(quote.list)}
@@ -98,7 +102,7 @@ export function PlanCard({
           </span>
         )}
       </p>
-      <ul className="mt-5 grid flex-1 content-start gap-2">
+      <ul className="mt-6 grid flex-1 border-t border-hairline pt-6 content-start gap-2">
         {previous ? (
           <li className="text-sm font-medium">
             {t("Everything in {tier}, plus:", { tier: TIER_NAME[previous] })}

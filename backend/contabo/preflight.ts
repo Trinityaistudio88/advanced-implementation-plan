@@ -9,6 +9,7 @@ import { workerDatabase } from "./tenant-loop";
 import { inferenceConfiguration } from "./gateway";
 import { vaultConfig } from "./connections";
 import { priceFor } from "./budget";
+import { recurringPrices } from "./recurring";
 
 export interface Check {
   name: string;
@@ -37,10 +38,19 @@ export function settingChecks(env: Record<string, string | undefined>): Check[] 
   return [
     check("app_address", https("PUBLIC_APP_URL"), true),
     check("sign_in_email", https("AUTH_DELIVERY_URL") && has("AUTH_DELIVERY_TOKEN"), true),
+    check("access_keys", (env["TRINITY_ACCESS_KEY_SECRET"]?.length ?? 0) >= 32, false),
     check("secret_vault", /^[0-9a-f]{64}$/i.test(env["TRINITY_BYOK_VAULT_KEY"] ?? ""), true),
     check("stripe_test", has("STRIPE_TEST_SECRET", "STRIPE_TEST_WEBHOOK_SECRET")),
     check("stripe_prices", has("STRIPE_TEST_PRICE_IDS_JSON")),
+    check(
+      "recurring_test_configuration",
+      !!recurringPrices(env["STRIPE_TEST_MONTHLY_PRICE_IDS_JSON"]) &&
+        /^(rk|sk)_test_/.test(env["STRIPE_TEST_SECRET"] ?? "") &&
+        (env["TRINITY_GHL_WEBHOOK_SECRET"]?.length ?? 0) >= 32,
+      env["TRINITY_RECURRING_TEST_ENABLED"] === "true",
+    ),
     check("gateway_configuration", !!gateway, gatewayRequested),
+    check("managed_ai_has_a_model", !!gateway, env["TRINITY_MANAGED_AI"] === "true"),
     check("provider_vault_configuration", !!vault, !!env["TRINITY_BYOK_VAULT_KEY"]),
     check("model_catalog_configured", modelIds.length > 0),
     check(
@@ -91,10 +101,14 @@ if (import.meta.main) {
     await db`SELECT emailed_at FROM workspace_notifications LIMIT 0`;
     await db`SELECT days_before FROM objective_workflows LIMIT 0`;
     await db`SELECT 1 FROM ghl_sales LIMIT 0`;
+    await db`SELECT order_id,state,attempts,lease_until FROM activation_deliveries LIMIT 0`;
+    await db`SELECT subscription_id,state,next_check_at FROM recurring_licenses LIMIT 0`;
+    await db`SELECT subscription_id,state,attempts FROM recurring_activation_deliveries LIMIT 0`;
+    await db`SELECT effective_workspace_tier(tier,license_expires_at) FROM workspaces LIMIT 0`;
     await db`SELECT id FROM sessions LIMIT 0`;
     await db`SELECT 1 FROM workflow_gaps LIMIT 0`;
     await db`SELECT metadata_status,metadata_check_id FROM provider_connections LIMIT 0`;
-    await db`SELECT id,credential_hash,chat_access,push_ciphertext FROM companion_devices LIMIT 0`;
+    await db`SELECT id,credential_hash,chat_access,brief_access,push_ciphertext FROM companion_devices LIMIT 0`;
     await db`SELECT id,status,image_data,image_expires_at,native_push_claimed_at FROM companion_requests LIMIT 0`;
     await db`SELECT id,source_id,target_id FROM knowledge_relations LIMIT 0`;
     const [companionSecurity] =

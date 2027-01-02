@@ -25,7 +25,8 @@ export function mailer(): Mail | null {
 
 export async function emailUnread(db: SQL, who: OperationIdentity, send: Mail, at = new Date()) {
   const job = await scoped(db, who, async (tx) => {
-    const [w] = await tx`SELECT tier,paused FROM workspaces
+    const [w] =
+      await tx`SELECT effective_workspace_tier(tier,license_expires_at) AS tier,paused FROM workspaces
       WHERE id=${who.workspace_id} AND customer_id=${who.customer_id}`;
     if (!w?.tier || w.paused) return null;
     const { emailAfterHours } = await inboxPreferences(tx);

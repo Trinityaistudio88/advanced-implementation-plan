@@ -122,6 +122,7 @@ covers every combination, including the 31 that must be refused.
 - Budget forms reject malformed amounts instead of serializing them as unlimited, require confirmation to raise/remove a finite ceiling, and submit expected limits to reject stale overwrites. Older clients omitting monetary fields preserve existing ceilings under the workspace lock. Tests cover legacy updates, stale requests, numeric validation and pause acknowledgements. No customer limits, production infrastructure or spending were changed.
 
 ## Persistent conversation and search readiness
+
 - Text-only account history uses tenant RLS and personal/business segregation. History is retrieved on sign-in and when opening the history panel; model context is bounded to four completed turns. No browser persistence of customer conversations.
 - Limits: 100 saved conversations per workspace and 100 turns per conversation; explicit deletion cascades to turns. Safety commands and attachments are not saved; no automatic retry of uncertain provider calls.
 - Search is literal case-insensitive matching across conversation titles/text, tasks, notification titles and opted-in non-sensitive shared personal memory. The separately selected shared-workspace search indexes artifact, skill, workflow, plugin and objective names. No external search or embeddings, and no credit usage.
@@ -129,16 +130,16 @@ covers every combination, including the 31 that must be refused.
 
 ### Remaining launch acceptance matrix
 
-| Capability | Repository evidence | Required live acceptance |
-| --- | --- | --- |
-| Cross-device chat | Durable tenant-scoped text turns, regression fixtures | Open same account on actual phone and desktop; send, reopen, delete, verify sync and isolation after re-authentication |
-| Search | Tenant-scoped literal matches and explicit shared-tool search | Verify private data is absent across accounts, scope switches and downgraded tiers |
-| Skill assurance | Skill tests, memory, version/rollback and benchmark paths (PRs #31–32) | Run real approved model benchmark against customer-defined fixtures, record cost, speed and accuracy; verify rollback |
-| Plugins | Publisher trust, dependency checks, selective MCP import (PRs #33, #46–47) | Connect only customer-authorized providers; test revocation and fail-closed execution |
-| Visual control | Manual demonstration capture and screenshot consent (PR #48); governed browser operations | Physical device native OS control is not certified; test capture permissions and explicit action approvals on each supported device |
-| Artifacts | Safe preview, edit/apply and office export (PRs #35, #39, #42, #45) | Test real download/share/edit on physical iOS, Android and desktop |
-| Infrastructure | Encrypted backup/restore and isolated PostgreSQL CI | Owner-approved dedicated Contabo deployment; verify preflight, health, backup restore, no real charges |
-| Physical certification | Browser emulation is not physical certification | Record actual OS/browser versions, test case, result, date, and reviewer for all device checks above |
+| Capability             | Repository evidence                                                                       | Required live acceptance                                                                                                            |
+| ---------------------- | ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Cross-device chat      | Durable tenant-scoped text turns, regression fixtures                                     | Open same account on actual phone and desktop; send, reopen, delete, verify sync and isolation after re-authentication              |
+| Search                 | Tenant-scoped literal matches and explicit shared-tool search                             | Verify private data is absent across accounts, scope switches and downgraded tiers                                                  |
+| Skill assurance        | Skill tests, memory, version/rollback and benchmark paths (PRs #31–32)                    | Run real approved model benchmark against customer-defined fixtures, record cost, speed and accuracy; verify rollback               |
+| Plugins                | Publisher trust, dependency checks, selective MCP import (PRs #33, #46–47)                | Connect only customer-authorized providers; test revocation and fail-closed execution                                               |
+| Visual control         | Manual demonstration capture and screenshot consent (PR #48); governed browser operations | Physical device native OS control is not certified; test capture permissions and explicit action approvals on each supported device |
+| Artifacts              | Safe preview, edit/apply and office export (PRs #35, #39, #42, #45)                       | Test real download/share/edit on physical iOS, Android and desktop                                                                  |
+| Infrastructure         | Encrypted backup/restore and isolated PostgreSQL CI                                       | Owner-approved dedicated Contabo deployment; verify preflight, health, backup restore, no real charges                              |
+| Physical certification | Browser emulation is not physical certification                                           | Record actual OS/browser versions, test case, result, date, and reviewer for all device checks above                                |
 
 The preflight checks the two conversation tables and forced row-level security. It reports readiness only; it does not deploy, configure accounts, alter production data or certify a physical device.
 
@@ -150,4 +151,5 @@ The preflight checks the two conversation tables and forced row-level security. 
 - Actual phone/desktop device tests and native companion pairing are still required. No production deployment, migrations, provider connections or spending were performed by this repository change.
 
 ### Provider metadata check
+
 A customer-owned, saved API key may be checked through an explicitly consented model-metadata GET. Only configured models and fixed official provider endpoints are accepted; there is no generation, redirect, automatic retry, or raw provider response exposure. Status is durable, scoped to the credential version, and reset on rotation/revocation. A per-connection minute cooldown applies. Metadata access alone is not successful inference or billing certification. Existing volumes need the updated connections schema before rollout.

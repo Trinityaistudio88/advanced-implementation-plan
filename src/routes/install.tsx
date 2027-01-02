@@ -3,7 +3,7 @@ import { ShieldCheck } from "lucide-react";
 import { PageHeader, Pill, Section } from "@/design-system/ui";
 import { useI18n } from "@/i18n";
 import { Devices } from "@/security/Devices";
-import { InstallPrompt } from "@/security/InstallPrompt";
+import { HOME_SCREEN_STEPS, InstallPrompt } from "@/security/InstallPrompt";
 import { DeviceReadiness } from "@/security/DeviceReadiness";
 import { LiveSessions } from "@/integrations/LiveSessions";
 import { useLive } from "@/store/store";
@@ -31,11 +31,7 @@ const PLATFORMS: { name: string; options: [string, string, Status][] }[] = [
   {
     name: "Android",
     options: [
-      [
-        "Add to home screen",
-        "In Chrome, open the menu and choose “Install app” or “Add to Home screen”. It needs a current browser and an internet connection.",
-        "Available",
-      ],
+      ["Add to home screen", HOME_SCREEN_STEPS.android, "Available"],
       [
         "Signed Android app",
         "Planned for official distribution. It will be signed by Trinity and updated through the same official channel.",
@@ -46,11 +42,7 @@ const PLATFORMS: { name: string; options: [string, string, Status][] }[] = [
   {
     name: "iPhone",
     options: [
-      [
-        "Add to home screen",
-        "In Safari, tap Share and then “Add to Home Screen”. It needs a current version of iOS and an internet connection.",
-        "Available",
-      ],
+      ["Add to home screen", HOME_SCREEN_STEPS.iphone, "Available"],
       [
         "iPhone app",
         "Planned through Apple's official distribution only. iPhones do not accept apps installed from outside it, and we do not promise otherwise.",

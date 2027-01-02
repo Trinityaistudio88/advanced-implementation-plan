@@ -7,7 +7,7 @@ import {
   type Feature,
 } from "./entitlements";
 import type { L, Lang, Tier } from "./types";
-import { CREDIT_PACK } from "./intelligence-router";
+import { TOKEN_PACKS, type TokenPackSku } from "./ai-tokens";
 
 /**
  * The single place where products, prices and offers are calculated.
@@ -30,7 +30,7 @@ export type Sku =
   | "TRI-UP-ESS-OMNI"
   | "TRI-UP-PRO-OMNI"
   | "TRI-PACK-QUICKSTART"
-  | "TRI-CREDIT-69";
+  | TokenPackSku;
 
 export interface Product {
   sku: Sku;
@@ -91,12 +91,15 @@ export const CATALOG: readonly Product[] = [
     price: usd(QUICKSTART_PRICE),
     name: { en: "QuickStart Automation Pack", es: "Pack de automatización QuickStart" },
   },
-  {
-    sku: "TRI-CREDIT-69",
+  ...TOKEN_PACKS.map((pack): Product => ({
+    sku: pack.sku,
     kind: "credit",
-    price: { amount: CREDIT_PACK.priceMinor, currency: "USD" },
-    name: { en: "625M reference-credit pack", es: "Paquete de 625M créditos de referencia" },
-  },
+    price: { amount: pack.priceMinor, currency: "USD" },
+    name: {
+      en: `${pack.tokens / 1_000_000}M AI tokens`,
+      es: `${pack.tokens / 1_000_000}M de tokens de IA`,
+    },
+  })),
 ];
 
 export function productBySku(sku: string): Product | undefined {

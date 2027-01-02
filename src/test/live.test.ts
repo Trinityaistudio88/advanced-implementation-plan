@@ -1,3 +1,4 @@
+import { PRODUCTION_BACKEND, backendBase } from "@/server/backend-proxy.server";
 import { describe, expect, it, vi } from "vitest";
 import { buildChatPrompt } from "@/domain/live-chat";
 import { isBackendPath, proxyToBackend } from "@/server/backend-proxy.server";
@@ -72,5 +73,13 @@ describe("backend proxy", () => {
       throw new Error("offline");
     }) as unknown as typeof fetch;
     expect((await proxyToBackend(post(), "https://api.example", down)).status).toBe(503);
+  });
+});
+
+describe("backend address", () => {
+  it("defaults to the owner's server only in production and yields to a setting", () => {
+    expect(backendBase(undefined, true)).toBe(PRODUCTION_BACKEND);
+    expect(backendBase(undefined, false)).toBeUndefined();
+    expect(backendBase("https://other.example.com", true)).toBe("https://other.example.com");
   });
 });

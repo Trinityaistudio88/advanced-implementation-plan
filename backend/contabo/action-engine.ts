@@ -91,9 +91,10 @@ export interface StoredConnection {
 export const EVIDENCE_DAYS = 30;
 
 /** Turns due watches into ordinary read actions, so they obey the same limits and stop. */
-async function scheduleWatches(tx: SQL, who: OperationIdentity, now: Date) {
+async function scheduleWatches(tx: SQL, who: OperationIdentity, tier: Tier, now: Date) {
   const due =
-    await tx`SELECT id,url,cadence_hours FROM action_watches WHERE next_at<=${now.toISOString()} ORDER BY next_at LIMIT 5 FOR UPDATE`;
+    await tx`SELECT id,url,cadence_hours FROM action_watches WHERE next_at<=${now.toISOString()}
+      AND id IN (SELECT id FROM action_watches ORDER BY created_at,id LIMIT ${actionLimits(tier).watches}) ORDER BY next_at LIMIT 5 FOR UPDATE`;
   for (const w of due) {
     const input = { url: w.url as string };
     const [a] =
@@ -140,7 +141,7 @@ async function claim(
 ): Promise<Job | null> {
   return scoped(db, who, async (tx) => {
     const [w] =
-      await tx`SELECT tier,paused FROM workspaces WHERE id=${who.workspace_id} AND customer_id=${who.customer_id} FOR UPDATE`;
+      await tx`SELECT effective_workspace_tier(tier,license_expires_at) AS tier,paused FROM workspaces WHERE id=${who.workspace_id} AND customer_id=${who.customer_id} FOR UPDATE`;
     if (!w?.tier) return null;
     // A lost worker may or may not have acted. Only side-effect free work is repeated.
     const stale =
@@ -164,7 +165,8 @@ async function claim(
     await tx`DELETE FROM action_evidence WHERE created_at<now()-make_interval(days=>${EVIDENCE_DAYS})`;
     await tx`DELETE FROM oauth_attempts WHERE expires_at<now()`;
     if (w.paused || control?.stopped) return null;
-    if (hasFeature(w.tier as Tier, "actions.write")) await scheduleWatches(tx, who, now);
+    if (hasFeature(w.tier as Tier, "actions.write"))
+      await scheduleWatches(tx, who, w.tier as Tier, now);
     const [busy] = await tx`SELECT count(*)::int AS n FROM actions WHERE status='executing'`;
     if (busy.n) return null;
     const [a] =
@@ -190,6 +192,11 @@ async function claim(
     let connection: Job["connection"];
     if (usesConnection(tool)) {
       const call = input as { connectionId: string; tool: string };
+      // After a downgrade only the oldest connections the plan allows stay usable.
+      const [kept] =
+        await tx`SELECT 1 AS ok FROM (SELECT id FROM mcp_connections ORDER BY created_at,id
+        LIMIT ${actionLimits(tier).connections}) c WHERE id=${call.connectionId}`;
+      if (!kept) return refuse("connection_limit");
       const found = await mcpTool(tx, call.connectionId, call.tool);
       if (!found || mcpRisk(found.tool) > a.risk) return refuse("tool_changed_or_disabled");
       definition = found.tool.hash;

@@ -5,6 +5,9 @@ import { CATALOG, buildOrder, productBySku, type Sku } from "../../src/domain/pr
 import type { Tier } from "../../src/domain/types";
 import { commerce, reconcileSales, type Buyer } from "./commerce";
 import { db } from "./studio-testkit";
+import { processActivationDelivery, processRecurringActivation } from "./activation-delivery";
+import { recurringLicensing, recurringPrices } from "./recurring";
+import { lockWorkspace } from "./studio-policy";
 
 const SECRET = "unit-fixture-webhook-secret";
 const GHL = "g".repeat(40);
@@ -103,7 +106,6 @@ const shop = commerce({
   appUrl: "https://unit.test",
   creditPacks: true,
   ghlSecret: GHL,
-  invite: async (email) => invited.push(email),
 });
 
 async function webhook(type: string, objectId: string, id = "evt_" + uid()) {
@@ -259,7 +261,15 @@ test("a GHL sale is licensed only when the processor confirms amount and buyer",
   );
   expect((await sale(report)).code).toBe("applied");
   expect((await sale(report)).code).toBe("duplicate");
+  expect(invited).toEqual([]);
+  expect(
+    await processActivationDelivery(db, async (recipient) => {
+      invited.push(recipient);
+      return "sent";
+    }),
+  ).toBe("sent");
   expect(invited).toEqual([email]);
+  expect(await processActivationDelivery(db, async () => "sent")).toBe("idle");
   const [w] =
     await db`SELECT w.id AS workspace_id FROM workspaces w JOIN customers c ON c.id=w.customer_id WHERE c.email=${email}`;
   expect(await owned(w)).toEqual({ tier: "pro", packs: ["quickstart"] });
@@ -272,4 +282,241 @@ test("a GHL sale is licensed only when the processor confirms amount and buyer",
 
   const { unmatched } = await reconcileSales(db);
   expect(unmatched.some((r: { outcome: string }) => r.outcome === "unverified")).toBe(true);
+});
+
+test("GHL activation delivery retries across failures, uses leases and stops on refund", async () => {
+  const email = `retry-${uid()}@unit.test`;
+  const skus: Sku[] = ["TRI-PRO"];
+  const paymentId = intent(skus, email);
+  const report = { eventId: uid(), email, skus, paymentId };
+  expect((await sale(report)).code).toBe("applied");
+  const [order] = await db`SELECT id FROM checkout_orders WHERE payment_id=${paymentId}`;
+  expect(await processActivationDelivery(db, async () => "unavailable")).toBe("pending");
+  const [pending] =
+    await db`SELECT state,attempts FROM activation_deliveries WHERE order_id=${order.id}`;
+  expect(pending).toEqual({ state: "pending", attempts: 1 });
+  expect(await processActivationDelivery(db, async () => "sent")).toBe("idle");
+  await db`UPDATE activation_deliveries SET next_at=now() WHERE order_id=${order.id}`;
+  let count = 0;
+  const deliver = async (recipient: string) => {
+    expect(recipient).toBe(email);
+    count++;
+    return "sent";
+  };
+  const outcomes = await Promise.all([
+    processActivationDelivery(db, deliver),
+    processActivationDelivery(db, deliver),
+  ]);
+  expect(new Set(outcomes)).toEqual(new Set(["sent", "idle"]));
+  expect(count).toBe(1);
+  expect((await sale(report)).code).toBe("duplicate");
+  expect(await processActivationDelivery(db, deliver)).toBe("idle");
+
+  const refundedEmail = `refund-${uid()}@unit.test`;
+  const refundedPayment = intent(skus, refundedEmail);
+  expect(
+    (await sale({ eventId: uid(), email: refundedEmail, skus, paymentId: refundedPayment })).code,
+  ).toBe("applied");
+  await db`UPDATE checkout_orders SET state='refunded' WHERE payment_id=${refundedPayment}`;
+  expect(await processActivationDelivery(db, deliver)).toBe("cancelled");
+  expect(count).toBe(1);
+});
+
+test("abandoned delivery lease is recovered and retries are bounded", async () => {
+  const email = `lease-${uid()}@unit.test`;
+  const skus: Sku[] = ["TRI-ESSENTIAL"];
+  const paymentId = intent(skus, email);
+  expect((await sale({ eventId: uid(), email, skus, paymentId })).code).toBe("applied");
+  const [order] = await db`SELECT id FROM checkout_orders WHERE payment_id=${paymentId}`;
+  await db`UPDATE activation_deliveries SET state='sending',attempts=4,
+    claim_id=gen_random_uuid(),lease_until=now()-interval '1 second' WHERE order_id=${order.id}`;
+  expect(await processActivationDelivery(db, async () => "suppressed")).toBe("failed");
+  expect(await processActivationDelivery(db, async () => "sent")).toBe("idle");
+  const report = await reconcileSales(db);
+  expect(report.delivery.some((r) => r.order_id === order.id && r.state === "failed")).toBe(true);
+});
+
+test("monthly GHL subscription is processor verified, expires and renews without perpetual access", async () => {
+  const email = `monthly-${uid()}@unit.test`;
+  const subscriptionId = "sub_" + uid(),
+    customerId = "cus_" + uid(),
+    itemId = "si_" + uid();
+  let invoiceId = "in_" + uid(),
+    paymentId = "pi_" + uid();
+  const prices = recurringPrices(
+    JSON.stringify({
+      essential: "price_monthly_essential",
+      pro: "price_monthly_pro",
+      omni: "price_monthly_omni",
+    }),
+  )!;
+  const now = Math.floor(Date.now() / 1000);
+  let tier: Tier = "pro",
+    status = "active",
+    refunded = false,
+    paid = true,
+    unavailable = false;
+  const start = now - 60,
+    end = start + 30 * 86400;
+  const processor = async (path: string) => {
+    if (unavailable) throw new Error("offline");
+    const amount = { essential: 1900, pro: 4900, omni: 9900 }[tier];
+    if (path === "subscriptions/" + subscriptionId)
+      return {
+        id: subscriptionId,
+        customer: customerId,
+        livemode: false,
+        status,
+        latest_invoice: invoiceId,
+        items: {
+          has_more: false,
+          data: [
+            {
+              id: itemId,
+              quantity: 1,
+              current_period_start: start,
+              current_period_end: end,
+              price: {
+                id: prices[tier],
+                livemode: false,
+                unit_amount: amount,
+                currency: "usd",
+                recurring: { interval: "month", interval_count: 1 },
+              },
+            },
+          ],
+        },
+      };
+    if (path === "customers/" + customerId) return { id: customerId, email, livemode: false };
+    if (path === "invoices/" + invoiceId)
+      return {
+        id: invoiceId,
+        customer: customerId,
+        livemode: false,
+        status: paid ? "paid" : "open",
+        parent: { subscription_details: { subscription: subscriptionId } },
+        currency: "usd",
+        amount_paid: paid ? amount : 0,
+        amount_remaining: paid ? 0 : amount,
+        lines: {
+          has_more: false,
+          data: [
+            {
+              amount,
+              period: { start, end },
+              pricing: { price_details: { price: prices[tier] } },
+              parent: {
+                subscription_item_details: { subscription_item: itemId, proration: false },
+              },
+            },
+          ],
+        },
+      };
+    if (path.startsWith("invoice_payments?"))
+      return {
+        has_more: false,
+        data: [
+          {
+            livemode: false,
+            status: "paid",
+            invoice: invoiceId,
+            currency: "usd",
+            amount_paid: amount,
+            payment: { type: "payment_intent", payment_intent: paymentId },
+          },
+        ],
+      };
+    if (path.startsWith("payment_intents/"))
+      return {
+        id: paymentId,
+        livemode: false,
+        status: "succeeded",
+        customer: customerId,
+        currency: "usd",
+        amount_received: amount,
+        latest_charge: {
+          livemode: false,
+          paid: true,
+          refunded,
+          disputed: false,
+          amount_refunded: refunded ? amount : 0,
+        },
+      };
+    throw new Error("unexpected processor path");
+  };
+  const engine = recurringLicensing({
+    db,
+    stripe: processor,
+    prices,
+    enabled: true,
+    ghlSecret: GHL,
+  });
+  const report = (secret = GHL, buyer = email) =>
+    engine.report(
+      new Request("https://unit.test/v1/webhooks/ghl/subscription", {
+        method: "POST",
+        headers: { "x-trinity-ghl-secret": secret },
+        body: JSON.stringify({ subscriptionId, email: buyer }),
+      }),
+    );
+  expect((await report("wrong")).status).toBe(401);
+  expect((await report(GHL, "wrong@unit.test")).status).toBe(409);
+  paid = false;
+  expect((await report()).status).toBe(409);
+  paid = true;
+  expect((await report()).status).toBe(200);
+  expect((await report()).status).toBe(200);
+  const [who] =
+    await db`SELECT customer_id,workspace_id FROM recurring_licenses WHERE subscription_id=${subscriptionId}`;
+  const effective = () => db.begin(async (tx) => (await lockWorkspace(tx, who))?.tier);
+  expect(await effective()).toBe("pro");
+  expect(
+    await db`SELECT id FROM checkout_orders WHERE workspace_id=${who.workspace_id}`,
+  ).toHaveLength(0);
+  expect(
+    await processRecurringActivation(db, async (recipient) => {
+      expect(recipient).toBe(email);
+      return "sent";
+    }),
+  ).toBe("sent");
+  expect(await processRecurringActivation(db, async () => "sent")).toBe("idle");
+  // A subscriber can buy token packs through GHL, and nothing else one-time.
+  const topUp = async (skus: Sku[]) => {
+    const res = await shop.ghl(
+      new Request("https://unit.test/v1/webhooks/ghl", {
+        method: "POST",
+        headers: { "x-trinity-ghl-secret": GHL },
+        body: JSON.stringify({ eventId: uid(), email, skus, paymentId: intent(skus, email) }),
+      }),
+      true,
+    );
+    return (await res.json()).code;
+  };
+  expect(await topUp(["TRI-PRO"])).toBe("use_subscription_report");
+  expect(await topUp(["TRI-TOKENS-M"])).toBe("applied");
+  expect(await effective()).toBe("pro");
+  await db`UPDATE workspaces SET license_expires_at=now()-interval '1 second' WHERE id=${who.workspace_id}`;
+  expect(await effective()).toBeNull();
+  unavailable = true;
+  await expect(engine.sync(subscriptionId)).rejects.toThrow();
+  expect(await effective()).toBeNull();
+  unavailable = false;
+  expect(await engine.sync(subscriptionId)).toBe("active");
+  tier = "omni";
+  invoiceId = "in_" + uid();
+  paymentId = "pi_" + uid();
+  expect(await engine.sync(subscriptionId)).toBe("active");
+  expect(await effective()).toBe("omni");
+  refunded = true;
+  expect(await engine.sync(subscriptionId)).toBe("inactive");
+  expect(await effective()).toBeNull();
+  refunded = false;
+  paid = false;
+  expect(await engine.sync(subscriptionId)).toBe("inactive");
+  paid = true;
+  expect(await engine.sync(subscriptionId)).toBe("active");
+  status = "canceled";
+  expect(await engine.sync(subscriptionId)).toBe("inactive");
+  expect(await effective()).toBeNull();
+  expect(await processRecurringActivation(db, async () => "sent")).toBe("idle");
 });

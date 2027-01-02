@@ -62,6 +62,18 @@ function draw(
   ctx.fillStyle = glow;
   ctx.fillRect(0, 0, size, size);
 
+  // Light pooled on the black floor beneath the orb.
+  ctx.save();
+  ctx.translate(cx, cy + R * 1.5);
+  ctx.scale(1, 0.13);
+  const pool = ctx.createRadialGradient(0, 0, 0, 0, 0, R * 1.25);
+  pool.addColorStop(0, rgba(hot, 0.5 * bright));
+  pool.addColorStop(0.3, rgba(core, 0.3 * bright));
+  pool.addColorStop(1, rgba(core, 0));
+  ctx.fillStyle = pool;
+  ctx.fillRect(-R * 1.3, -R * 1.3, R * 2.6, R * 2.6);
+  ctx.restore();
+
   // Travelling rings.
   const ringCount = Math.round(Math.abs(s.rings));
   for (let i = 0; i < ringCount; i += 1) {
@@ -134,7 +146,38 @@ function draw(
     ctx.fillStyle = g;
     ctx.fillRect(cx - R * 1.2, cy - R * 1.2, R * 2.4, R * 2.4);
   }
+  // Fine filaments of light drifting under the glass.
+  ctx.lineWidth = Math.max(0.6, size * 0.0022);
+  for (let i = 0; i < 7; i += 1) {
+    const turn = phase.drift * (0.16 + i * 0.03) + i * 0.9;
+    const bend = Math.sin(phase.drift * 0.5 + i * 1.7) * 0.5;
+    ctx.beginPath();
+    for (let k = 0; k <= 24; k += 1) {
+      const u = k / 12 - 1;
+      const px = u * R * 1.1;
+      const py = (Math.sin(u * 2.4 + i + phase.drift * 0.7) * 0.3 + bend * (1 - u * u)) * R;
+      const x = cx + px * Math.cos(turn) - py * Math.sin(turn);
+      const y = cy + px * Math.sin(turn) + py * Math.cos(turn);
+      if (k === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.strokeStyle = rgba(hot, (0.1 + 0.12 * Math.abs(bend)) * bright);
+    ctx.stroke();
+  }
   ctx.globalCompositeOperation = "source-over";
+  // The edge of the sphere falls into shadow on the side away from the light.
+  const limb = ctx.createRadialGradient(cx - R * 0.3, cy - R * 0.35, R * 0.7, cx, cy, R * 1.12);
+  limb.addColorStop(0, "rgba(0,0,0,0)");
+  limb.addColorStop(0.72, "rgba(12,3,0,0.34)");
+  limb.addColorStop(1, "rgba(0,0,0,0.78)");
+  ctx.fillStyle = limb;
+  ctx.fillRect(cx - R * 1.2, cy - R * 1.2, R * 2.4, R * 2.4);
+  // Bounce light returning from the floor.
+  const bounce = ctx.createRadialGradient(cx, cy + R * 1.05, 0, cx, cy + R * 1.05, R * 0.75);
+  bounce.addColorStop(0, rgba(core, 0.7 * bright));
+  bounce.addColorStop(1, rgba(core, 0));
+  ctx.fillStyle = bounce;
+  ctx.fillRect(cx - R * 1.2, cy, R * 2.4, R * 1.2);
   // Glass highlight.
   const hl = ctx.createRadialGradient(
     cx - R * 0.35,
@@ -154,6 +197,22 @@ function draw(
   body(1, 0, 1);
   ctx.strokeStyle = rgba(hot, 0.22 * bright);
   ctx.lineWidth = Math.max(1, size * 0.003);
+  ctx.stroke();
+
+  // Outer glass shell: two soft glints that travel slowly around it.
+  for (let i = 0; i < 2; i += 1) {
+    const from = phase.drift * 0.12 + i * Math.PI - 2.5;
+    ctx.beginPath();
+    ctx.arc(cx, cy, R * 1.13, from, from + 1.25);
+    ctx.strokeStyle = rgba(hot, (i === 0 ? 0.42 : 0.2) * bright);
+    ctx.lineWidth = Math.max(0.8, size * 0.0028);
+    ctx.lineCap = "round";
+    ctx.stroke();
+  }
+  ctx.lineCap = "butt";
+  ctx.beginPath();
+  ctx.arc(cx, cy, R * 1.13, 0, TAU);
+  ctx.strokeStyle = rgba(hot, 0.08 * bright);
   ctx.stroke();
 
   // Rotating arc: directed work in progress.

@@ -26,6 +26,14 @@ const MAX_BODY_BYTES = 256 * 1024;
 const fail = (code: string, status: number) =>
   Response.json({ code }, { status, headers: { "cache-control": "no-store" } });
 
+/** The owner's server. A public address, not a secret: a hosting setting overrides it. */
+export const PRODUCTION_BACKEND = "https://api.trinityai.studio";
+
+// WHY production only: development and tests must never reach real accounts by default.
+export function backendBase(configured: string | undefined, production: boolean) {
+  return configured || (production ? PRODUCTION_BACKEND : undefined);
+}
+
 export function isBackendPath(url: string): boolean {
   return new URL(url).pathname.startsWith("/v1/");
 }

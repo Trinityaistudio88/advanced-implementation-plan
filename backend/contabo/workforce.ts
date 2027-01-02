@@ -96,8 +96,8 @@ async function history(tx: SQL): Promise<Record<string, number>> {
 }
 
 /** Calls used today plus calls already promised to other active missions. */
-async function quota(tx: SQL, excluding: string | null = null) {
-  const limit = dailyLimit() ?? 0;
+async function quota(tx: SQL, tier: Tier, excluding: string | null = null) {
+  const limit = dailyLimit(tier) ?? 0;
   const [used] =
     await tx`SELECT count(*)::int AS n FROM inference_runs WHERE created_at>=date_trunc('day',now()) AND status<>'released'`;
   const [held] = await tx`SELECT COALESCE(SUM(GREATEST(0,
@@ -217,7 +217,8 @@ async function suggestSpecialists(
   const [w] = await scoped(
     db,
     who,
-    async (tx) => tx`SELECT tier,paused FROM workspaces WHERE id=${who.workspace_id}`,
+    async (tx) =>
+      tx`SELECT effective_workspace_tier(tier,license_expires_at) AS tier,paused FROM workspaces WHERE id=${who.workspace_id}`,
   );
   if (!w?.tier || w.paused || !inferenceConfiguration()) return null;
   const max = workforceLimits(w.tier as Tier).specialists;
@@ -330,7 +331,7 @@ async function createMission(
     estimate: {
       plannedCalls: tasks,
       maximumCalls: budget,
-      quota: await quota(tx, m.id),
+      quota: await quota(tx, tier, m.id),
     },
     notices: classification.notices,
   });
@@ -355,12 +356,20 @@ async function command(
     if (!(await allowChild(tx, m.request_id))) return json("workflow_stopped", 409);
     if (m.status !== (action === "approve" ? "awaiting_approval" : "paused"))
       return json("illegal_state", 409);
+    // A mission drafted on a higher plan cannot be started with more than the current one allows.
+    const [team] = await tx`SELECT count(DISTINCT agent_id) FILTER (WHERE kind='work')::int AS n,
+      count(*) FILTER (WHERE kind='review')::int AS reviews FROM mission_tasks WHERE mission_id=${id}`;
+    if (
+      team.n > workforceLimits(tier).specialists ||
+      (team.reviews && !hasFeature(tier, "workforce.collaboration"))
+    )
+      return json("upgrade_required", 403);
     const [active] = await tx`SELECT count(*)::int AS n FROM missions
       WHERE id<>${id} AND status IN ('queued','running','verifying','correcting')`;
     if (active.n >= workforceLimits(tier).activeMissions) return json("mission_limit", 409);
     const [open] =
       await tx`SELECT count(*)::int AS n FROM mission_tasks WHERE mission_id=${id} AND status<>'completed'`;
-    const q = await quota(tx, id);
+    const q = await quota(tx, tier, id);
     if (q.available < open.n) return json("insufficient_quota", 409, { quota: q });
     if (!fromJson<{ modelId?: string }>(m.options).modelId && !inferenceConfiguration())
       return json("inference_not_configured", 503);
@@ -503,7 +512,7 @@ async function overview(tx: SQL, tier: Tier) {
     missions,
     recommendations: attention,
     limits: workforceLimits(tier),
-    quota: await quota(tx),
+    quota: await quota(tx, tier),
   });
 }
 
@@ -655,7 +664,7 @@ export async function workforce(
       : null;
   return scoped(db, who, async (tx) => {
     const [w] =
-      await tx`SELECT tier,paused FROM workspaces WHERE id=${who.workspace_id} AND customer_id=${who.customer_id} FOR UPDATE`;
+      await tx`SELECT effective_workspace_tier(tier,license_expires_at) AS tier,paused FROM workspaces WHERE id=${who.workspace_id} AND customer_id=${who.customer_id} FOR UPDATE`;
     if (!w?.tier || w.paused) return json("not_authorized", 403);
     const tier = w.tier as Tier;
     let m: RegExpExecArray | null;

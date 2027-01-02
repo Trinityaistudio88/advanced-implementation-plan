@@ -7,7 +7,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { ChoiceChip, DemoTag, RadioCard, RovingGroup } from "@/design-system/ui";
 import { commandById } from "@/domain/commands";
-import { featuresIntroducedBy, TIER_ORDER, TIER_PRICE, tierRank } from "@/domain/entitlements";
+import { featuresIntroducedBy, TIER_ORDER, tierRank } from "@/domain/entitlements";
 import { personalize } from "@/domain/personalization";
 import { useI18n } from "@/i18n";
 import { LiveAccess } from "@/integrations/LiveAccess";
@@ -24,6 +24,7 @@ import {
 import { TrinityPulse } from "@/pulse/TrinityPulse";
 import { services } from "@/services";
 import { Wordmark } from "@/shell/AppShell";
+import { LanguageToggle } from "@/shell/LanguageToggle";
 import { useApp } from "@/store/store";
 
 const TOTAL = 8;
@@ -36,32 +37,6 @@ export const FIRST_ACTIONS = [
   "Create a morning briefing routine",
   "Help me organize my projects",
 ] as const;
-
-function LanguageToggle() {
-  const lang = useApp((s) => s.preferences.language);
-  return (
-    <div
-      role="group"
-      aria-label="Language / Idioma"
-      className="flex rounded-full border border-border p-0.5 text-xs"
-    >
-      {(["en", "es"] as const).map((l) => (
-        <button
-          key={l}
-          type="button"
-          aria-pressed={lang === l}
-          onClick={() => services.profile.updatePreferences({ language: l })}
-          className={cn(
-            "min-h-8 cursor-pointer rounded-full px-3 font-medium uppercase",
-            lang === l ? "bg-foreground text-background" : "text-muted-foreground",
-          )}
-        >
-          {l}
-        </button>
-      ))}
-    </div>
-  );
-}
 
 function StepFrame({
   step,
@@ -137,7 +112,7 @@ function StepFrame({
         <h1
           ref={heading}
           tabIndex={-1}
-          className="font-display text-3xl outline-hidden sm:text-4xl"
+          className="font-display text-[2.125rem] text-balance outline-hidden sm:text-5xl"
         >
           {title}
         </h1>
@@ -304,7 +279,7 @@ function AccountStep() {
               key={x}
               selected={tier === x}
               onSelect={() => void services.license.changeTier(x)}
-              title={`TRINITY ONE ${TIER_NAME[x]} — $${TIER_PRICE[x]}`}
+              title={`TRINITY ONE ${TIER_NAME[x]}`}
               description={featuresIntroducedBy(x)
                 .map((e) => tx(e.label))
                 .slice(0, 3)
@@ -367,7 +342,6 @@ export function Onboarding({ step, onStep }: { step: number; onStep: (step: numb
   const tier = useApp((s) => s.license.tier);
   const accountReady = customer.name.trim().length > 0 && EMAIL.test(customer.email);
   const [showTuning, setShowTuning] = useState(false);
-  const [showAccess, setShowAccess] = useState(false);
   const name = assistant.name.trim() || "Trinity";
 
   const back = () => onStep(Math.max(1, step - 1));
@@ -384,62 +358,69 @@ export function Onboarding({ step, onStep }: { step: number; onStep: (step: numb
 
   if (current === 1) {
     return (
-      <div className="relative mx-auto flex min-h-dvh w-full max-w-xl flex-col px-6 pt-safe">
-        <header className="flex items-center justify-between py-5">
-          <Wordmark />
-          <LanguageToggle />
-        </header>
-        <main className="flex flex-1 flex-col items-center justify-center pb-10 text-center">
-          <TrinityPulse state="idle" className="w-64 max-w-[70vw] sm:w-80" />
-          <h1 className="font-display -mt-2 text-[2.75rem] sm:text-6xl">
-            TRINITY <span className="text-primary">ONE</span>
-          </h1>
-          <p className="font-editorial mt-4 text-2xl text-foreground/90 sm:text-3xl">
-            {t("One intelligence. Your entire life.")}
-          </p>
-          <p className="mt-6 max-w-md text-[0.9375rem] leading-relaxed text-muted-foreground">
-            {t(
-              "A personal intelligence that learns how you live and work, keeps your priorities in order and acts only with your authorization.",
-            )}
-          </p>
-          <div className="mt-10 grid w-full max-w-xs gap-3">
-            {showAccess ? (
-              <>
-                <LiveAccess
-                  onAuthenticated={async () => {
-                    if (!(await connectLive())) throw new Error("authentication_required");
-                  }}
-                />
-                <Button variant="ghost" onClick={() => setShowAccess(false)}>
-                  {t("Back")}
-                </Button>
-              </>
-            ) : (
-              <>
-                <Button size="lg" onClick={() => setShowAccess(true)}>
-                  {t("Activate or sign in")}
-                </Button>
+      <div className="relative isolate overflow-hidden">
+        <div
+          aria-hidden
+          className="horizon top-[calc(100%-5.5rem)] -z-10 sm:top-[calc(100%-7rem)]"
+        />
+        <div className="relative mx-auto flex min-h-dvh w-full max-w-2xl flex-col px-6 pt-safe">
+          <header className="flex items-center justify-between py-5">
+            <Wordmark />
+            <LanguageToggle />
+          </header>
+          <main className="flex flex-1 flex-col items-center justify-center pb-10 text-center">
+            <TrinityPulse state="idle" className="-my-4 w-52 sm:-my-8 sm:w-[28rem]" />
+            <h1 className="font-display relative -mt-4 text-[3.25rem] sm:text-8xl">
+              TRINITY <span className="text-primary">ONE</span>
+            </h1>
+            <p className="font-editorial mt-4 text-2xl text-foreground/90 sm:text-3xl">
+              {t("One intelligence. Your entire life.")}
+            </p>
+            <p className="mt-6 max-w-md text-[0.9375rem] leading-relaxed text-muted-foreground max-sm:hidden">
+              {t(
+                "A personal intelligence that learns how you live and work, keeps your priorities in order and acts only with your authorization.",
+              )}
+            </p>
+            <div className="mt-10 grid w-full max-w-xs gap-3">
+              <LiveAccess
+                onAuthenticated={async () => {
+                  if (!(await connectLive())) throw new Error("authentication_required");
+                }}
+              />
+            </div>
+          </main>
+          <footer className="pb-safe grid justify-items-center gap-2 pb-5">
+            <p className="text-sm font-semibold">{t("Try it as a client")}</p>
+            <div className="flex flex-wrap justify-center gap-2">
+              {TIER_ORDER.map((x) => (
                 <Button
-                  size="lg"
-                  variant="ghost"
-                  onClick={() => {
-                    services.analytics.track("onboarding_started");
-                    onStep(2);
+                  key={x}
+                  variant="outline"
+                  className="min-h-11 rounded-full"
+                  onClick={async () => {
+                    await services.license.changeTier(x);
+                    services.profile.completeOnboarding();
+                    void navigate({ to: "/setup" });
                   }}
                 >
-                  {t("Explore the demonstration")}
+                  {TIER_NAME[x]}
                 </Button>
-              </>
-            )}
-          </div>
-        </main>
-        <footer className="pb-safe">
-          <p className="pb-5 text-center text-xs leading-relaxed text-muted-foreground">
-            {t(
-              "Already purchased? Activate your secure workspace. The optional demonstration uses simulated data.",
-            )}
-          </p>
-        </footer>
+              ))}
+            </div>
+            <Button
+              variant="link"
+              onClick={() => {
+                services.analytics.track("onboarding_started");
+                onStep(2);
+              }}
+            >
+              {t("Explore the demonstration")}
+            </Button>
+            <p className="text-center text-xs leading-relaxed text-muted-foreground">
+              {t("The demonstration uses simulated data.")}
+            </p>
+          </footer>
+        </div>
       </div>
     );
   }
