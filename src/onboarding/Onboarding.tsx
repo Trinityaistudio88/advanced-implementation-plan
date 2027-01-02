@@ -390,6 +390,23 @@ export function Onboarding({ step, onStep }: { step: number; onStep: (step: numb
             </div>
           </main>
           <footer className="pb-safe grid justify-items-center gap-2 pb-5">
+            <p className="text-sm font-semibold">{t("Try it as a client")}</p>
+            <div className="flex flex-wrap justify-center gap-2">
+              {TIER_ORDER.map((x) => (
+                <Button
+                  key={x}
+                  variant="outline"
+                  className="min-h-11 rounded-full"
+                  onClick={async () => {
+                    await services.license.changeTier(x);
+                    services.profile.completeOnboarding();
+                    void navigate({ to: "/setup" });
+                  }}
+                >
+                  {TIER_NAME[x]}
+                </Button>
+              ))}
+            </div>
             <Button
               variant="link"
               onClick={() => {

@@ -12,6 +12,7 @@ import { useInboxCount } from "@/integrations/live/use-inbox-count";
 import { useApp, useLive } from "@/store/store";
 import { ContextSwitcher } from "./ContextSwitcher";
 import { PauseBanner, PauseControl } from "./PauseControl";
+import { DemoPlanSwitch } from "./DemoPlanSwitch";
 import { restoreFocus, setDemoPanel, setMenu, useUi } from "./ui-store";
 
 function Wordmark({ className }: { className?: string }) {
@@ -210,6 +211,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
 
         <PauseBanner />
+        {!live ? <DemoPlanSwitch /> : null}
 
         <main
           id="main"

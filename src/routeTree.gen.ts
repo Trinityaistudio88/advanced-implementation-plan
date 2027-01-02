@@ -28,6 +28,7 @@ import { Route as PlansRouteImport } from './routes/plans'
 import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as PulseRouteImport } from './routes/pulse'
 import { Route as SettingsRouteImport } from './routes/settings'
+import { Route as SetupRouteImport } from './routes/setup'
 import { Route as SkillsRouteImport } from './routes/skills'
 import { Route as TodayRouteImport } from './routes/today'
 import { Route as WelcomeRouteImport } from './routes/welcome'
@@ -130,6 +131,11 @@ const SettingsRoute = SettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SetupRoute = SetupRouteImport.update({
+  id: '/setup',
+  path: '/setup',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SkillsRoute = SkillsRouteImport.update({
   id: '/skills',
   path: '/skills',
@@ -181,6 +187,7 @@ export interface FileRoutesByFullPath {
   '/privacy': typeof PrivacyRoute
   '/pulse': typeof PulseRoute
   '/settings': typeof SettingsRoute
+  '/setup': typeof SetupRoute
   '/skills': typeof SkillsRoute
   '/today': typeof TodayRoute
   '/welcome': typeof WelcomeRoute
@@ -208,6 +215,7 @@ export interface FileRoutesByTo {
   '/privacy': typeof PrivacyRoute
   '/pulse': typeof PulseRoute
   '/settings': typeof SettingsRoute
+  '/setup': typeof SetupRoute
   '/skills': typeof SkillsRoute
   '/today': typeof TodayRoute
   '/welcome': typeof WelcomeRoute
@@ -236,6 +244,7 @@ export interface FileRoutesById {
   '/privacy': typeof PrivacyRoute
   '/pulse': typeof PulseRoute
   '/settings': typeof SettingsRoute
+  '/setup': typeof SetupRoute
   '/skills': typeof SkillsRoute
   '/today': typeof TodayRoute
   '/welcome': typeof WelcomeRoute
@@ -265,6 +274,7 @@ export interface FileRouteTypes {
     | '/privacy'
     | '/pulse'
     | '/settings'
+    | '/setup'
     | '/skills'
     | '/today'
     | '/welcome'
@@ -292,6 +302,7 @@ export interface FileRouteTypes {
     | '/privacy'
     | '/pulse'
     | '/settings'
+    | '/setup'
     | '/skills'
     | '/today'
     | '/welcome'
@@ -319,6 +330,7 @@ export interface FileRouteTypes {
     | '/privacy'
     | '/pulse'
     | '/settings'
+    | '/setup'
     | '/skills'
     | '/today'
     | '/welcome'
@@ -347,6 +359,7 @@ export interface RootRouteChildren {
   PrivacyRoute: typeof PrivacyRoute
   PulseRoute: typeof PulseRoute
   SettingsRoute: typeof SettingsRoute
+  SetupRoute: typeof SetupRoute
   SkillsRoute: typeof SkillsRoute
   TodayRoute: typeof TodayRoute
   WelcomeRoute: typeof WelcomeRoute
@@ -490,6 +503,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/setup': {
+      id: '/setup'
+      path: '/setup'
+      fullPath: '/setup'
+      preLoaderRoute: typeof SetupRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/skills': {
       id: '/skills'
       path: '/skills'
@@ -555,6 +575,7 @@ const rootRouteChildren: RootRouteChildren = {
   PrivacyRoute: PrivacyRoute,
   PulseRoute: PulseRoute,
   SettingsRoute: SettingsRoute,
+  SetupRoute: SetupRoute,
   SkillsRoute: SkillsRoute,
   TodayRoute: TodayRoute,
   WelcomeRoute: WelcomeRoute,

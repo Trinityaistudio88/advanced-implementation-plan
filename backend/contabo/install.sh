@@ -73,6 +73,20 @@ if [[ -z $(value TRINITY_INFERENCE_URL) && -t 0 ]]; then
   fi
 fi
 
+if [[ -z $(value GOOGLE_CLIENT_ID) && -t 0 ]]; then
+  say "Gmail, Calendar and Drive (press Enter to skip)"
+  echo "In Google Cloud, create an OAuth web client with this redirect address:"
+  echo "  $APP_URL/v1/actions/oauth/callback"
+  read -rp "Client ID: " gid
+  if [[ -n $gid ]]; then
+    read -rsp "Client secret (hidden): " gsecret
+    echo
+    [[ -n $gsecret && "$gid$gsecret" != *\'* ]] || die "the Google settings were not complete; run again to retry"
+    set_value GOOGLE_CLIENT_ID "'$gid'"
+    set_value GOOGLE_CLIENT_SECRET "'$gsecret'"
+  fi
+fi
+
 if [[ -n $(docker compose ps -q database 2>/dev/null) ]]; then
   say "Backing up the database before updating"
   key=/root/.trinity-backup-key
