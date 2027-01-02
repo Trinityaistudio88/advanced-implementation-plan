@@ -1,6 +1,7 @@
 import {
   Activity,
   BookOpen,
+  ListChecks,
   Bell,
   Brain,
   Briefcase,
@@ -41,6 +42,7 @@ export interface NavItem {
     | "/health"
     | "/install"
     | "/skills"
+    | "/setup"
     | "/help"
     | "/commands"
     | "/journey"
@@ -70,6 +72,7 @@ export const SECONDARY_NAV: { group: string; items: NavItem[] }[] = [
   {
     group: "Your assistant",
     items: [
+      { to: "/setup", label: "Set up", icon: ListChecks },
       { to: "/skills", label: "Skills and about you", icon: BookOpen },
       { to: "/commands", label: "Commands", icon: Command },
       { to: "/journey", label: "Learning journey", icon: Milestone },

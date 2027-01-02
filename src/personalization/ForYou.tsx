@@ -17,6 +17,35 @@ const LABEL: Record<LifeArea, string> = {
 
 const NONE: string[] = [];
 
+export function AreaPicker() {
+  const { t } = useI18n();
+  const areas = useApp((s) => s.preferences.lifeAreas) ?? NONE;
+  const toggle = (a: LifeArea) =>
+    services.profile.updatePreferences({
+      lifeAreas: areas.includes(a) ? areas.filter((x) => x !== a) : [...areas, a].slice(-3),
+    });
+  return (
+    <div className="mt-3 flex flex-wrap gap-2">
+      {LIFE_AREAS.map((a) => (
+        <button
+          key={a}
+          type="button"
+          aria-pressed={areas.includes(a)}
+          onClick={() => toggle(a)}
+          className={cn(
+            "min-h-11 cursor-pointer rounded-full border px-4 text-sm transition-colors",
+            areas.includes(a)
+              ? "border-primary bg-primary/15 text-foreground"
+              : "border-border text-muted-foreground hover:border-primary/50",
+          )}
+        >
+          {t(LABEL[a])}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function ForYou({ onAsk, busy }: { onAsk: (text: string) => void; busy: boolean }) {
   const { t, lang } = useI18n();
   const areas = useApp((s) => s.preferences.lifeAreas) ?? NONE;
@@ -25,34 +54,13 @@ export function ForYou({ onAsk, busy }: { onAsk: (text: string) => void; busy: b
   useEffect(() => setHour(new Date().getHours()), []);
   if (hour === null) return null;
   const l = lang === "es" ? "es" : "en";
-  const toggle = (a: LifeArea) =>
-    services.profile.updatePreferences({
-      lifeAreas: areas.includes(a) ? areas.filter((x) => x !== a) : [...areas, a].slice(-3),
-    });
   return (
     <section aria-label={t("For you now")} className="mt-10">
       <h2 className="text-lg font-semibold tracking-tight">{t("For you now")}</h2>
       <p className="mt-1 text-sm text-muted-foreground">
         {t("Pick up to three parts of your life.")}
       </p>
-      <div className="mt-3 flex flex-wrap gap-2">
-        {LIFE_AREAS.map((a) => (
-          <button
-            key={a}
-            type="button"
-            aria-pressed={areas.includes(a)}
-            onClick={() => toggle(a)}
-            className={cn(
-              "min-h-11 cursor-pointer rounded-full border px-4 text-sm transition-colors",
-              areas.includes(a)
-                ? "border-primary bg-primary/15 text-foreground"
-                : "border-border text-muted-foreground hover:border-primary/50",
-            )}
-          >
-            {t(LABEL[a])}
-          </button>
-        ))}
-      </div>
+      <AreaPicker />
       <ul className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
         {forYou(areas, hour).map((r, i) => (
           <li key={r.id} className="rise" style={{ animationDelay: `${i * 70}ms` }}>
