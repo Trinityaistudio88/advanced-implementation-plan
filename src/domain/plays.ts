@@ -220,7 +220,10 @@ const clean = (v: string | undefined) => (v ?? "").trim().slice(0, PLAY_ANSWER_L
 export function playRequest(p: Play, values: Record<string, string>, lang: "en" | "es") {
   const answers = p.fields.map((f) => [f.label[lang], clean(values[f.id])] as const);
   if (answers.some(([, v]) => !v)) return null;
-  return `/${p.skill} ${p.ask[lang]} ${answers.map(([l, v]) => `${l} ${v}`).join(". ")}`;
+  // A request that already ends by introducing its one answer does not repeat the question.
+  const single = answers.length === 1 && p.ask[lang].endsWith(":");
+  const body = answers.map(([l, v]) => (single ? v : `${l} ${v}`)).join(". ");
+  return `/${p.skill} ${p.ask[lang]} ${body}`;
 }
 
 export function councilRequest(seats: readonly string[], question: string) {

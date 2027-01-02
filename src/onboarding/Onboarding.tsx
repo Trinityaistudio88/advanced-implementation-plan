@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, ArrowRight, CheckCircle2, ChevronDown, MailCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,6 +11,8 @@ import { featuresIntroducedBy, TIER_ORDER, tierRank } from "@/domain/entitlement
 import { personalize } from "@/domain/personalization";
 import { useI18n } from "@/i18n";
 import { LiveAccess } from "@/integrations/LiveAccess";
+import { useTryPlan } from "@/personalization/useTryPlan";
+import { greetNewcomer } from "@/shell/after-welcome";
 import { connectLive } from "@/integrations/live/adapter";
 import { ProviderCards } from "@/integrations/ProviderCards";
 import { TIER_NAME } from "@/licensing/Gate";
@@ -336,6 +338,7 @@ function AccountStep() {
 export function Onboarding({ step, onStep }: { step: number; onStep: (step: number) => void }) {
   const { t } = useI18n();
   const navigate = useNavigate();
+  const tryPlan = useTryPlan();
   const customer = useApp((s) => s.customer);
   const assistant = useApp((s) => s.assistant);
   const prefs = useApp((s) => s.preferences);
@@ -384,24 +387,27 @@ export function Onboarding({ step, onStep }: { step: number; onStep: (step: numb
             <div className="mt-10 grid w-full max-w-xs gap-3">
               <LiveAccess
                 onAuthenticated={async () => {
+                  greetNewcomer();
                   if (!(await connectLive())) throw new Error("authentication_required");
                 }}
               />
             </div>
           </main>
           <footer className="pb-safe grid justify-items-center gap-2 pb-5">
-            <p className="text-sm font-semibold">{t("Try it as a client")}</p>
+            <p className="text-sm font-semibold">
+              {t("Try it as a client")}
+              {" · "}
+              <Link to="/offer" className="text-primary-text underline">
+                {t("See plans")}
+              </Link>
+            </p>
             <div className="flex flex-wrap justify-center gap-2">
               {TIER_ORDER.map((x) => (
                 <Button
                   key={x}
                   variant="outline"
                   className="min-h-11 rounded-full"
-                  onClick={async () => {
-                    await services.license.changeTier(x);
-                    services.profile.completeOnboarding();
-                    void navigate({ to: "/setup" });
-                  }}
+                  onClick={() => void tryPlan(x)}
                 >
                   {TIER_NAME[x]}
                 </Button>

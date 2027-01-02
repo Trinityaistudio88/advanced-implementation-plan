@@ -2938,4 +2938,36 @@ export const es: Record<string, string> = {
     "La voz se detuvo porque el espacio cambió o está en pausa.",
   "Voice is unavailable while JARVIS is paused.":
     "La voz no está disponible mientras JARVIS está en pausa.",
+  "Nice to meet you, {name}. Here is your plan for today.":
+    "Mucho gusto, {name}. Este es tu plan para hoy.",
+  "Nice to meet you. Here is your plan for today.": "Mucho gusto. Este es tu plan para hoy.",
+  "What should I call you?": "¿Cómo te llamo?",
+  "What matters most to you right now?": "¿Qué es lo más importante para ti ahora?",
+  "What is on your plate today?": "¿Qué tienes pendiente hoy?",
+  "{done} of {total}": "{done} de {total}",
+  "Make my plan": "Haz mi plan",
+  "Skip for now": "Omitir por ahora",
+  "Get your access key after you pay.": "Recibe tu clave de acceso después de pagar.",
+  "Open the app on your phone and add it to your home screen.":
+    "Abre la app en tu teléfono y añádela a la pantalla de inicio.",
+  "Enter your key and say hello.": "Escribe tu clave y saluda.",
+  "Your day, handled from your phone.": "Tu día, resuelto desde el teléfono.",
+  "Trinity plans your day, writes your follow-ups and talks back.":
+    "Trinity planifica tu día, escribe tus seguimientos y te contesta hablando.",
+  "See plans": "Ver planes",
+  "Try it free": "Pruébala gratis",
+  "Demonstration video": "Video de demostración",
+  "Recorded in the demonstration. Answers shown are samples.":
+    "Grabado en la demostración. Las respuestas son ejemplos.",
+  "Choose your plan": "Elige tu plan",
+  "Buy {tier}": "Comprar {tier}",
+  "Try {tier} free": "Probar {tier} gratis",
+  "AI usage uses your own AI account or a token pack. Plans do not renew.":
+    "La IA usa tu propia cuenta o un paquete de tokens. Los planes no se renuevan.",
+  "Add to your phone": "Añadir a tu teléfono",
+  "I have a key": "Tengo una clave",
+  "one-time": "pago único",
+  "Here is the kind of result you get.": "Así es el resultado que obtienes.",
+  "Unlock with {tier}": "Desbloquear con {tier}",
+  "Example only, not your data.": "Solo un ejemplo, no son tus datos.",
 };

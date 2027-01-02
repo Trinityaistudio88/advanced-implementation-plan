@@ -16,12 +16,14 @@ import {
   PLAY_ANSWER_LIMIT,
   councilRequest,
   playRequest,
+  playSample,
   playTier,
   sortedPlays,
   type Play,
 } from "@/domain/plays";
+import { formatMoney, tierQuote } from "@/domain/pricing";
 import { useI18n } from "@/i18n";
-import { TierBadge } from "@/licensing/Gate";
+import { TierBadge, TIER_NAME } from "@/licensing/Gate";
 import { cn } from "@/lib/utils";
 import { openUpgrade } from "@/shell/ui-store";
 import { useApp } from "@/store/store";
@@ -40,6 +42,14 @@ export function Plays({ onAsk, busy }: { onAsk: (text: string) => void; busy: bo
   const [seats, setSeats] = useState<string[]>(["board-advisor"]);
   const council = hasFeature(tier, "specialists.advanced");
   const l = lang === "es" ? "es" : "en";
+  const needed = open === "council" ? "omni" : open ? playTier(open) : null;
+  const gate = needed ? FEATURE[needed] : undefined;
+  const locked = Boolean(gate && !hasFeature(tier, gate));
+  const quote = locked && needed ? tierQuote(tier, needed) : null;
+  const sample =
+    open === "council"
+      ? playSample(councilRequest(["board-advisor", "red-team"], "?") ?? "")
+      : open?.sample;
   const request =
     open === "council"
       ? councilRequest(seats, values["question"] ?? "")
@@ -70,7 +80,7 @@ export function Plays({ onAsk, busy }: { onAsk: (text: string) => void; busy: bo
       <button
         type="button"
         disabled={busy}
-        onClick={() => (council ? show("council") : openUpgrade("specialists.advanced"))}
+        onClick={() => show("council")}
         className="surface surface-lit lift mt-4 grid w-full cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-4 p-5 text-left disabled:opacity-50"
       >
         <span className="medallion size-12">
@@ -98,7 +108,7 @@ export function Plays({ onAsk, busy }: { onAsk: (text: string) => void; busy: bo
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => (locked ? openUpgrade(feature) : show(p))}
+                onClick={() => show(p)}
                 className={cn(
                   "surface lift flex h-full min-h-32 w-full cursor-pointer flex-col justify-between gap-3 p-4 text-left disabled:opacity-50",
                   locked && "opacity-70",
@@ -123,7 +133,28 @@ export function Plays({ onAsk, busy }: { onAsk: (text: string) => void; busy: bo
       </ul>
       <Dialog open={open !== null} onOpenChange={(o) => (o ? undefined : setOpen(null))}>
         <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-md">
-          {open ? (
+          {open && locked ? (
+            <div className="grid gap-4">
+              <DialogHeader className="text-left">
+                <DialogTitle>
+                  {open === "council" ? t("Advisor council") : tx(open.title)}
+                </DialogTitle>
+                <DialogDescription>{t("Here is the kind of result you get.")}</DialogDescription>
+              </DialogHeader>
+              {sample ? <p className="surface p-4 text-sm">{tx(sample)}</p> : null}
+              <Button
+                size="lg"
+                onClick={() => {
+                  setOpen(null);
+                  openUpgrade(gate);
+                }}
+              >
+                {t("Unlock with {tier}", { tier: TIER_NAME[needed!] })}
+                {quote ? ` · ${formatMoney(quote.due, lang)}` : ""}
+              </Button>
+              <p className="text-xs text-muted-foreground">{t("Example only, not your data.")}</p>
+            </div>
+          ) : open ? (
             <form
               className="grid gap-4"
               onSubmit={(e) => {
