@@ -43,6 +43,8 @@ plan.
 | Feature                                                            | Essential $19 | Pro $49     | Omni $99      |
 | ------------------------------------------------------------------ | ------------- | ----------- | ------------- |
 | Assistant chat, voice, connect your own AI                         | yes           | yes         | yes           |
+| One-tap plays                                                      | everyday      | + business  | + business    |
+| Advisor council (up to three advisors in one answer)               | no            | no          | yes           |
 | Basic memory, personal workspace, basic integrations, read actions | yes           | yes         | yes           |
 | Routines (personal)                                                | 3             | up to 25    | up to 25      |
 | Business workspace                                                 | no            | yes         | yes           |
@@ -52,7 +54,7 @@ plan.
 | Actions a day, connections, watches                                | 10, 1, 0      | 50, 5, 5    | 200, 20, 20   |
 | TRINITY AI tokens (monthly plan: each month; one-time: once)       | 500,000       | 2M          | 5M            |
 | Model requests a day                                               | 50            | 200         | 600           |
-| Ready-made skills (`src/domain/skills/library.ts`)                 | 4             | 10          | 15            |
+| Ready-made skills (`src/domain/skills/library.ts`)                 | 9             | 18          | 24            |
 | Your own SKILL.md files                                            | 3             | 20          | 100           |
 | Skills per answer                                                  | 1             | 2           | 3             |
 | Longest answer (tokens)                                            | 1,000         | 2,000       | 3,000         |
@@ -62,8 +64,8 @@ plan.
 ### Listed for Omni but not built
 
 These are in `NOT_YET_DELIVERED`, so customers are not told they have them: multi-business (the server
-has one business scope), business intelligence and expanded autonomy (screen only, no server
-feature), and advanced specialists (Omni only allows more of the same specialists). Decide whether to
+has one business scope), and business intelligence and expanded autonomy (screen only, no server
+feature). Decide whether to
 build them or to stop selling them.
 
 ### After a downgrade
@@ -94,3 +96,17 @@ One workspace has one key. A purchase changes what the key opens, never which ke
 - `TRINITY_STORE_URL` is your upgrade and top-up page. The app links to it and shows no prices.
 - Your model's cost decides whether these amounts make money. They are in
   `src/domain/ai-tokens.ts`. At $69 for 12M tokens you break even at $5.75 per million.
+
+## Selling by hand
+
+Use this when you take payment with your own link (for example a GoHighLevel payment link). Run on
+the server, from `/opt/trinity-one/backend/contabo`:
+
+```sh
+admin="docker compose run --rm api bun backend/contabo/access-admin.ts"
+$admin sell buyer@example.com pro        # creates the plan and prints the message to send
+$admin upgrade buyer@example.com omni    # same key, higher plan
+$admin end buyer@example.com             # after you refund them
+```
+
+`upgrade` and `end` refuse any account that has a processor-verified payment.

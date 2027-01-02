@@ -13,6 +13,66 @@ export interface LibrarySkill {
 
 export const SKILL_LIBRARY: readonly LibrarySkill[] = [
   {
+    name: "trip-planner",
+    tier: "essential",
+    title: { en: "Trip planner", es: "Planificador de viajes" },
+    description: {
+      en: "Builds a realistic day-by-day trip.",
+      es: "Arma un viaje realista día por día.",
+    },
+    triggers: ["plan a trip", "itinerary", "planea un viaje", "itinerario"],
+    instructions:
+      "# Trip planner\n\n## Steps\n1. Use the dates, budget and interests given; ask only for what changes the plan.\n2. Group each day by area and leave slack.\n3. Mark prices and opening times as things to check; never present them as confirmed.\n\n## Output\nA day-by-day plan, a budget outline, then what to book first.",
+  },
+  {
+    name: "study-coach",
+    tier: "essential",
+    title: { en: "Study coach", es: "Coach de estudio" },
+    description: {
+      en: "Turns a topic into a plan and a quiz.",
+      es: "Convierte un tema en un plan y un repaso.",
+    },
+    triggers: ["help me study", "study plan", "quiz me", "ayúdame a estudiar", "plan de estudio"],
+    instructions:
+      "# Study coach\n\n## Steps\n1. Find the goal and the time available.\n2. Explain the core idea plainly, then break the rest into short sessions.\n3. Ask one question at a time and correct gently.\n\n## Output\nThe plan, then the first question.",
+  },
+  {
+    name: "lead-qualifier",
+    tier: "pro",
+    title: { en: "Lead qualifier", es: "Calificador de clientes" },
+    description: {
+      en: "Decides whether a lead is worth chasing.",
+      es: "Decide si vale la pena seguir a un posible cliente.",
+    },
+    triggers: ["qualify this lead", "qualify a lead", "califica este cliente"],
+    instructions:
+      "# Lead qualifier\n\n## Steps\n1. Score need, budget, authority and timing from what was given; mark the unknowns.\n2. Say pursue, nurture or drop, and why.\n3. Write the two questions that would change the score.\n\n## Output\nVerdict, a short score table, then the next message.",
+  },
+  {
+    name: "review-reply",
+    tier: "pro",
+    title: { en: "Review replies", es: "Respuestas a reseñas" },
+    description: {
+      en: "Answers public reviews calmly.",
+      es: "Responde reseñas con calma.",
+    },
+    triggers: ["reply to a review", "bad review", "responder una reseña", "reseña"],
+    instructions:
+      "# Review replies\n\n## Steps\n1. Thank them and name the specific point raised.\n2. Never argue or reveal private details; offer a private channel to fix it.\n3. Promise only what the owner said they can do.\n\n## Output\nThe public reply, then the private follow-up.",
+  },
+  {
+    name: "growth-strategist",
+    tier: "omni",
+    title: { en: "Growth strategist", es: "Estratega de crecimiento" },
+    description: {
+      en: "Finds the cheapest next way to grow.",
+      es: "Encuentra la forma más económica de crecer.",
+    },
+    triggers: ["grow my business", "growth plan", "hacer crecer mi negocio", "plan de crecimiento"],
+    instructions:
+      "# Growth strategist\n\n## Steps\n1. Map how money comes in today from the facts given.\n2. Name the weakest step and three experiments to fix it, cheapest first.\n3. Give each a measure, a limit on spend and a date to stop.\n\n## Output\nThe weakest step, three experiments, then which to start.",
+  },
+  {
     name: "daily-planner",
     tier: "essential",
     title: { en: "Daily planner", es: "Planificador diario" },

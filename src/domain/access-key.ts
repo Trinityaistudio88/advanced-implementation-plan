@@ -15,3 +15,22 @@ export function normalizeAccessKey(input: unknown): string | null {
   const body = compact.slice(3).replaceAll("O", "0").replace(/[IL]/g, "1");
   return BODY.test(body) ? formatAccessKey(body) : null;
 }
+
+/** What a seller pastes to a buyer after a hand sale. */
+export function welcomeMessage(plan: string, key: string, appUrl: string) {
+  const link = new URL("/get", appUrl).href;
+  const name = plan.toUpperCase();
+  return [
+    `Welcome to TRINITY ONE ${name}!`,
+    `1. Open this on your phone in Safari or Chrome: ${link}`,
+    "2. Add it to your home screen, then open it.",
+    `3. Enter your access key: ${key}`,
+    "Keep the key private. It works on up to 3 devices.",
+    "",
+    `Bienvenido a TRINITY ONE ${name}.`,
+    `1. Abre este enlace en tu teléfono con Safari o Chrome: ${link}`,
+    "2. Añádela a tu pantalla de inicio y ábrela.",
+    `3. Escribe tu clave de acceso: ${key}`,
+    "Guarda la clave en privado. Funciona en hasta 3 dispositivos.",
+  ].join("\n");
+}

@@ -67,6 +67,7 @@ test("each plan includes exactly its own features", () => {
     "integrations.basic",
     "routines.limited",
     "actions.read",
+    "plays.everyday",
   ]);
   expect(added("pro", "essential")).toEqual([
     "learning.advanced",
@@ -77,6 +78,7 @@ test("each plan includes exactly its own features", () => {
     "integrations.expanded",
     "routines.advanced",
     "workforce.collaboration",
+    "plays.business",
     "actions.write",
   ]);
   expect(added("omni", "pro")).toEqual([
