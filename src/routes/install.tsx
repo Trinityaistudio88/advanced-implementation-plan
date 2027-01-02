@@ -104,6 +104,21 @@ function Install() {
           </ul>
         </Section>
       ))}
+      <Section title={t("Graphical desktop qualification")}>
+        <p className="text-sm text-muted-foreground">
+          {t(
+            "The native desktop candidate adds a floating window, tray controls and an optional global shortcut. It is not a signed customer installer. Use the browser for voice, connections and exports.",
+          )}
+        </p>
+        <a
+          className="text-sm underline"
+          href="https://github.com/Trinityaistudio88/advanced-implementation-plan/actions/workflows/native-desktop.yml"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          {t("View graphical desktop qualification")}
+        </a>
+      </Section>
       <Section title={t("Desktop companion")}>
         <p className="text-sm text-muted-foreground">
           {t(
