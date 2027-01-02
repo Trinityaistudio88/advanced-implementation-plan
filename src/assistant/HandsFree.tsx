@@ -142,7 +142,7 @@ export function HandsFree() {
   return (
     <div className="fixed right-4 bottom-[calc(6rem+env(safe-area-inset-bottom,0px))] z-30 grid max-w-[18rem] justify-items-end gap-2 lg:bottom-6">
       {open && phase === "off" && (
-        <div className="surface grid gap-2 rounded-2xl p-4 text-sm shadow-float">
+        <div className="grid gap-2 rounded-2xl border bg-popover p-4 text-sm text-popover-foreground shadow-float">
           <p>
             {t(
               "While on, your browser's speech service processes what the microphone hears. It works only while this screen is open.",
@@ -162,7 +162,7 @@ export function HandsFree() {
         </div>
       )}
       {phase !== "off" && (
-        <p role="status" className="surface rounded-full px-3 py-2 text-xs shadow-float">
+        <p role="status" className="rounded-full border bg-popover px-3 py-2 text-xs shadow-float">
           {labels[phase]}
         </p>
       )}
