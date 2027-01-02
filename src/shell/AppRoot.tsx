@@ -62,8 +62,8 @@ export function AppRoot({ children }: { children: ReactNode }) {
     if (onboarded && inOnboarding) void navigate({ to: takeAfterWelcome(), replace: true });
   }, [hydrated, sessionChecked, onboarded, inOnboarding, standalonePage, navigate]);
 
-  // A signed-in customer already bought: the price pages belong to the demonstration.
-  const pricePage = live && (pathname === "/plans" || pathname === "/checkout");
+  // A signed-in customer already bought: the price pages and the sample add-on shop belong to the demonstration.
+  const pricePage = live && ["/plans", "/checkout", "/enhancements/quickstart"].includes(pathname);
   useEffect(() => {
     if (pricePage) void navigate({ to: "/license", replace: true });
   }, [pricePage, navigate]);

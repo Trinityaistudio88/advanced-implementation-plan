@@ -21,7 +21,7 @@ import { UpgradeHint } from "@/licensing/Gate";
 import { services } from "@/services";
 import type { CommandDestination } from "@/services/contracts";
 import { closeCommand, restoreFocus, useUi } from "@/shell/ui-store";
-import { useApp } from "@/store/store";
+import { useApp, useLive } from "@/store/store";
 
 /**
  * The one place a smart command is previewed, approved and followed.
@@ -32,6 +32,7 @@ export function CommandPreview() {
   const navigate = useNavigate();
   const id = useUi((s) => s.command);
   const command = id ? commandById(id) : undefined;
+  const live = useLive();
   const tier = useApp((s) => s.license.tier);
   const autonomy = useApp((s) => s.preferences.autonomy);
   const always = useApp((s) => s.assistant.calibration.neverWithoutAsking);
@@ -84,6 +85,13 @@ export function CommandPreview() {
     else setDestination(result.value.open ?? null);
   };
 
+  // The server runs no command handlers, so a signed-in request goes to the assistant instead.
+  const ask = () => {
+    if (!command) return;
+    closeCommand();
+    void navigate({ to: "/", search: { ask: t(command.label) } });
+  };
+
   const retry = async () => {
     if (!action) return;
     setBusy(true);
@@ -110,7 +118,7 @@ export function CommandPreview() {
           <>
             <DialogHeader>
               <div className="mb-2 flex flex-wrap items-center gap-2">
-                <DemoTag />
+                {live ? null : <DemoTag />}
                 <Pill>{t(command.category)}</Pill>
               </div>
               <DialogTitle className="font-display text-2xl">{t(command.label)}</DialogTitle>
@@ -119,6 +127,18 @@ export function CommandPreview() {
 
             {locked && command.feature ? (
               <UpgradeHint feature={command.feature} />
+            ) : live ? (
+              <div className="grid gap-4">
+                <p className="text-sm text-muted-foreground">
+                  {t("Trinity answers this in your chat. Nothing is changed without you.")}
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <Button onClick={ask}>{t("Ask in chat")}</Button>
+                  <Button variant="ghost" onClick={closeCommand}>
+                    {t("Close")}
+                  </Button>
+                </div>
+              </div>
             ) : action ? (
               <div className="grid gap-4">
                 <ActionTimeline action={action} />

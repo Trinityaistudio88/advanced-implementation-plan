@@ -17,7 +17,7 @@ import { formatRelative, useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { services } from "@/services";
 import { openCommand } from "@/shell/ui-store";
-import { useApp } from "@/store/store";
+import { useApp, useLive } from "@/store/store";
 import artwork from "@/assets/art/commands.webp.asset.json";
 
 export const Route = createFileRoute("/commands")({
@@ -108,6 +108,7 @@ function Commands() {
       pick(personalize(objectives, tier, (id) => commandById(id)?.feature).commands).slice(0, 4),
     [objectives, tier],
   );
+  const live = useLive();
   const results = searchCommands(query, t);
   const searching = query.trim().length > 0;
 
@@ -117,9 +118,11 @@ function Commands() {
         art={artwork.url}
         eyebrow={t("Commands")}
         title={t("Ask for anything")}
-        demo
+        demo={!live}
         description={t(
-          "Every command shows what it will do and what it needs before it runs. In this release each one works only on the sample data stored in this browser.",
+          live
+            ? "Pick a request and Trinity answers it in your chat. Nothing is changed without you."
+            : "Every command shows what it will do and what it needs before it runs. In this release each one works only on the sample data stored in this browser.",
         )}
       />
       <div className="relative mb-8">
