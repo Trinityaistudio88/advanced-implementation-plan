@@ -1,14 +1,30 @@
 #!/usr/bin/env bash
 # One command to install or update the TRINITY ONE server on Ubuntu or Debian.
 #   bash install.sh api.example.com you@example.com
+# A separate private copy for your own assistant, beside or away from the customer server:
+#   TRINITY_PRIVATE=1 bash install.sh brain.example.com you@example.com
+# It has its own folder, containers, database, secrets, port and backups, and sells nothing.
 # Safe to run again: secrets are kept, the database is backed up before an update.
 set -euo pipefail
 
 REPO=${TRINITY_REPO:-https://github.com/Trinityaistudio88/advanced-implementation-plan.git}
-APP_URL=${TRINITY_APP_URL:-https://brightpath-feature-forge.lovable.app}
-DIR=${TRINITY_DIR:-/opt/trinity-one}
-PORT=8185
-MARK="# trinity-one"
+PRIVATE=${TRINITY_PRIVATE:-}
+if [[ $PRIVATE = 1 ]]; then
+  # Every name differs from the customer server's, so neither install can touch the other.
+  NAME=trinity-private
+  PORT=8186
+  APP_URL=https://${1:-}
+  BACKUPS=/var/backups/trinity-private
+  BACKUP_KEY=/root/.trinity-private-backup-key
+else
+  NAME=trinity-one
+  PORT=8185
+  APP_URL=${TRINITY_APP_URL:-https://brightpath-feature-forge.lovable.app}
+  BACKUPS=/var/backups/trinity
+  BACKUP_KEY=/root/.trinity-backup-key
+fi
+DIR=${TRINITY_DIR:-/opt/$NAME}
+MARK="# $NAME"
 
 say() { printf '\n==> %s\n' "$*"; }
 die() { printf 'STOPPED: %s\n' "$*" >&2; exit 1; }
@@ -19,6 +35,7 @@ owner=${2:-}
   die "first argument must be your server's domain name, for example api.example.com"
 [[ -z $owner || $owner =~ ^[^[:space:]@\']+@[^[:space:]@\']+\.[^[:space:]@\']+$ ]] ||
   die "second argument must be an email address"
+[[ $PRIVATE != 1 || -n $owner ]] || die "a private copy needs your email address as the second argument"
 [[ $(id -u) = 0 ]] || die "run this as root"
 command -v apt-get >/dev/null || die "this installer supports Ubuntu and Debian only"
 
@@ -48,6 +65,17 @@ set_value() { # keeps whatever the owner already set
 umask 077
 [[ -f .env ]] || cp .env.example .env
 chmod 600 .env
+# A folder is one kind of install for good, so a rerun can never mix the two databases.
+if [[ $PRIVATE = 1 ]]; then
+  [[ -z $(value TRINITY_ONE_DB_APP_PASSWORD) || $(value COMPOSE_PROJECT_NAME) = "$NAME" ]] ||
+    die "$DIR holds another install; nothing was changed"
+  set_value COMPOSE_PROJECT_NAME "$NAME"
+  sed -i "s/^TRINITY_ONE_HOST_PORT=.*/TRINITY_ONE_HOST_PORT=$PORT/" .env
+  set_value TRINITY_OWNER_LINK_EMAIL "${owner,,}"
+  set_value TRINITY_OWNER_LINK_TOKEN "$(secret)"
+elif [[ $(value COMPOSE_PROJECT_NAME) = trinity-private ]]; then
+  die "$DIR is a private copy; run again with TRINITY_PRIVATE=1"
+fi
 say "Writing settings (secrets are created here and stay on this server)"
 set_value TRINITY_ONE_DB_OWNER_PASSWORD "$(secret)"
 set_value TRINITY_ONE_DB_APP_PASSWORD "$(secret)"
@@ -89,9 +117,8 @@ fi
 
 if [[ -n $(docker compose ps -q database 2>/dev/null) ]]; then
   say "Backing up the database before updating"
-  key=/root/.trinity-backup-key
-  [[ -s $key ]] || secret >"$key"
-  BACKUP_PASSPHRASE_FILE=$key bash ./backup.sh /var/backups/trinity
+  [[ -s $BACKUP_KEY ]] || secret >"$BACKUP_KEY"
+  BACKUP_PASSPHRASE_FILE=$BACKUP_KEY bash ./backup.sh "$BACKUPS"
 fi
 
 say "Starting the server (the first time takes several minutes)"
@@ -131,10 +158,15 @@ for _ in $(seq 12); do
 done
 
 if [[ -n $owner ]]; then
-  say "Your top-tier access key for $owner"
   run=(docker compose run --rm -T api bun backend/contabo/access-admin.ts)
-  "${run[@]}" grant "$owner" omni
-  "${run[@]}" show "$owner"
+  if [[ $PRIVATE = 1 ]]; then
+    say "Opening your private account for $owner"
+    "${run[@]}" grant "${owner,,}" omni
+  else
+    say "Your top-tier access key for $owner"
+    "${run[@]}" grant "$owner" omni
+    "${run[@]}" show "$owner"
+  fi
 fi
 
 say "Done"
@@ -143,5 +175,13 @@ if [[ $live = yes ]]; then
 else
   echo "https://$domain does not answer yet. Check that the domain's A record points to this server."
 fi
-echo "Last step: send the web app builder this address: https://$domain (TRINITY_API_URL)."
-echo "Keep a copy of $DIR/backend/contabo/.env and /root/.trinity-backup-key somewhere safe."
+if [[ $PRIVATE = 1 ]]; then
+  cat <<TEXT
+Last step: in Jarvis's server secrets (never in a chat or a web page), set
+  OMNI_ENGINE_URL    https://$domain
+  OMNI_ENGINE_TOKEN  the value printed by: grep TRINITY_OWNER_LINK_TOKEN $DIR/backend/contabo/.env
+TEXT
+else
+  echo "Last step: send the web app builder this address: https://$domain (TRINITY_API_URL)."
+fi
+echo "Keep a copy of $DIR/backend/contabo/.env and $BACKUP_KEY somewhere safe."

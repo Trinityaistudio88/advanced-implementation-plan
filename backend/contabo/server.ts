@@ -29,6 +29,7 @@ import { hashActivationToken } from "../../src/server/activation.server";
 import { accessKeys, KEY_SESSION_DAYS } from "./access-keys";
 import { keyAdmin } from "./admin";
 import { publicSales } from "./public-sales";
+import { ownerLink } from "./owner-link";
 import { stripeSettings } from "./stripe-settings";
 
 const env = Bun.env;
@@ -96,6 +97,11 @@ const keys = accessKeys({
   deliveryUrl: env["AUTH_DELIVERY_URL"] ?? "",
   deliveryToken: env["AUTH_DELIVERY_TOKEN"] ?? "",
   appUrl,
+});
+const ownerLinked = ownerLink({
+  db,
+  token: env["TRINITY_OWNER_LINK_TOKEN"] ?? "",
+  email: env["TRINITY_OWNER_LINK_EMAIL"] ?? "",
 });
 // A buyer receives the key when keys are set up, and otherwise the sign-in link as before.
 const welcome = keys.deliverable ? keys.deliver : (email: string) => links.invite(email);
@@ -217,8 +223,15 @@ async function handle(req: Request) {
     return sales.ghl(req, recurringRequested);
   // Signed machine-to-machine events carry no browser origin.
   if (isHook(path)) return webhook(db, req, path);
+  // The owner's own server proves itself with a secret, so it carries no browser origin either.
+  const link = await ownerLinked(req, path);
+  if (link?.denied) return json(link.denied, 403);
   // This API is designed for a same-origin HTTPS reverse proxy, not cross-origin browser calls.
-  if (req.method !== "GET" && (!appUrl || req.headers.get("origin") !== new URL(appUrl).origin))
+  if (
+    !link &&
+    req.method !== "GET" &&
+    (!appUrl || req.headers.get("origin") !== new URL(appUrl).origin)
+  )
     return json("origin_denied", 403);
   if (!(await hasUsableBody(req))) return json("invalid_request", 400);
   if (path === "/v1/store" && req.method === "GET") return store.status();
@@ -262,9 +275,9 @@ async function handle(req: Request) {
     return signedIn(session, KEY_SESSION_DAYS);
   }
   if (path === "/v1/actions/oauth/callback" && req.method === "GET") return callbackPage();
-  const device = await companionClient(db, req, path);
+  const device = link ? null : await companionClient(db, req, path);
   if (device) return device;
-  const who = await identity(req);
+  const who = link?.who ?? (await identity(req));
   if (!who) return json("authentication_required", 401);
   if (path === "/v1/guardian/pause" && req.method === "POST") {
     const { paused } = await req.json();
