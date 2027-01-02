@@ -5,6 +5,7 @@ Owner-approved USD rates: Essential $19/month, Pro $49/month, Omni $99/month, Cr
 The existing Contabo commerce runtime is test-only and accepts one-time payment evidence; it does not establish a recurring license contract. The new offline mapping audit verifies exact metadata without accepting it as authenticated provider evidence or enabling checkout.
 
 ## Release gates
+
 - Obtain authorized isolated test price mappings and verified provider receipts. Publish no live product. Do not use private executive JARVIS workspace or data for tests.
 - Implement durable subscription identity, invoice and line-item verification, per-period paid entitlement, immutable payment/refund/dispute events and transactional idempotency. Derive customer, SKU, amount, currency and billing cadence from authenticated provider records; reject client-supplied price or tier.
 - Keep legacy one-time receipt semantics independent. Renew only from verified paid invoices; a failed invoice never extends access. Define actual grace policy, cancellation at period end, proration and refunds with owner before turning on payment. Reconcile missing/out-of-order webhooks from provider state.

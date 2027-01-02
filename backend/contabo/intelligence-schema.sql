@@ -37,4 +37,21 @@ ALTER TABLE inference_runs ADD COLUMN IF NOT EXISTS cost_micros bigint CHECK(cos
 ALTER TABLE workspace_budgets ADD COLUMN IF NOT EXISTS preferred_model text CHECK(length(preferred_model)<=200);
 ALTER TABLE workspace_budgets ADD COLUMN IF NOT EXISTS blocked_models jsonb NOT NULL DEFAULT '[]';
 ALTER TABLE workspace_budgets ADD COLUMN IF NOT EXISTS max_agents integer CHECK(max_agents BETWEEN 1 AND 20);
+-- The owner's own written skills (SKILL.md). Text only: they hold no tools or permissions.
+CREATE TABLE IF NOT EXISTS instruction_skills (
+ customer_id uuid NOT NULL, workspace_id uuid NOT NULL,
+ name text NOT NULL CHECK(length(name) BETWEEN 1 AND 64),
+ description text NOT NULL CHECK(length(description) BETWEEN 1 AND 1024),
+ instructions text NOT NULL CHECK(length(instructions) BETWEEN 1 AND 6000),
+ created_at timestamptz NOT NULL DEFAULT now(),
+ PRIMARY KEY(workspace_id,name),
+ FOREIGN KEY(customer_id,workspace_id) REFERENCES workspaces(customer_id,id) ON DELETE CASCADE
+);
+ALTER TABLE instruction_skills ENABLE ROW LEVEL SECURITY;
+ALTER TABLE instruction_skills FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_scope ON instruction_skills;
+CREATE POLICY tenant_scope ON instruction_skills TO trinity_one_app
+ USING (customer_id::text=current_setting('trinity.customer_id',true) AND workspace_id::text=current_setting('trinity.workspace_id',true))
+ WITH CHECK (customer_id::text=current_setting('trinity.customer_id',true) AND workspace_id::text=current_setting('trinity.workspace_id',true));
+GRANT SELECT,INSERT,UPDATE,DELETE ON instruction_skills TO trinity_one_app;
 COMMIT;

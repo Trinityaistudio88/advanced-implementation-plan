@@ -51,6 +51,10 @@ plan.
 | Actions a day, connections, watches                                | 10, 1, 0      | 50, 5, 5    | 200, 20, 20   |
 | TRINITY AI tokens (monthly plan: each month; one-time: once)       | 500,000       | 2M          | 5M            |
 | Model requests a day                                               | 50            | 200         | 600           |
+| Ready-made skills (`src/domain/skills/library.ts`)                 | 4             | 10          | 15            |
+| Your own SKILL.md files                                            | 3             | 20          | 100           |
+| Skills per answer                                                  | 1             | 2           | 3             |
+| Longest answer (tokens)                                            | 1,000         | 2,000       | 3,000         |
 | Specialists, custom agents, teams, active missions                 | 1, 1, 0, 1    | 4, 10, 5, 3 | 8, 50, 25, 10 |
 | AI model routing with fallback, advanced orchestration             | no            | no          | yes           |
 
@@ -84,7 +88,7 @@ One workspace has one key. A purchase changes what the key opens, never which ke
 - `TRINITY_MANAGED_AI=true` meters the server's own model. Without it the model is unmetered, for a
   personal install.
 - The plan's allowance is used first, then bought tokens. Each request must fit in what is left
-  (about 25,000 tokens are set aside while it runs, and the unused part is returned).
+  (up to about 27,000 tokens are set aside while it runs, and the unused part is returned).
 - A customer who connects their own AI provider uses no tokens; the provider bills them.
 - `TRINITY_STORE_URL` is your upgrade and top-up page. The app links to it and shows no prices.
 - Your model's cost decides whether these amounts make money. They are in
