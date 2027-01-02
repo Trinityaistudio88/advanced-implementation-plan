@@ -30,10 +30,44 @@ each include everything in the plan before.
 - `TRINITY_ACCESS_KEY_SECRET` (32+ random characters).
 - The delivery service must handle `kind: "access_key"` with `email`, `accessKey`, `plan` and
   `installUrl`.
-- Payments are test mode only. Live charging is not built or commissioned.
+- Live charging is off until you switch it on (below). It has only been tested against a stand-in
+  processor, never a real Stripe account.
 
 Operator commands: `docker compose run --rm api bun backend/contabo/access-admin.ts show|send|revoke <email>`, and `grant <email> essential|pro|omni` for your own or a
 tester's account (no payment; it never changes an existing plan).
+
+## Selling automatically with Stripe
+
+Buyer opens `/offer`, types an email, pays on Stripe, and receives the app link and key by email.
+Plans are one-time. A buyer who already has a plan upgrades while signed in, not from `/offer`.
+
+1. In Stripe create three one-time USD prices: 19, 49 and 99. No tax or discount codes on them: a
+   total that differs from the plan price is not licensed.
+2. Create a restricted key: write for Checkout Sessions and Customers, read for PaymentIntents,
+   Charges, Refunds and Disputes.
+3. Add a webhook to `https://api.trinityai.studio/v1/webhooks/stripe` with the events
+   `checkout.session.completed`, `checkout.session.async_payment_succeeded`,
+   `checkout.session.async_payment_failed`, `checkout.session.expired`, `charge.refunded`,
+   `refund.created`, `refund.updated`, `charge.dispute.created`, `charge.dispute.updated` and
+   `charge.dispute.closed`.
+4. Email delivery: set `AUTH_DELIVERY_URL` (for example a GoHighLevel inbound webhook that sends the
+   message) and `AUTH_DELIVERY_TOKEN`. It receives `kind: "access_key"`, `email`, `accessKey`,
+   `plan` and `installUrl`.
+5. Test first: fill the `STRIPE_TEST_` values, keep `TRINITY_LIVE_SALES=false`, and buy with card
+   4242 4242 4242 4242.
+6. Go live: fill the `STRIPE_LIVE_` values, set `TRINITY_LIVE_SALES=true`, run
+   `docker compose up -d`. End any test purchase from the key desk or Stripe first; it stays active.
+
+The Buy buttons appear only when Stripe, all three prices, the key secret and email delivery are set.
+`/health` reports `liveSales`.
+
+## Key desk
+
+`<your app>/admin` creates keys with a chosen plan, shows, emails and replaces them, upgrades and ends
+hand sales, and searches customers. Set `TRINITY_ADMIN_EMAILS` (your address) and
+`TRINITY_ADMIN_PASSPHRASE` (16+ characters), then sign in to the app with that address. Both the
+signed-in address and the passphrase are required; five wrong passphrases lock it for 15 minutes and
+every key shown or sent is recorded. Your own first key comes from the terminal (`sell`, below).
 
 ## What each plan gives (audited)
 

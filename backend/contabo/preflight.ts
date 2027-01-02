@@ -44,6 +44,12 @@ export function settingChecks(env: Record<string, string | undefined>): Check[] 
     check("stripe_test", has("STRIPE_TEST_SECRET", "STRIPE_TEST_WEBHOOK_SECRET")),
     check("stripe_prices", has("STRIPE_TEST_PRICE_IDS_JSON")),
     check(
+      "live_sales_configuration",
+      /^(rk|sk)_live_/.test(env["STRIPE_LIVE_SECRET"] ?? "") &&
+        has("STRIPE_LIVE_WEBHOOK_SECRET", "STRIPE_LIVE_PRICE_IDS_JSON"),
+      env["TRINITY_LIVE_SALES"] === "true",
+    ),
+    check(
       "recurring_test_configuration",
       !!recurringPrices(env["STRIPE_TEST_MONTHLY_PRICE_IDS_JSON"]) &&
         /^(rk|sk)_test_/.test(env["STRIPE_TEST_SECRET"] ?? "") &&

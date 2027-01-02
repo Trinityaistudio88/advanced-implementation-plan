@@ -111,6 +111,12 @@ export function accessKeys(options: {
     });
   }
 
+  /** A sale taken outside the checkout: create the plan and hand back its key. */
+  async function sell(email: string, tier: Tier) {
+    const result = await grant(email, tier);
+    return { result, issued: result === "granted" ? await issue(email) : null };
+  }
+
   /** Signs one device in. The same answer for an unknown, mistyped or withdrawn key. */
   async function redeem(input: unknown, sessionHash: string) {
     const key = normalizeAccessKey(input);
@@ -175,5 +181,5 @@ export function accessKeys(options: {
     return response.ok ? ("sent" as const) : ("unavailable" as const);
   }
 
-  return { enabled, deliverable, issue, grant, manage, redeem, revoke, deliver };
+  return { enabled, deliverable, issue, grant, sell, manage, redeem, revoke, deliver };
 }

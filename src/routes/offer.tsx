@@ -3,8 +3,9 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
 import { TIER_ORDER } from "@/domain/entitlements";
 import { tierQuote } from "@/domain/pricing";
-import { buyLink } from "@/domain/store";
 import { useI18n } from "@/i18n";
+import { Input } from "@/components/ui/input";
+import { useStore } from "@/licensing/useStore";
 import { PlanCard } from "@/licensing/commerce";
 import { TIER_NAME } from "@/licensing/Gate";
 import { useTryPlan } from "@/personalization/useTryPlan";
@@ -57,6 +58,7 @@ function Offer() {
   const video = useWholeFile("/demo.mp4");
   const { t } = useI18n();
   const tryPlan = useTryPlan();
+  const store = useStore();
   const steps = [
     t("Get your access key after you pay."),
     t("Open the app on your phone and add it to your home screen."),
@@ -121,32 +123,52 @@ function Offer() {
 
       <section id="plans" className="mt-14 scroll-mt-4">
         <h2 className="font-display text-3xl">{t("Choose your plan")}</h2>
+        {store.paid ? (
+          <p role="status" className="surface surface-lit mt-4 p-4 text-sm">
+            {t("Payment received. Your access key is on its way to your email.")}
+          </p>
+        ) : null}
+        {store.open ? (
+          <div className="mt-4 grid max-w-md gap-2">
+            <label htmlFor="buy-email" className="text-sm font-medium">
+              {t("Where should we send your key?")}
+            </label>
+            <Input
+              id="buy-email"
+              type="email"
+              autoComplete="email"
+              value={store.email}
+              onChange={(e) => store.setEmail(e.target.value)}
+              className="h-12"
+            />
+            {store.problem ? (
+              <p role="alert" className="text-sm text-destructive">
+                {t(store.problem)}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
         <div className="mt-5 grid gap-3 lg:grid-cols-3">
-          {TIER_ORDER.map((tier) => {
-            const link = buyLink(tier);
-            return (
-              <PlanCard
-                key={tier}
-                tier={tier}
-                current={false}
-                firm={Boolean(link)}
-                quote={tierQuote(null, tier)}
-                action={
-                  link ? (
-                    <Button asChild size="lg">
-                      <a href={link} rel="noopener">
-                        {t("Buy {tier}", { tier: TIER_NAME[tier] })}
-                      </a>
-                    </Button>
-                  ) : (
-                    <Button variant="outline" size="lg" onClick={() => void tryPlan(tier)}>
-                      {t("Try {tier} free", { tier: TIER_NAME[tier] })}
-                    </Button>
-                  )
-                }
-              />
-            );
-          })}
+          {TIER_ORDER.map((tier) => (
+            <PlanCard
+              key={tier}
+              tier={tier}
+              current={false}
+              firm={store.open}
+              quote={tierQuote(null, tier)}
+              action={
+                store.open ? (
+                  <Button size="lg" disabled={store.busy} onClick={() => void store.buy(tier)}>
+                    {t("Buy {tier}", { tier: TIER_NAME[tier] })}
+                  </Button>
+                ) : (
+                  <Button variant="outline" size="lg" onClick={() => void tryPlan(tier)}>
+                    {t("Try {tier} free", { tier: TIER_NAME[tier] })}
+                  </Button>
+                )
+              }
+            />
+          ))}
         </div>
         <p className="mt-4 text-sm text-muted-foreground">
           {t("AI usage uses your own AI account or a token pack. Plans do not renew.")}

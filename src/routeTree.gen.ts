@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as ActionsRouteImport } from './routes/actions'
 import { Route as ActivityRouteImport } from './routes/activity'
+import { Route as AdminRouteImport } from './routes/admin'
 import { Route as BrainRouteImport } from './routes/brain'
 import { Route as CapabilitiesRouteImport } from './routes/capabilities'
 import { Route as CheckoutRouteImport } from './routes/checkout'
@@ -51,6 +52,11 @@ const ActionsRoute = ActionsRouteImport.update({
 const ActivityRoute = ActivityRouteImport.update({
   id: '/activity',
   path: '/activity',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AdminRoute = AdminRouteImport.update({
+  id: '/admin',
+  path: '/admin',
   getParentRoute: () => rootRouteImport,
 } as any)
 const BrainRoute = BrainRouteImport.update({
@@ -183,6 +189,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/actions': typeof ActionsRoute
   '/activity': typeof ActivityRoute
+  '/admin': typeof AdminRoute
   '/brain': typeof BrainRoute
   '/capabilities': typeof CapabilitiesRoute
   '/checkout': typeof CheckoutRoute
@@ -213,6 +220,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/actions': typeof ActionsRoute
   '/activity': typeof ActivityRoute
+  '/admin': typeof AdminRoute
   '/brain': typeof BrainRoute
   '/capabilities': typeof CapabilitiesRoute
   '/checkout': typeof CheckoutRoute
@@ -244,6 +252,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/actions': typeof ActionsRoute
   '/activity': typeof ActivityRoute
+  '/admin': typeof AdminRoute
   '/brain': typeof BrainRoute
   '/capabilities': typeof CapabilitiesRoute
   '/checkout': typeof CheckoutRoute
@@ -276,6 +285,7 @@ export interface FileRouteTypes {
     | '/'
     | '/actions'
     | '/activity'
+    | '/admin'
     | '/brain'
     | '/capabilities'
     | '/checkout'
@@ -306,6 +316,7 @@ export interface FileRouteTypes {
     | '/'
     | '/actions'
     | '/activity'
+    | '/admin'
     | '/brain'
     | '/capabilities'
     | '/checkout'
@@ -336,6 +347,7 @@ export interface FileRouteTypes {
     | '/'
     | '/actions'
     | '/activity'
+    | '/admin'
     | '/brain'
     | '/capabilities'
     | '/checkout'
@@ -367,6 +379,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   ActionsRoute: typeof ActionsRoute
   ActivityRoute: typeof ActivityRoute
+  AdminRoute: typeof AdminRoute
   BrainRoute: typeof BrainRoute
   CapabilitiesRoute: typeof CapabilitiesRoute
   CheckoutRoute: typeof CheckoutRoute
@@ -415,6 +428,13 @@ declare module '@tanstack/react-router' {
       path: '/activity'
       fullPath: '/activity'
       preLoaderRoute: typeof ActivityRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/admin': {
+      id: '/admin'
+      path: '/admin'
+      fullPath: '/admin'
+      preLoaderRoute: typeof AdminRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/brain': {
@@ -599,6 +619,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   ActionsRoute: ActionsRoute,
   ActivityRoute: ActivityRoute,
+  AdminRoute: AdminRoute,
   BrainRoute: BrainRoute,
   CapabilitiesRoute: CapabilitiesRoute,
   CheckoutRoute: CheckoutRoute,

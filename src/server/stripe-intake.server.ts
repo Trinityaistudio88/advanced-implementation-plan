@@ -102,9 +102,10 @@ export interface ProcessorCheckout {
 export function matchCheckout(
   snapshot: CheckoutSnapshot,
   payment: ProcessorCheckout,
+  livemode = false,
 ): VerifiedOrder | null {
   if (
-    payment.livemode ||
+    payment.livemode !== livemode ||
     payment.status !== "paid" ||
     !payment.paymentId ||
     payment.id !== snapshot.checkoutSessionId ||
@@ -150,7 +151,7 @@ export function matchCheckout(
 }
 
 export interface CommerceIntakePorts {
-  /** Fetch from authorized test credentials; never source processor facts from webhook JSON. */
+  /** Fetch from the configured processor credentials; never source processor facts from webhook JSON. */
   retrieveCheckout(sessionId: string): Promise<ProcessorCheckout>;
   /** Load the server-generated checkout record by session ID. */
   findCheckout(sessionId: string): Promise<CheckoutSnapshot | null>;
@@ -183,11 +184,13 @@ function reply(status: number, code: string) {
   });
 }
 
-/** Test-only handler. No route is enabled until the managed repository and processor are wired. */
+/** Accepts only the mode it was configured for, so test events can never grant a live plan. */
 export function createStripeIntake(
   ports: CommerceIntakePorts,
-  config: { secret: string; enabled: boolean },
+  config: { secret: string; enabled: boolean; livemode?: boolean },
 ) {
+  const live = config.livemode ?? false;
+  const wrongMode = () => reply(403, live ? "test_mode_disabled" : "live_mode_disabled");
   return async (request: Request, now = Math.floor(Date.now() / 1000)): Promise<Response> => {
     if (!config.enabled || !config.secret) return reply(503, "not_commissioned");
     if (request.method !== "POST") return reply(405, "method_not_allowed");
@@ -216,7 +219,7 @@ export function createStripeIntake(
       }
       const event = await verifyStripeEvent(raw, signature, config.secret, now);
       if (!event) return reply(401, "invalid_signature");
-      if (event.livemode) return reply(403, "live_mode_disabled");
+      if (event.livemode !== live) return wrongMode();
       if (RISK_EVENTS.has(event.type)) {
         await ports.reconcileRisk(event);
         return reply(200, "reconciled");
@@ -232,9 +235,9 @@ export function createStripeIntake(
       const snapshot = await ports.findCheckout(event.objectId);
       if (!snapshot) return reply(409, "unknown_checkout");
       const payment = await ports.retrieveCheckout(event.objectId);
-      if (payment.livemode) return reply(403, "live_mode_disabled");
+      if (payment.livemode !== live) return wrongMode();
       if (payment.status === "unpaid") return reply(200, "awaiting_payment");
-      const order = matchCheckout(snapshot, payment);
+      const order = matchCheckout(snapshot, payment, live);
       if (!order) return reply(409, "checkout_mismatch");
       const outcome = await ports.commit(event.id, order);
       return reply(200, outcome);

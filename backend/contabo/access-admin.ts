@@ -41,7 +41,7 @@ async function run(): Promise<string> {
   if (!keys.enabled) return "TRINITY_ACCESS_KEY_SECRET is not set";
   if (!email) return USAGE;
   if (action === "sell" && tier) {
-    const done = await keys.grant(email, tier);
+    const done = (await keys.sell(email, tier)).result;
     if (done === "granted") return welcome();
     if (done === "paid_by_processor") return "processor-managed account: reconcile payment";
     return "already has a plan: use upgrade or show";
