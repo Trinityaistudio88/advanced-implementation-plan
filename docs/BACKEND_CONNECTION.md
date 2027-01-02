@@ -21,7 +21,7 @@ Run the same two commands again to update. It does not set up email delivery or 
 3. On the backend set `PUBLIC_APP_URL` to the web app's address, plus the email delivery and model settings in `.env.example`.
 4. Sign in under Actions → Live workspace.
 
-Without `TRINITY_API_URL` or a session, the app stays in demonstration mode.
+The published app uses `https://api.trinityai.studio` unless `TRINITY_API_URL` says otherwise. Development builds have no default. Without a session, the app stays in demonstration mode.
 
 ## What is live after sign-in
 
