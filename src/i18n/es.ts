@@ -2881,4 +2881,11 @@ export const es: Record<string, string> = {
   "What you do, who you serve, what you sell and your goals. It is sent with each question.":
     "A qué te dedicas, a quién atiendes, qué vendes y tus metas. Se envía con cada pregunta.",
   "Saved.": "Guardado.",
+  "For you now": "Para ti ahora",
+  "Pick up to three parts of your life.": "Elige hasta tres áreas de tu vida.",
+  Habits: "Hábitos",
+  "Home life": "Hogar",
+  "Waiting for you": "Te esperan",
+  Suggestions: "Sugerencias",
+  "Jarvis mode": "Modo Jarvis",
 };
