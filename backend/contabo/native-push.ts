@@ -13,13 +13,19 @@ export function nativePushConfig(env: Record<string, string | undefined> = Bun.e
     ? { key, project }
     : null;
 }
-type Config = NonNullable<ReturnType<typeof nativePushConfig>>;
+export type NativePushConfig = { key: string; project: string; platform?: "ios-native" };
+type Config = NativePushConfig;
+export function validApnsToken(value: unknown): value is string {
+  return typeof value === "string" && /^(?:[a-f0-9]{2}){16,256}$/i.test(value);
+}
+const acceptsToken = (config: Config, value: unknown): value is string =>
+  config.platform === "ios-native" ? validApnsToken(value) : validFcmToken(value);
 export function validFcmToken(value: unknown): value is string {
   return typeof value === "string" && /^[A-Za-z0-9_:.~-]{32,4096}$/.test(value);
 }
-const bind = (who: OperationIdentity, id: string, project: string) => ({
+const bind = (who: OperationIdentity, id: string, config: Config) => ({
   ...who,
-  provider: "native-fcm:" + project,
+  provider: (config.platform === "ios-native" ? "native-apns:" : "native-fcm:") + config.project,
   version: id,
 });
 export async function registerNativePush(
@@ -27,11 +33,11 @@ export async function registerNativePush(
   who: OperationIdentity,
   id: string,
   raw: unknown,
-  config = nativePushConfig(),
+  config: Config | null = nativePushConfig(),
 ) {
   if (!config) return false;
-  if (!validFcmToken(raw)) return false;
-  const sealed = await seal(config.key, bind(who, id, config.project), raw);
+  if (!acceptsToken(config, raw)) return false;
+  const sealed = await seal(config.key, bind(who, id, config), raw);
   await tx`UPDATE companion_devices SET push_nonce=${sealed.nonce},push_ciphertext=${sealed.ciphertext},push_project=${config.project},push_registered_at=now() WHERE id=${id}`;
   return true;
 }
@@ -61,7 +67,7 @@ export async function nativePushPending(
       SELECT r.id FROM companion_requests r JOIN companion_devices d ON d.id=r.device_id
       JOIN sessions s ON s.id=d.session_id AND s.customer_id=d.customer_id
       WHERE r.status='pending' AND r.expires_at>now() AND r.native_push_claimed_at IS NULL
-      AND d.platform='android-native' AND d.push_project=${config.project} AND d.push_ciphertext IS NOT NULL
+      AND d.platform=${config.platform ?? "android-native"} AND d.push_project=${config.project} AND d.push_ciphertext IS NOT NULL
       AND d.push_registered_at<=r.created_at AND d.revoked_at IS NULL AND d.expires_at>now()
       AND s.revoked_at IS NULL AND s.expires_at>now()
       ORDER BY r.created_at LIMIT 20 FOR UPDATE OF r SKIP LOCKED
@@ -90,11 +96,11 @@ export async function nativePushPending(
     try {
       const token = await unseal(
         config.key,
-        bind(who, item.device_id, config.project),
+        bind(who, item.device_id, config),
         item.push_nonce,
         item.push_ciphertext,
       );
-      if (validFcmToken(token)) result = await send(token);
+      if (acceptsToken(config, token)) result = await send(token);
     } catch {
       // Never log token, provider reply or request content. No ambiguous retry.
     }

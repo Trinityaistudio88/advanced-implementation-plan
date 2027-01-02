@@ -1,8 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { isCommandCenterShortcut, isCommandDestinationVisible } from "@/domain/command-center";
 
-const event = { key: "k", metaKey: false, ctrlKey: false, shiftKey: false, altKey: false,
-  repeat: false, isComposing: false, defaultPrevented: false };
+const event = {
+  key: "k",
+  metaKey: false,
+  ctrlKey: false,
+  shiftKey: false,
+  altKey: false,
+  repeat: false,
+  isComposing: false,
+  defaultPrevented: false,
+};
 
 describe("command center", () => {
   it("supports Windows/Linux and macOS shortcuts without capturing ordinary typing", () => {

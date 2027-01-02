@@ -141,7 +141,8 @@ test("an expired recurring lease cannot be converted into an indefinite operator
     VALUES(${"sub_" + crypto.randomUUID()},${who.customer_id},${who.workspace_id},'cus_test','inactive')`;
   expect(await k.grant(who.email, "omni")).toBe("paid_by_processor");
   expect(await k.issue(who.email)).toBeNull();
-  const [row] = await db`SELECT tier,license_expires_at FROM workspaces WHERE id=${who.workspace_id}`;
+  const [row] =
+    await db`SELECT tier,license_expires_at FROM workspaces WHERE id=${who.workspace_id}`;
   expect(row.tier).toBe("pro");
   expect(row.license_expires_at).not.toBeNull();
 });

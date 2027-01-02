@@ -1,5 +1,7 @@
 import type { SQL } from "bun";
 import { pushConfig } from "./web-push";
+import { nativePushConfig } from "./native-push";
+import { apnsConfig } from "./apns";
 
 export const WORKERS = ["scheduler", "mission", "action", "push"] as const;
 /** A cycle can include a slow model or browser call, so silence is judged generously. */
@@ -14,7 +16,9 @@ export async function beat(db: SQL, name: (typeof WORKERS)[number]) {
 export async function workerHealth(tx: SQL, at = new Date()) {
   const rows = await tx`SELECT name,seen_at FROM worker_heartbeats`;
   // Push is optional: without keys its worker idles on purpose and is not a fault.
-  return WORKERS.filter((name) => name !== "push" || pushConfig()).map((name) => {
+  return WORKERS.filter(
+    (name) => name !== "push" || pushConfig() || nativePushConfig() || apnsConfig(),
+  ).map((name) => {
     const seen = rows.find((r: { name: string }) => r.name === name)?.seen_at as Date | undefined;
     return {
       name,

@@ -4,12 +4,14 @@
  */
 export const es: Record<string, string> = {
   "Command center": "Centro de mando",
-  "Navigate your workspace without leaving the keyboard.": "Navega por tu espacio sin dejar el teclado.",
+  "Navigate your workspace without leaving the keyboard.":
+    "Navega por tu espacio sin dejar el teclado.",
   "Search destinations": "Buscar secciones",
   "No destinations found": "No se encontraron secciones",
   "Windows and macOS": "Windows y macOS",
   "Install the web app": "Instalar la aplicación web",
-  "Use your browser’s install menu if offered. The installed web app supports the command center with Ctrl or Command + K. A native graphical desktop app is not yet certified.": "Usa el menú de instalación del navegador si está disponible. La aplicación web instalada admite el centro de mando con Ctrl o Comando + K. La aplicación gráfica nativa de escritorio aún no está certificada.",
+  "Use your browser’s install menu if offered. The installed web app supports the command center with Ctrl or Command + K. A native graphical desktop app is not yet certified.":
+    "Usa el menú de instalación del navegador si está disponible. La aplicación web instalada admite el centro de mando con Ctrl o Comando + K. La aplicación gráfica nativa de escritorio aún no está certificada.",
   "Conversation sync unavailable. Your latest server history could not be verified.":
     "Sincronización de conversaciones no disponible. No se pudo verificar el historial más reciente del servidor.",
   Revoked: "Revocado",
@@ -2931,4 +2933,8 @@ export const es: Record<string, string> = {
   "Your question": "Tu pregunta",
   "Should I raise my prices this month?": "¿Debo subir mis precios este mes?",
   "Run it": "Ejecutar",
+  "Interrupt and ask": "Interrumpir y preguntar",
+  "Voice stopped because the workspace changed or is paused.":
+    "La voz se detuvo porque el espacio cambió o está en pausa.",
+  "Voice is unavailable while JARVIS is paused.": "La voz no está disponible mientras JARVIS está en pausa.",
 };
