@@ -1,3 +1,5 @@
+import { ownerProfile, profileRoute } from "./owner-profile";
+import { assistantSkills, ownSkills } from "./assistant-skills";
 import { selectedDocumentPassage } from "./document-knowledge";
 import { companion, companionClient, scrubCompanion } from "./companion";
 import { knowledge } from "./knowledge";
@@ -1253,4 +1255,83 @@ test("native briefing is read-only, independently granted, personal-only and rev
     200,
   );
   expect((await client("brief", { credential: next.credential })).status).toBe(401);
+});
+
+test("own skills are limited by plan, private to their owner and refused when unsafe", async () => {
+  const a = await fixture();
+  const b = await fixture();
+  const path = "/v1/intelligence/skills";
+  const call = async (who: typeof a, body?: object, at = path) => {
+    const req = body
+      ? request(at, body)
+      : new Request("https://app.example" + at, { method: "GET" });
+    const res = await assistantSkills(db, req, who, "essential", at);
+    return { status: res!.status, body: await res!.json() };
+  };
+  const file = (name: string) => `---\nname: ${name}\ndescription: Mine\n---\nDo the thing.`;
+  for (const name of ["one", "two", "three"])
+    expect((await call(a, { file: file(name) })).status).toBe(201);
+  expect((await call(a, { file: file("four") })).body.code).toBe("skill_limit");
+  // Replacing one of your own does not count as another.
+  expect((await call(a, { file: file("one") })).status).toBe(201);
+  expect((await call(a, { file: file("daily-planner") })).status).toBe(409);
+  expect((await call(a, { file: "no frontmatter" })).status).toBe(400);
+  expect((await call(a)).body.skills).toHaveLength(3);
+  expect((await call(b)).body.skills).toHaveLength(0);
+  expect((await call(b, { name: "one" }, path + "/delete")).status).toBe(404);
+  expect((await call(a, { name: "one" }, path + "/delete")).status).toBe(200);
+  expect(await ownSkills(db, a)).toHaveLength(2);
+});
+
+test("the chat sends the plan's skill and answer room to the model, and nothing higher", async () => {
+  const who = await fixture("essential");
+  const sent: { body: string }[] = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (_url: unknown, init?: { body?: string }) => {
+    sent.push({ body: init!.body! });
+    return Response.json({
+      choices: [{ message: { content: "done" } }],
+      usage: { prompt_tokens: 10, completion_tokens: 5 },
+    });
+  }) as unknown as typeof fetch;
+  const names = ["TRINITY_INFERENCE_URL", "TRINITY_INFERENCE_TOKEN", "TRINITY_INFERENCE_MODEL"];
+  const before = names.map((n) => Bun.env[n]);
+  Bun.env[names[0]!] = "https://model.invalid/v1/chat/completions";
+  Bun.env[names[1]!] = "t".repeat(32);
+  Bun.env[names[2]!] = "local-model";
+  try {
+    const path = "/v1/intelligence/chat";
+    const res = await intelligence(
+      db,
+      request(path, {
+        requestId: crypto.randomUUID(),
+        prompt: "/board-advisor and plan my day",
+      }),
+      who,
+      path,
+    );
+    expect(await res!.json()).toMatchObject({ code: "ok", skills: ["daily-planner"] });
+    expect(sent[0]!.body).toContain("# Daily planner");
+    expect(sent[0]!.body).not.toContain("# Board advisor");
+    expect(sent[0]!.body).toContain('"max_tokens":1000');
+  } finally {
+    names.forEach((n, i) =>
+      before[i] === undefined ? delete Bun.env[n] : (Bun.env[n] = before[i]),
+    );
+    globalThis.fetch = realFetch;
+  }
+});
+
+test("what the owner says about themselves is private, bounded and removable", async () => {
+  const a = await fixture();
+  const b = await fixture();
+  const path = "/v1/intelligence/profile";
+  const save = async (content: unknown) =>
+    (await profileRoute(db, request(path, { content }), a, path))!.status;
+  expect(await save("I run a bakery.")).toBe(200);
+  expect(await ownerProfile(db, a)).toBe("I run a bakery.");
+  expect(await ownerProfile(db, b)).toBe("");
+  expect(await save("x".repeat(2001))).toBe(400);
+  expect(await save("  ")).toBe(200);
+  expect(await ownerProfile(db, a)).toBe("");
 });

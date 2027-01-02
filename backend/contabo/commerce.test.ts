@@ -480,6 +480,21 @@ test("monthly GHL subscription is processor verified, expires and renews without
     }),
   ).toBe("sent");
   expect(await processRecurringActivation(db, async () => "sent")).toBe("idle");
+  // A subscriber can buy token packs through GHL, and nothing else one-time.
+  const topUp = async (skus: Sku[]) => {
+    const res = await shop.ghl(
+      new Request("https://unit.test/v1/webhooks/ghl", {
+        method: "POST",
+        headers: { "x-trinity-ghl-secret": GHL },
+        body: JSON.stringify({ eventId: uid(), email, skus, paymentId: intent(skus, email) }),
+      }),
+      true,
+    );
+    return (await res.json()).code;
+  };
+  expect(await topUp(["TRI-PRO"])).toBe("use_subscription_report");
+  expect(await topUp(["TRI-TOKENS-M"])).toBe("applied");
+  expect(await effective()).toBe("pro");
   await db`UPDATE workspaces SET license_expires_at=now()-interval '1 second' WHERE id=${who.workspace_id}`;
   expect(await effective()).toBeNull();
   unavailable = true;

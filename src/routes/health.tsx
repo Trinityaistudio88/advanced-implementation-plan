@@ -112,7 +112,7 @@ function DemoHealth() {
     <>
       <PageHeader eyebrow={t("System health")} title={t("How everything is running")} demo />
       <Section>
-        <ul className="grid gap-2">
+        <ul className="grid gap-3 lg:grid-cols-2">
           {rows.map((r) => {
             const body = (
               <>
@@ -135,7 +135,7 @@ function DemoHealth() {
             );
             const cls = "surface grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-3 p-5";
             return (
-              <li key={r.id}>
+              <li key={r.id} className="grid">
                 {r.to ? (
                   <Link to={r.to} className={`${cls} transition-colors hover:border-primary/50`}>
                     {body}

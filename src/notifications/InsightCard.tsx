@@ -59,7 +59,9 @@ export function InsightCard({ insight }: { insight: ProactiveInsight }) {
           {t(URGENCY[insight.urgency])}
         </Pill>
       </div>
-      <h3 className="text-base font-semibold leading-snug">{tx(insight.noticed)}</h3>
+      <h3 className="mt-3 text-lg font-semibold leading-snug tracking-tight">
+        {tx(insight.noticed)}
+      </h3>
       <dl className="mt-4 grid gap-3">
         {rows.map(([label, value]) => (
           <div key={label} className="grid gap-0.5 sm:grid-cols-[9rem_minmax(0,1fr)] sm:gap-4">

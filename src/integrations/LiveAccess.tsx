@@ -1,28 +1,44 @@
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { normalizeAccessKey } from "@/domain/access-key";
 import { accessEmail } from "@/domain/customer-workspace";
 import { useI18n } from "@/i18n";
 import { callApi } from "./api";
 
+const ERRORS = {
+  rejected: "Access could not be completed. Check your details or request a new code.",
+  unconfigured: "Sign-in is not set up on this site yet. You can explore the demonstration.",
+  invalid_key: "That key was not accepted. Copy it exactly from your purchase email.",
+  access_inactive: "This key has no active plan. Contact the seller if you believe this is wrong.",
+};
+
 /** The real access flow. Never stores an access code or reports a simulated sign-in. */
 export function LiveAccess({ onAuthenticated }: { onAuthenticated: () => Promise<void> }) {
   const { t } = useI18n();
-  const [stage, setStage] = useState<"email" | "code">("email");
+  const [stage, setStage] = useState<"key" | "email" | "code">("key");
+  const [key, setKey] = useState("");
   const [email, setEmail] = useState("");
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<"rejected" | "unconfigured" | null>(null);
+  const [error, setError] = useState<keyof typeof ERRORS | null>(null);
   const [requested, setRequested] = useState(false);
   const inFlight = useRef(false);
   const validEmail = accessEmail(email);
   async function submit() {
-    if (inFlight.current || (stage === "email" ? !validEmail : !token.trim())) return;
+    const ready = { key: !!key.trim(), email: !!validEmail, code: !!token.trim() }[stage];
+    if (inFlight.current || !ready) return;
     inFlight.current = true;
     setBusy(true);
     setError(null);
     try {
-      if (stage === "email") {
+      if (stage === "key") {
+        const normalized = normalizeAccessKey(key);
+        if (!normalized) throw new Error("invalid_key");
+        await callApi("auth/key", { key: normalized });
+        setKey("");
+        await onAuthenticated();
+      } else if (stage === "email") {
         await callApi("auth/request", { email: validEmail });
         setRequested(true);
         setStage("code");
@@ -33,10 +49,13 @@ export function LiveAccess({ onAuthenticated }: { onAuthenticated: () => Promise
       }
     } catch (failure) {
       // A site with no server behind it must not send the customer to re-check their details.
+      const code = failure instanceof Error ? failure.message : "";
       setError(
-        failure instanceof Error && failure.message === "backend_not_configured"
+        code === "backend_not_configured" || code === "keys_not_configured"
           ? "unconfigured"
-          : "rejected",
+          : code === "invalid_key" || code === "access_inactive"
+            ? code
+            : "rejected",
       );
     } finally {
       inFlight.current = false;
@@ -52,7 +71,40 @@ export function LiveAccess({ onAuthenticated }: { onAuthenticated: () => Promise
         void submit();
       }}
     >
-      {stage === "email" ? (
+      {stage === "key" ? (
+        <>
+          <p className="text-sm text-muted-foreground">
+            {t("Enter the access key from your purchase email.")}
+          </p>
+          <Input
+            aria-label={t("Access key")}
+            value={key}
+            maxLength={64}
+            autoCapitalize="characters"
+            autoComplete="off"
+            spellCheck={false}
+            onChange={(event) => setKey(event.target.value)}
+            placeholder="TRI-XXXXX-XXXXX-…"
+            className="font-mono uppercase"
+            disabled={busy}
+          />
+          <Button type="submit" disabled={busy || !key.trim()}>
+            {t("Unlock my plan")}
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            disabled={busy}
+            onClick={() => {
+              setStage("email");
+              setKey("");
+              setError(null);
+            }}
+          >
+            {t("Lost your key? Sign in with email")}
+          </Button>
+        </>
+      ) : stage === "email" ? (
         <>
           <p className="text-sm text-muted-foreground">
             {t("Use the email you bought your license with.")}
@@ -124,9 +176,7 @@ export function LiveAccess({ onAuthenticated }: { onAuthenticated: () => Promise
       )}
       {error && (
         <p role="alert" className="text-sm text-destructive">
-          {error === "unconfigured"
-            ? t("Sign-in is not set up on this site yet. You can explore the demonstration.")
-            : t("Access could not be completed. Check your details or request a new code.")}
+          {t(ERRORS[error])}
         </p>
       )}
     </form>

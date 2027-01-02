@@ -46,6 +46,7 @@ const TABS = [
   "history",
 ] as const;
 type Tab = (typeof TABS)[number];
+import artwork from "@/assets/art/actions.webp.asset.json";
 
 export const Route = createFileRoute("/actions")({
   validateSearch: (
@@ -392,6 +393,7 @@ function Actions() {
   return (
     <>
       <PageHeader
+        art={artwork.url}
         eyebrow={t("Actions")}
         title={t("Everything in motion")}
         demo={!live}

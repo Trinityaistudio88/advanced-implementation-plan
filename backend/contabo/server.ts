@@ -26,6 +26,7 @@ import { processActivationDelivery, processRecurringActivation } from "./activat
 import { recurringLicensing, recurringPrices } from "./recurring";
 import { failureRecord, hasUsableBody, sameSecret, unstorableText } from "./request-guard";
 import { hashActivationToken } from "../../src/server/activation.server";
+import { accessKeys, KEY_SESSION_DAYS } from "./access-keys";
 
 const env = Bun.env;
 const db = new SQL({
@@ -90,6 +91,29 @@ const links = loginLinks({
   secret: env["AUTH_DELIVERY_TOKEN"] ?? "",
   strangersPerHour: Number(env["TRINITY_NEW_SIGNINS_PER_HOUR"]) || 30,
 });
+const keys = accessKeys({
+  db,
+  secret: env["TRINITY_ACCESS_KEY_SECRET"] ?? "",
+  deliveryUrl: env["AUTH_DELIVERY_URL"] ?? "",
+  deliveryToken: env["AUTH_DELIVERY_TOKEN"] ?? "",
+  appUrl,
+});
+// A buyer receives the key when keys are set up, and otherwise the sign-in link as before.
+const welcome = keys.deliverable ? keys.deliver : (email: string) => links.invite(email);
+function signedIn(session: string, days: number) {
+  return new Response(JSON.stringify({ code: "authenticated" }), {
+    headers: {
+      "content-type": "application/json",
+      "cache-control": "no-store",
+      "set-cookie":
+        "trinity_one_session=" +
+        session +
+        "; Max-Age=" +
+        days * 86400 +
+        "; Path=/v1; Secure; HttpOnly; SameSite=Strict",
+    },
+  });
+}
 const sales = commerce({
   db,
   stripe,
@@ -132,8 +156,8 @@ if (stripeEnabled && links.configured() && (env["TRINITY_GHL_WEBHOOK_SECRET"]?.l
     if (delivering) return;
     delivering = true;
     try {
-      await processActivationDelivery(db, (email) => links.invite(email));
-      if (recurring.enabled) await processRecurringActivation(db, (email) => links.invite(email));
+      await processActivationDelivery(db, welcome);
+      if (recurring.enabled) await processRecurringActivation(db, welcome);
     } catch {
       console.error("activation_delivery_tick_failed");
     } finally {
@@ -168,7 +192,7 @@ async function handle(req: Request) {
   if (path === "/v1/webhooks/stripe") return sales.intake(req);
   if (path === "/v1/webhooks/ghl/subscription") return recurring.report(req);
   if (path === "/v1/webhooks/ghl" && req.method === "POST")
-    return recurringRequested ? json("use_subscription_report", 409) : sales.ghl(req);
+    return sales.ghl(req, recurringRequested);
   // Signed machine-to-machine events carry no browser origin.
   if (isHook(path)) return webhook(db, req, path);
   // This API is designed for a same-origin HTTPS reverse proxy, not cross-origin browser calls.
@@ -203,16 +227,15 @@ async function handle(req: Request) {
       return c;
     });
     if (!result) return json("invalid_token", 401);
-    return new Response(JSON.stringify({ code: "authenticated" }), {
-      headers: {
-        "content-type": "application/json",
-        "cache-control": "no-store",
-        "set-cookie":
-          "trinity_one_session=" +
-          session +
-          "; Max-Age=604800; Path=/v1; Secure; HttpOnly; SameSite=Strict",
-      },
-    });
+    return signedIn(session, 7);
+  }
+  if (path === "/v1/auth/key" && req.method === "POST") {
+    if (!keys.enabled) return json("keys_not_configured", 503);
+    const { key } = await req.json();
+    const session = randomToken();
+    const result = await keys.redeem(key, await hashActivationToken(session));
+    if (result !== "authenticated") return json(result, result === "invalid_key" ? 401 : 403);
+    return signedIn(session, KEY_SESSION_DAYS);
   }
   if (path === "/v1/actions/oauth/callback" && req.method === "GET") return callbackPage();
   const device = await companionClient(db, req, path);

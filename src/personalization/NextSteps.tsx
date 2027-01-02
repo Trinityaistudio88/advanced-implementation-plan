@@ -8,7 +8,7 @@ import { useApp } from "@/store/store";
 import { useJourneyInput } from "./useJourney";
 
 const ROW =
-  "grid min-h-14 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-5 text-left text-sm font-medium transition-colors hover:text-primary-text";
+  "grid min-h-14 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 py-3 pl-5 pr-2 text-left text-sm font-medium transition-colors hover:text-primary-text";
 
 export function StepLink({ step, className }: { step: JourneyStep; className?: string }) {
   const { t } = useI18n();

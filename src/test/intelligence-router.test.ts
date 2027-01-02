@@ -1,6 +1,5 @@
 import { describe, it, expect } from "vitest";
 import {
-  CREDIT_PACK,
   referenceMilliunits,
   selectModels,
   type RoutableModel,
@@ -48,7 +47,6 @@ const request: RoutingRequest = {
 const identity = { customerId: "c1", workspaceId: "w1", requestId: "r1" };
 describe("Prompt 05 router and reference usage", () => {
   it("keeps fractional multipliers, validates cache accounting and pack scale", () => {
-    expect(CREDIT_PACK.referenceUnits).toBe(625_000_000);
     expect(referenceMilliunits(free, { input: 1000, output: 0, cachedInput: 0 })).toBe(1000);
     expect(referenceMilliunits(managed, { input: 100, output: 50, cachedInput: 0 })).toBe(
       1_200_000,

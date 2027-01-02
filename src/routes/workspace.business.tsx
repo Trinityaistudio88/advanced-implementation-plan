@@ -38,6 +38,7 @@ import { LIVE_BUSINESS_ID } from "@/integrations/live/adapter";
 import { useApp, useLive } from "@/store/store";
 import { BUSINESS_CATEGORIES } from "@/workspaces/categories";
 import { ItemBoard } from "@/workspaces/ItemBoard";
+import artwork from "@/assets/art/business.webp.asset.json";
 
 export const Route = createFileRoute("/workspace/business")({
   head: () => ({
@@ -141,6 +142,7 @@ function BusinessWorkspace() {
   return (
     <>
       <PageHeader
+        art={artwork.url}
         eyebrow={t("Workspace")}
         title={t("Business")}
         description={

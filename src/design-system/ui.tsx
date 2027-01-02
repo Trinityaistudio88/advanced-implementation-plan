@@ -33,19 +33,55 @@ export function PageHeader({
   description,
   actions,
   demo,
+  art,
 }: {
   eyebrow?: string;
   title: string;
   description?: string;
   actions?: ReactNode;
   demo?: boolean;
+  /** Decorative artwork: turns the header into a lit stage. Always dark, in both appearances. */
+  art?: string;
 }) {
+  if (art) {
+    return (
+      <header className="dark relative isolate mb-8 flex min-h-72 animate-fade flex-col justify-end overflow-hidden rounded-3xl border border-hairline bg-background text-foreground shadow-float sm:min-h-64">
+        <img
+          src={art}
+          alt=""
+          width={1536}
+          height={652}
+          fetchPriority="high"
+          className="absolute inset-0 -z-20 size-full object-cover object-right"
+        />
+        <div
+          aria-hidden
+          className="absolute inset-0 -z-10 bg-linear-to-t from-background from-25% via-background/70 via-60% to-transparent sm:bg-linear-to-r sm:from-background/90 sm:from-30% sm:via-background/30 sm:via-65%"
+        />
+        <div className="grid gap-5 p-6 sm:max-w-[62%] sm:p-8">
+          <div>
+            <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+              {eyebrow ? <Eyebrow>{eyebrow}</Eyebrow> : null}
+              {demo ? <DemoTag /> : null}
+            </div>
+            <h1 className="font-display text-[2.125rem] text-balance sm:text-5xl">{title}</h1>
+            {description ? (
+              <p className="mt-3 max-w-xl text-sm leading-relaxed text-foreground/75">
+                {description}
+              </p>
+            ) : null}
+          </div>
+          {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
+        </div>
+      </header>
+    );
+  }
   return (
-    <header className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+    <header className="mb-10 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
       <div className="min-w-0">
         {eyebrow ? <Eyebrow className="mb-2">{eyebrow}</Eyebrow> : null}
         <div className="flex flex-wrap items-center gap-3">
-          <h1 className="font-display text-3xl sm:text-4xl">{title}</h1>
+          <h1 className="font-display text-[2.125rem] text-balance sm:text-5xl">{title}</h1>
           {demo ? <DemoTag /> : null}
         </div>
         {description ? (
@@ -77,7 +113,7 @@ export function Section({
       {title ? (
         <div className="mb-4 grid grid-cols-[minmax(0,1fr)_auto] items-end gap-3">
           <div className="min-w-0">
-            <h2 className="text-base font-semibold tracking-tight">{title}</h2>
+            <h2 className="text-lg font-semibold tracking-tight">{title}</h2>
             {description ? (
               <p className="mt-1 text-sm text-muted-foreground">{description}</p>
             ) : null}
@@ -107,7 +143,7 @@ const LEVEL_CLASS = {
   attention: "bg-warning",
   off: "bg-muted-foreground/50",
   error: "bg-destructive",
-  live: "bg-primary",
+  live: "bg-primary shadow-[0_0_10px_var(--primary)]",
 } as const;
 export function StatusDot({
   level,
@@ -134,8 +170,8 @@ export function Pill({
   className?: string;
 }) {
   const tones = {
-    neutral: "bg-secondary text-muted-foreground",
-    primary: "bg-primary/15 text-primary-text",
+    neutral: "bg-secondary text-muted-foreground inset-ring inset-ring-hairline",
+    primary: "bg-primary/15 text-primary-text inset-ring inset-ring-primary/25",
     success: "bg-success/15 text-success",
     warning: "bg-warning/15 text-warning",
     danger: "bg-destructive/15 text-destructive",
@@ -208,18 +244,20 @@ export function StateView({
     <div
       role={kind === "error" ? "alert" : "status"}
       className={cn(
-        "flex flex-col items-center justify-center rounded-2xl border border-dashed border-border px-6 py-12 text-center",
+        "flex flex-col items-center justify-center rounded-3xl border border-hairline bg-foreground/2 px-6 py-10 text-center",
         className,
       )}
     >
-      <Icon
-        aria-hidden
-        className={cn(
-          "mb-4 size-6 text-muted-foreground",
-          kind === "loading" && "animate-spin",
-          kind === "error" && "text-destructive",
-        )}
-      />
+      <span className="medallion mb-4 size-14">
+        <Icon
+          aria-hidden
+          className={cn(
+            "size-5",
+            kind === "loading" && "animate-spin",
+            kind === "error" && "text-destructive",
+          )}
+        />
+      </span>
       <p className="text-sm font-medium">{title}</p>
       {description ? (
         <p className="mt-1.5 max-w-sm text-sm text-muted-foreground">{description}</p>
@@ -251,8 +289,8 @@ export function ChoiceChip({
       className={cn(
         "inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full border px-4 text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-50",
         selected
-          ? "border-primary bg-primary/12 text-foreground"
-          : "border-border text-muted-foreground hover:border-input hover:text-foreground",
+          ? "border-primary/70 bg-primary/14 text-foreground"
+          : "border-border bg-foreground/2 text-muted-foreground hover:border-input hover:text-foreground",
         className,
       )}
     >
@@ -295,7 +333,7 @@ export function ProgressBar({ value, label }: { value: number; label: string }) 
       aria-valuemin={0}
       aria-valuemax={100}
       aria-label={label}
-      className="h-1 w-full overflow-hidden rounded-full bg-foreground/10"
+      className="h-1.5 w-full overflow-hidden rounded-full bg-foreground/10"
     >
       <div
         className="h-full rounded-full bg-primary transition-[width] duration-500"
@@ -440,14 +478,18 @@ export function RadioCard({
       onClick={onSelect}
       className={cn(
         "grid cursor-pointer grid-cols-[auto_minmax(0,1fr)] gap-x-4 rounded-2xl border p-4 text-left transition-colors",
-        selected ? "border-primary bg-primary/8" : "border-border hover:border-input",
+        selected
+          ? "surface-lit border-primary/70 shadow-glow"
+          : "border-hairline bg-foreground/2 hover:border-input hover:bg-foreground/4",
         className,
       )}
     >
       <span
         className={cn(
           "mt-0.5 flex size-9 items-center justify-center rounded-full",
-          selected ? "bg-primary text-primary-foreground" : "bg-secondary text-muted-foreground",
+          selected
+            ? "bg-primary text-primary-foreground shadow-button"
+            : "bg-secondary text-muted-foreground",
         )}
       >
         {icon}

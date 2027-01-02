@@ -1,6 +1,7 @@
 import {
   Activity,
-  Aperture,
+  BookOpen,
+  ListChecks,
   Bell,
   Brain,
   Briefcase,
@@ -40,7 +41,8 @@ export interface NavItem {
     | "/plans"
     | "/health"
     | "/install"
-    | "/pulse"
+    | "/skills"
+    | "/setup"
     | "/help"
     | "/commands"
     | "/journey"
@@ -61,20 +63,21 @@ export const PRIMARY_NAV: NavItem[] = [
 
 export const SECONDARY_NAV: { group: string; items: NavItem[] }[] = [
   {
-    group: "Workspaces",
+    group: "Your life",
     items: [
       { to: "/workspace/personal", label: "Personal life", icon: User },
       { to: "/workspace/business", label: "Business", icon: Briefcase },
     ],
   },
   {
-    group: "Intelligence",
+    group: "Your assistant",
     items: [
+      { to: "/setup", label: "Set up", icon: ListChecks },
+      { to: "/skills", label: "Skills and about you", icon: BookOpen },
       { to: "/commands", label: "Commands", icon: Command },
       { to: "/journey", label: "Learning journey", icon: Milestone },
       { to: "/capabilities", label: "Capabilities", icon: Sparkles },
       { to: "/connections", label: "Connections", icon: Plug },
-      { to: "/pulse", label: "Pulse lab", icon: Aperture },
     ],
   },
   {

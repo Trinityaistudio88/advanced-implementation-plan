@@ -87,7 +87,7 @@ export function Composer({
   return (
     <form
       className={cn(
-        "surface rounded-[1.75rem] p-2 shadow-float has-[textarea:focus-visible]:outline-2 has-[textarea:focus-visible]:outline-offset-2 has-[textarea:focus-visible]:outline-ring",
+        "surface surface-lit rounded-[1.75rem] p-2 shadow-float backdrop-blur-2xl has-[textarea:focus-visible]:outline-2 has-[textarea:focus-visible]:outline-offset-2 has-[textarea:focus-visible]:outline-ring",
         className,
       )}
       onSubmit={(e) => {
@@ -131,7 +131,7 @@ export function Composer({
           }
         }}
         placeholder={listening ? t("Listening…") : t("Ask {name} anything", { name })}
-        className="field-sizing-content block max-h-40 min-h-11 w-full resize-none bg-transparent px-3 py-2.5 text-base outline-hidden placeholder:text-muted-foreground"
+        className="field-sizing-content block max-h-40 min-h-12 w-full resize-none bg-transparent px-3.5 py-3 text-base outline-hidden placeholder:text-muted-foreground"
       />
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center">
