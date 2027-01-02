@@ -11,6 +11,7 @@ import { PRIMARY_NAV, SECONDARY_NAV, type NavItem } from "@/navigation/nav";
 import { useInboxCount } from "@/integrations/live/use-inbox-count";
 import { useApp, useLive } from "@/store/store";
 import { ContextSwitcher } from "./ContextSwitcher";
+import { CommandCenter } from "./CommandCenter";
 import { PauseBanner, PauseControl } from "./PauseControl";
 import { DemoPlanSwitch } from "./DemoPlanSwitch";
 import { restoreFocus, setDemoPanel, setMenu, useUi } from "./ui-store";
@@ -191,8 +192,9 @@ export function AppShell({ children }: { children: ReactNode }) {
         </header>
 
         {/* Desktop utility bar */}
-        <div className="hidden items-center justify-end gap-2 px-8 pt-5 lg:flex">
-          <Button asChild variant="ghost" size="icon" className="relative">
+        <div className="flex items-center justify-end gap-2 px-5 pt-4 sm:px-8 lg:pt-5">
+          <CommandCenter />
+          <Button asChild variant="ghost" size="icon" className="relative hidden lg:inline-flex">
             <Link
               to="/notifications"
               aria-label={

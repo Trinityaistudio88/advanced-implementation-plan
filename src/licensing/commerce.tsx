@@ -52,6 +52,7 @@ export function PlanCard({
   quote,
   action,
   highlight,
+  firm,
 }: {
   tier: Tier;
   current: boolean;
@@ -59,6 +60,8 @@ export function PlanCard({
   quote: TierQuote | null;
   action?: ReactNode;
   highlight?: string | null;
+  /** True once a real checkout exists for this price. */
+  firm?: boolean;
 }) {
   const { t, tx } = useI18n();
   const money = useMoney();
@@ -93,7 +96,11 @@ export function PlanCard({
               </span>
             ) : null}
             <span className="text-xs text-muted-foreground">
-              {quote.credit.amount > 0 ? t("to upgrade, provisional") : t("one-time, provisional")}
+              {quote.credit.amount > 0
+                ? t("to upgrade, provisional")
+                : firm
+                  ? t("one-time")
+                  : t("one-time, provisional")}
             </span>
           </>
         ) : (

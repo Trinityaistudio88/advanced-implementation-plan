@@ -16,6 +16,9 @@ import android.speech.tts.Voice;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.content.res.ColorStateList;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
@@ -42,7 +45,14 @@ import javax.net.ssl.HttpsURLConnection;
 public final class MainActivity extends Activity {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final ExecutorService network = Executors.newSingleThreadExecutor();
-    private LinearLayout root, requests, accepted;
+    private LinearLayout root, requests, accepted, devicePanel, pairingPanel;
+    private ScrollView screenScroll;
+    private Button deviceTab, chatTab, briefTab;
+    private CompanionNavigation.Tab selectedTab = CompanionNavigation.Tab.DEVICE;
+    private int pendingRequestCount;
+    private static final int EMBER = Color.rgb(255, 106, 0);
+    private static final int IVORY = Color.rgb(244, 243, 239);
+    private static final int GRAPHITE = Color.rgb(31, 31, 31);
     private EditText originField, code;
     private Button pairButton, pollButton, disconnectButton, trustButton, unlockButton, lockButton, forgetButton;
     private CredentialVault vault;
@@ -88,71 +98,95 @@ public final class MainActivity extends Activity {
         super.onCreate(state);
         vault = new CredentialVault(this);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-        ScrollView scroll = new ScrollView(this);
+        screenScroll = new ScrollView(this);
+        screenScroll.setFillViewport(true);
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(dp(24), dp(36), dp(24), dp(24));
         root.setBackgroundColor(Color.rgb(14, 14, 14));
-        scroll.addView(root);
-        setContentView(scroll);
+        screenScroll.addView(root);
+        setContentView(screenScroll);
         TextView title = label("JARVIS", 36);
-        title.setTextColor(Color.rgb(255, 106, 0));
+        title.setTextColor(EMBER);
+        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         root.addView(title);
-        root.addView(label("Secure device companion", 22));
-        root.addView(label("Pair with your own trusted HTTPS workspace. Each request requires local approval.", 14));
+        root.addView(label("Your personal intelligence", 20));
+        status = label(vault.has() ? "Trusted device locked" : "Not paired", 14);
+        status.setPadding(dp(14), dp(12), dp(14), dp(12));
+        status.setBackground(surface(GRAPHITE, 16));
+        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        root.addView(status);
+
+        LinearLayout tabs = new LinearLayout(this);
+        tabs.setOrientation(LinearLayout.HORIZONTAL);
+        deviceTab = tab("Device", CompanionNavigation.Tab.DEVICE);
+        chatTab = tab("Chat", CompanionNavigation.Tab.CHAT);
+        briefTab = tab("Briefing", CompanionNavigation.Tab.BRIEF);
+        tabs.addView(deviceTab, new LinearLayout.LayoutParams(0, dp(54), 1));
+        tabs.addView(chatTab, new LinearLayout.LayoutParams(0, dp(54), 1));
+        tabs.addView(briefTab, new LinearLayout.LayoutParams(0, dp(54), 1));
+        root.addView(tabs);
+
+        devicePanel = new LinearLayout(this);
+        devicePanel.setOrientation(LinearLayout.VERTICAL);
+        root.addView(devicePanel);
+        pairingPanel = new LinearLayout(this);
+        pairingPanel.setOrientation(LinearLayout.VERTICAL);
+        pairingPanel.addView(label("Connect your workspace", 22));
+        pairingPanel.addView(label("Pair with your own trusted HTTPS workspace. Each request requires local approval.", 14));
+        devicePanel.addView(pairingPanel);
         originField = new EditText(this);
         originField.setHint("https://your-workspace.example");
         originField.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        originField.setSaveEnabled(false);
-        root.addView(originField);
+        originField.setSaveEnabled(false); styleInput(originField);
+        pairingPanel.addView(originField);
         code = new EditText(this);
         code.setHint("One-time pairing code");
         code.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        code.setSaveEnabled(false);
-        root.addView(code);
+        code.setSaveEnabled(false); styleInput(code);
+        pairingPanel.addView(code);
         nativeChatConsent = new CheckBox(this);
         nativeChatConsent.setText("Allow this phone to read and send personal AI chats if the workspace owner also approved it");
         nativeChatConsent.setTextColor(Color.WHITE); nativeChatConsent.setSaveEnabled(false);
-        root.addView(nativeChatConsent);
+        pairingPanel.addView(nativeChatConsent);
         nativeBriefConsent = new CheckBox(this);
         nativeBriefConsent.setText("Allow this phone to read personal tasks and pending approvals if the workspace owner also approved it");
         nativeBriefConsent.setTextColor(Color.WHITE); nativeBriefConsent.setSaveEnabled(false);
-        root.addView(nativeBriefConsent);
+        pairingPanel.addView(nativeBriefConsent);
         pairButton = button("Review and pair", () -> confirm("Pair device",
             "Allow this device to receive note and link requests from the workspace you enter?",
             this::pair));
-        root.addView(pairButton);
+        pairingPanel.addView(pairButton);
         pollButton = button("Check requests", this::poll);
-        root.addView(pollButton);
+        devicePanel.addView(pollButton);
         disconnectButton = button("Disconnect and revoke", this::disconnect);
-        root.addView(disconnectButton);
+        devicePanel.addView(disconnectButton);
         enablePushButton = button("Enable or refresh private request notifications", () -> confirm("Enable notifications?",
             "Google Firebase will register this app for generic device-request alerts. No private request text is sent. Pairing expiry and workspace permissions still apply.", this::registerPush));
-        root.addView(enablePushButton);
+        devicePanel.addView(enablePushButton);
         disablePushButton = button("Disable request notifications", this::unregisterPush);
-        root.addView(disablePushButton);
+        devicePanel.addView(disablePushButton);
         trustButton = button("Trust this device with biometrics", () -> confirm("Save encrypted pairing?",
             "Use strong biometrics to unlock this pairing until it expires or is revoked. JARVIS will lock it when this app goes to the background.", this::trust));
-        root.addView(trustButton);
+        devicePanel.addView(trustButton);
         unlockButton = button("Unlock trusted device", this::unlock);
-        root.addView(unlockButton);
+        devicePanel.addView(unlockButton);
         lockButton = button("Lock trusted device", this::lockDevice);
-        root.addView(lockButton);
+        devicePanel.addView(lockButton);
         forgetButton = button("Forget local trust", () -> confirm("Forget saved pairing?",
             "This removes the encrypted copy on this phone. To revoke a locked pairing remotely, use the workspace device list.", () -> {
                 clearDevice(); status.setText("Local pairing removed. Revoke remotely if needed."); updateControls();
             }));
-        root.addView(forgetButton);
-        status = label(vault.has() ? "Trusted device locked" : "Not paired", 14);
-        root.addView(status);
+        devicePanel.addView(forgetButton);
+        devicePanel.addView(label("Local approvals", 22));
         requests = new LinearLayout(this);
         requests.setOrientation(LinearLayout.VERTICAL);
-        root.addView(requests);
+        devicePanel.addView(requests);
         // Polling rebuilds the pending list only. The server erases accepted content, so this
         // is the one remaining copy and must survive until the next acceptance or disconnect.
         accepted = new LinearLayout(this);
         accepted.setOrientation(LinearLayout.VERTICAL);
-        root.addView(accepted);
+        devicePanel.addView(accepted);
         briefPanel = new LinearLayout(this);
         briefPanel.setOrientation(LinearLayout.VERTICAL);
         briefPanel.addView(label("Personal briefing", 22));
@@ -181,7 +215,7 @@ public final class MainActivity extends Activity {
         refreshChatButton = button("Refresh current conversation", () -> openChat(conversationId));
         chatPanel.addView(refreshChatButton);
         prompt = new EditText(this); prompt.setHint("Message JARVIS");
-        prompt.setSaveEnabled(false); prompt.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        prompt.setSaveEnabled(false); styleInput(prompt); prompt.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         prompt.setFilters(new android.text.InputFilter[] { new android.text.InputFilter.LengthFilter(6000) });
         chatPanel.addView(prompt);
         chooseDocumentButton = button("Choose a text file", this::chooseDocument);
@@ -194,7 +228,7 @@ public final class MainActivity extends Activity {
             "The microphone is used only during this dictation. Review the resulting text before sending it to JARVIS.", this::dictate));
         chatPanel.addView(dictateButton);
         // Not built with button(): stopping must work while a request is in flight.
-        stopVoiceButton = new Button(this); stopVoiceButton.setText("Stop voice");
+        stopVoiceButton = new Button(this); stopVoiceButton.setText("Stop voice"); styleButton(stopVoiceButton);
         stopVoiceButton.setOnClickListener(v -> { stopVoice(); status.setText("Voice stopped"); updateControls(); });
         chatPanel.addView(stopVoiceButton);
         chatPanel.addView(label("Dictation requires an installed on-device speech service. You can always type.", 12));
@@ -204,14 +238,60 @@ public final class MainActivity extends Activity {
         updateControls();
     }
     private int dp(int n) { return Math.round(n * getResources().getDisplayMetrics().density); }
+    private GradientDrawable surface(int color, int radius) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(color); d.setCornerRadius(dp(radius)); return d;
+    }
+    private void styleInput(EditText input) {
+        input.setTextColor(IVORY); input.setHintTextColor(Color.rgb(179,179,179));
+        input.setBackground(surface(GRAPHITE, 12));
+        input.setPadding(dp(14), dp(12), dp(14), dp(12));
+        input.setMinHeight(dp(52));
+    }
+    private void styleButton(Button b) {
+        b.setAllCaps(false); b.setMinHeight(dp(48));
+        b.setTextColor(new ColorStateList(
+            new int[][] { new int[] { android.R.attr.state_enabled }, new int[] {} },
+            new int[] { IVORY, Color.rgb(125,125,125) }));
+        b.setBackgroundTintList(new ColorStateList(
+            new int[][] { new int[] { android.R.attr.state_enabled }, new int[] {} },
+            new int[] { GRAPHITE, Color.rgb(18,18,18) }));
+    }
     private TextView label(String text, float size) {
         TextView v = new TextView(this);
-        v.setText(text); v.setTextSize(size); v.setTextColor(Color.WHITE);
+        v.setText(text); v.setTextSize(size); v.setTextColor(IVORY);
         v.setPadding(0, dp(8), 0, dp(8)); return v;
     }
+    private TextView chatBubble(String text, boolean owner) {
+        TextView v = label(text, 16);
+        v.setPadding(dp(14), dp(12), dp(14), dp(12));
+        v.setBackground(surface(owner ? Color.rgb(63,36,20) : GRAPHITE, 16));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(owner ? dp(24) : 0, dp(4), owner ? 0 : dp(24), dp(4));
+        v.setLayoutParams(lp);
+        return v;
+    }
     private Button button(String text, Runnable action) {
-        Button b = new Button(this); b.setText(text);
+        Button b = new Button(this); b.setText(text); styleButton(b);
         b.setOnClickListener(v -> { if (!busy && visible) action.run(); }); return b;
+    }
+    private Button tab(String text, CompanionNavigation.Tab destination) {
+        return button(text, () -> {
+            CompanionNavigation.Tab next = CompanionNavigation.resolve(destination, chatReady(), briefReady());
+            if (next != selectedTab) {
+                if (selectedTab == CompanionNavigation.Tab.CHAT) stopVoice();
+                selectedTab = next;
+                updateControls();
+                screenScroll.smoothScrollTo(0, 0);
+            }
+        });
+    }
+    private void styleTab(Button b, CompanionNavigation.Tab tab) {
+        boolean selected = selectedTab == tab;
+        b.setSelected(selected);
+        b.setBackgroundTintList(ColorStateList.valueOf(selected ? EMBER : GRAPHITE));
+        b.setTextColor(selected ? Color.BLACK : IVORY);
     }
     private void confirm(String title, String text, Runnable action) {
         new AlertDialog.Builder(this).setTitle(title).setMessage(text)
@@ -307,7 +387,7 @@ public final class MainActivity extends Activity {
             call(base, "pair", data, result -> {
                 String next = result.getString("credential");
                 if (next.isEmpty() || next.length() > 180) throw new IllegalArgumentException();
-                credential = next; origin = base;
+                credential = next; origin = base; pendingRequestCount = 0;
                 chatEnabled = result.optBoolean("chatEnabled", false); nativeChatConsent.setChecked(false);
                 briefEnabled = result.optBoolean("briefEnabled", false); nativeBriefConsent.setChecked(false);
                 status.setText("Paired. Credentials remain in memory only.");
@@ -338,7 +418,9 @@ public final class MainActivity extends Activity {
                     () -> decide(id, kind, text, true))));
                 requests.addView(button("Decline", () -> decide(id, kind, text, false)));
             }
-            status.setText(items.length() == 0 ? "No pending requests" : "Review requests below");
+            pendingRequestCount = Math.min(items.length(), 10);
+            if (selectedTab == CompanionNavigation.Tab.DEVICE)
+                status.setText(items.length() == 0 ? "No pending requests" : "Review requests below");
         }, null);
     }
     private boolean briefReady() { return visible && credential != null && briefEnabled && !validating; }
@@ -357,7 +439,7 @@ public final class MainActivity extends Activity {
         try {
             JSONObject data = body(credential).put("id", id).put("accept", accept);
             call(origin, "decide", data, result -> {
-                requests.removeAllViews();
+                requests.removeAllViews(); pendingRequestCount = 0;
                 if (!accept) { status.setText("Declined"); return; }
                 JSONObject item = result.getJSONObject("request");
                 if (!id.equals(item.getString("id")) || !kind.equals(item.getString("kind")) ||
@@ -530,11 +612,11 @@ public final class MainActivity extends Activity {
         chatTurns.addView(label("Up to five most recent turns", 12));
         for (int i = 0; i < turns.length(); i++) {
             JSONObject turn = turns.getJSONObject(i);
-            chatTurns.addView(label("You: " + turn.getString("question"), 16));
+            chatTurns.addView(chatBubble("You: " + turn.getString("question"), true));
             if (turn.isNull("answer")) chatTurns.addView(label("No completed reply", 16));
             else {
                 String answer = turn.getString("answer");
-                chatTurns.addView(label("JARVIS: " + answer, 16));
+                chatTurns.addView(chatBubble("JARVIS: " + answer, false));
                 chatTurns.addView(button("Read answer aloud (offline voice)", () -> speak(answer)));
             }
         }
@@ -741,7 +823,14 @@ public final class MainActivity extends Activity {
         pairButton.setEnabled(!busy && credential == null && !saved);
         nativeChatConsent.setEnabled(!busy && credential == null && !saved);
         nativeBriefConsent.setEnabled(!busy && credential == null && !saved);
-        briefPanel.setVisibility(briefReady() ? View.VISIBLE : View.GONE);
+        selectedTab = CompanionNavigation.resolve(selectedTab, chatReady(), briefReady());
+        pairingPanel.setVisibility(credential == null && !saved ? View.VISIBLE : View.GONE);
+        devicePanel.setVisibility(selectedTab == CompanionNavigation.Tab.DEVICE ? View.VISIBLE : View.GONE);
+        deviceTab.setText(credential != null && pendingRequestCount > 0 ? "Device (" + pendingRequestCount + ")" : "Device");
+        chatTab.setVisibility(chatReady() ? View.VISIBLE : View.GONE);
+        briefTab.setVisibility(briefReady() ? View.VISIBLE : View.GONE);
+        styleTab(deviceTab, CompanionNavigation.Tab.DEVICE); styleTab(chatTab, CompanionNavigation.Tab.CHAT); styleTab(briefTab, CompanionNavigation.Tab.BRIEF);
+        briefPanel.setVisibility(briefReady() && selectedTab == CompanionNavigation.Tab.BRIEF ? View.VISIBLE : View.GONE);
         loadBriefButton.setEnabled(!busy && briefReady());
         originField.setEnabled(!busy && credential == null && !saved); code.setEnabled(!busy && credential == null && !saved);
         pollButton.setEnabled(!busy && credential != null && !validating);
@@ -752,7 +841,7 @@ public final class MainActivity extends Activity {
         forgetButton.setEnabled(!busy && saved);
         enablePushButton.setEnabled(!busy && credential != null && !validating && pushAvailable && firebaseConfigured());
         disablePushButton.setEnabled(!busy && credential != null && !validating && pushRegistered);
-        chatPanel.setVisibility(chatReady() ? View.VISIBLE : View.GONE);
+        chatPanel.setVisibility(chatReady() && selectedTab == CompanionNavigation.Tab.CHAT ? View.VISIBLE : View.GONE);
         chatsButton.setEnabled(!busy && !listening && chatReady()); newChatButton.setEnabled(!busy && !listening && chatReady());
         refreshChatButton.setEnabled(!busy && !listening && chatReady() && chatId(conversationId));
         sendChatButton.setEnabled(!busy && !listening && chatReady() && chatId(conversationId)); prompt.setEnabled(!busy && !listening && chatReady());

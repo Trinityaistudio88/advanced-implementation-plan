@@ -51,6 +51,7 @@ services:
       TRINITY_PUSH_SUBJECT: ${TRINITY_PUSH_SUBJECT:-}
       TRINITY_NATIVE_PUSH_VAULT_KEY: ${TRINITY_NATIVE_PUSH_VAULT_KEY:-}
       TRINITY_FCM_PROJECT_ID: ${TRINITY_FCM_PROJECT_ID:-}
+      TRINITY_APNS_SANDBOX_ENABLED: ${TRINITY_APNS_SANDBOX_ENABLED:-false}
       TRINITY_BYOK_VAULT_KEY: ${TRINITY_BYOK_VAULT_KEY:-}
       TRINITY_HERMES_WORKSPACE_ID: ${TRINITY_HERMES_WORKSPACE_ID:-}
       TRINITY_HERMES_START_ENDPOINT: ${TRINITY_HERMES_START_ENDPOINT:-}
@@ -70,6 +71,14 @@ services:
       AUTH_DELIVERY_URL: ${AUTH_DELIVERY_URL:-}
       AUTH_DELIVERY_TOKEN: ${AUTH_DELIVERY_TOKEN:-}
       TRINITY_ACCESS_KEY_SECRET: ${TRINITY_ACCESS_KEY_SECRET:-}
+      TRINITY_OWNER_LINK_EMAIL: ${TRINITY_OWNER_LINK_EMAIL:-}
+      TRINITY_OWNER_LINK_TOKEN: ${TRINITY_OWNER_LINK_TOKEN:-}
+      TRINITY_ADMIN_EMAILS: ${TRINITY_ADMIN_EMAILS:-}
+      TRINITY_ADMIN_PASSPHRASE: ${TRINITY_ADMIN_PASSPHRASE:-}
+      TRINITY_LIVE_SALES: ${TRINITY_LIVE_SALES:-false}
+      STRIPE_LIVE_SECRET: ${STRIPE_LIVE_SECRET:-}
+      STRIPE_LIVE_WEBHOOK_SECRET: ${STRIPE_LIVE_WEBHOOK_SECRET:-}
+      STRIPE_LIVE_PRICE_IDS_JSON: ${STRIPE_LIVE_PRICE_IDS_JSON:-}
       NOTIFY_DELIVERY_URL: ${NOTIFY_DELIVERY_URL:-}
       NOTIFY_DELIVERY_TOKEN: ${NOTIFY_DELIVERY_TOKEN:-}
       TRINITY_METRICS_TOKEN: ${TRINITY_METRICS_TOKEN:-}
@@ -140,7 +149,11 @@ services:
       TRINITY_PUSH_SUBJECT: ${TRINITY_PUSH_SUBJECT:-}
       TRINITY_NATIVE_PUSH_VAULT_KEY: ${TRINITY_NATIVE_PUSH_VAULT_KEY:-}
       TRINITY_FCM_PROJECT_ID: ${TRINITY_FCM_PROJECT_ID:-}
+      TRINITY_APNS_SANDBOX_ENABLED: ${TRINITY_APNS_SANDBOX_ENABLED:-false}
       TRINITY_FCM_SERVICE_ACCOUNT_JSON: ${TRINITY_FCM_SERVICE_ACCOUNT_JSON:-}
+      TRINITY_APNS_KEY_ID: ${TRINITY_APNS_KEY_ID:-}
+      TRINITY_APNS_TEAM_ID: ${TRINITY_APNS_TEAM_ID:-}
+      TRINITY_APNS_PRIVATE_KEY: ${TRINITY_APNS_PRIVATE_KEY:-}
     depends_on:
       database:
         condition: service_healthy
@@ -219,6 +232,10 @@ services:
     security_opt: ["no-new-privileges:true", "seccomp=./chromium-seccomp.json"]
     cap_drop: ["ALL"]
   # Only started by CI: `docker compose --profile test run --rm action-tests`.
+  # sales-desk/plan-limits also run here: the workflow's explicit `bun test`
+  # list omits them, and this CI-only service already has the disposable DB.
+  # If they are ever added to that workflow list, remove them here so each
+  # selling test runs exactly once.
   action-tests:
     profiles: ["test"]
     build:
@@ -230,6 +247,8 @@ services:
         "test",
         "backend/contabo/runtimes/actions.test.ts",
         "backend/contabo/runtimes/egress.test.ts",
+        "backend/contabo/sales-desk.test.ts",
+        "backend/contabo/plan-limits.test.ts",
       ]
     environment:
       DB_HOST: database
@@ -243,8 +262,24 @@ services:
     mem_limit: 1g
     shm_size: 256m
     security_opt: ["no-new-privileges:true", "seccomp=./chromium-seccomp.json"]
+
+  # Off unless COMPOSE_PROFILES=web (web.sh sets it).
+  web:
+    profiles: [web]
+    build:
+      context: ../..
+      dockerfile: backend/contabo/web.Dockerfile
+    restart: unless-stopped
+    environment:
+      TRINITY_API_URL: ${TRINITY_API_URL:-}
+    ports:
+      - "127.0.0.1:${TRINITY_WEB_HOST_PORT:-8190}:3000"
+    networks: [outbound]
+    security_opt: [no-new-privileges:true]
+
 volumes:
   database:
+
 networks:
   private:
     internal: true

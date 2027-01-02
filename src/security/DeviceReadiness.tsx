@@ -44,7 +44,7 @@ export function DeviceReadiness() {
           "Checks browser support locally. No permissions are requested, no data is sent, and this is not physical-device certification.",
         )}
       </p>
-      <Button variant="outline" onClick={inspect}>
+      <Button variant="outline" className="h-auto whitespace-normal py-2" onClick={inspect}>
         {t("Run device readiness check")}
       </Button>
       {report && (

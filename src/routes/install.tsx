@@ -51,6 +51,16 @@ const PLATFORMS: { name: string; options: [string, string, Status][] }[] = [
     ],
   },
   {
+    name: "Windows and macOS",
+    options: [
+      [
+        "Install the web app",
+        "Use your browser’s install menu if offered. The installed web app supports the command center with Ctrl or Command + K. A native graphical desktop app is not yet certified.",
+        "Available",
+      ],
+    ],
+  },
+  {
     name: "Web",
     options: [
       ["Web access", "Open TRINITY ONE in any modern browser. Nothing to install.", "Available"],
@@ -94,6 +104,21 @@ function Install() {
           </ul>
         </Section>
       ))}
+      <Section title={t("Graphical desktop qualification")}>
+        <p className="text-sm text-muted-foreground">
+          {t(
+            "The native desktop candidate adds a floating window, tray controls and an optional global shortcut. It is not a signed customer installer. Use the browser for voice, connections and exports.",
+          )}
+        </p>
+        <a
+          className="text-sm underline"
+          href="https://github.com/Trinityaistudio88/advanced-implementation-plan/actions/workflows/native-desktop.yml"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          {t("View graphical desktop qualification")}
+        </a>
+      </Section>
       <Section title={t("Desktop companion")}>
         <p className="text-sm text-muted-foreground">
           {t(

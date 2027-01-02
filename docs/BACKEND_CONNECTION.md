@@ -14,6 +14,23 @@ bash install.sh api.yourdomain.com you@yourdomain.com
 
 Run the same two commands again to update. It does not set up email delivery or payments.
 
+## A private copy for your own assistant
+
+This installs a second engine with its own folder, containers, database, secrets, port (8186) and
+backups. Customers and their data stay on the first one.
+
+```sh
+TRINITY_PRIVATE=1 bash install.sh brain.yourdomain.com you@yourdomain.com
+```
+
+It opens one account for your address and creates `TRINITY_OWNER_LINK_TOKEN`. Your assistant's server
+sends it as a bearer token. It can read status and the AI model list, and read, send and delete that
+account's conversations. Every other route refuses it. To replace a leaked token, clear the line in
+`.env`, run the installer again and update the assistant.
+
+Allow about 3 GB of free memory when both engines share a server. If a web server already runs there,
+the installer leaves it alone and tells you which local port to forward to.
+
 ## By hand
 
 1. Run `backend/contabo` on your server with Docker Compose and put HTTPS in front of it.
@@ -30,3 +47,15 @@ Chat, personal memory (add, edit, delete), tasks and goals (add, complete), emer
 ## Not connected
 
 Other screens have no backend yet. On a signed-in account they start empty and refuse actions rather than simulating them. Account data is never written to browser storage. Chat keeps history only for the current page session.
+
+## Host the web app on your own server
+
+This removes the Lovable badge and uses your own domain. From `backend/contabo` on the server:
+
+```sh
+git -C /opt/trinity-one pull
+bash web.sh app.yourdomain.com https://api.yourdomain.com
+```
+
+The script keeps a copy of `.env` and prints the Caddy lines to add. Afterwards sign-in works only
+on the new address; install links and the Google redirect address (if used) move with it.

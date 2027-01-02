@@ -122,7 +122,10 @@ export function requiredTier(feature: Feature): Tier {
 }
 
 export function featuresIntroducedBy(tier: Tier): Entitlement[] {
-  return ENTITLEMENTS.filter((e) => e.minTier === tier);
+  // These lists are shown to buyers, so what is not built is never among them.
+  return ENTITLEMENTS.filter(
+    (e) => e.minTier === tier && !NOT_YET_DELIVERED.has(e.feature as Feature),
+  );
 }
 
 /** Essential keeps a small number of routines; Pro and Omni are not capped by the license. */

@@ -77,6 +77,13 @@ export function accessKeys(options: {
       const [w] = await tx`SELECT id,effective_workspace_tier(tier,license_expires_at) AS tier
         FROM workspaces WHERE customer_id=${c.id} FOR UPDATE`;
       if (w.tier) return "already_has_plan" as const;
+      // The workspace lock also serializes processor reconciliation. An expired
+      // recurring lease is not a blank account and must never become indefinite.
+      const who = { customer_id: c.id, workspace_id: w.id };
+      await tx`SELECT set_config('trinity.customer_id',${c.id},true),
+        set_config('trinity.workspace_id',${w.id},true)`;
+      const [paid] = await tx`SELECT 1 FROM recurring_licenses WHERE workspace_id=${w.id}`;
+      if (paid || (await verifiedOrders(tx, who)).length) return "paid_by_processor" as const;
       await tx`UPDATE workspaces SET tier=${tier},license_expires_at=NULL WHERE id=${w.id}`;
       await tx`INSERT INTO audit_events(customer_id,workspace_id,kind)
         VALUES(${c.id},${w.id},'access_granted_by_operator')`;
@@ -102,6 +109,12 @@ export function accessKeys(options: {
         VALUES(${w.customer_id},${w.id},${tier ? "access_upgraded_by_operator" : "access_ended_by_operator"})`;
       return tier ? ("upgraded" as const) : ("ended" as const);
     });
+  }
+
+  /** A sale taken outside the checkout: create the plan and hand back its key. */
+  async function sell(email: string, tier: Tier) {
+    const result = await grant(email, tier);
+    return { result, issued: result === "granted" ? await issue(email) : null };
   }
 
   /** Signs one device in. The same answer for an unknown, mistyped or withdrawn key. */
@@ -168,5 +181,5 @@ export function accessKeys(options: {
     return response.ok ? ("sent" as const) : ("unavailable" as const);
   }
 
-  return { enabled, deliverable, issue, grant, manage, redeem, revoke, deliver };
+  return { enabled, deliverable, issue, grant, sell, manage, redeem, revoke, deliver };
 }

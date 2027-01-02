@@ -65,3 +65,13 @@ export function spokenBrief(input: BriefInput, lang: VoiceLang): string {
     lines.push(es ? `También noté: ${input.suggestion}` : `I also noticed: ${input.suggestion}`);
   return lines.join(" ");
 }
+
+/** Voice callbacks must stay inside the workspace and lifecycle that authorized listening. */
+export function voiceContextAllowed(state: {
+  hidden: boolean;
+  paused: boolean;
+  currentScope: string;
+  sessionScope: string;
+}): boolean {
+  return !state.hidden && !state.paused && state.currentScope === state.sessionScope;
+}

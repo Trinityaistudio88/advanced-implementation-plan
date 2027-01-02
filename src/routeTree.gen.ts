@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as ActionsRouteImport } from './routes/actions'
 import { Route as ActivityRouteImport } from './routes/activity'
+import { Route as AdminRouteImport } from './routes/admin'
 import { Route as BrainRouteImport } from './routes/brain'
 import { Route as CapabilitiesRouteImport } from './routes/capabilities'
 import { Route as CheckoutRouteImport } from './routes/checkout'
@@ -19,11 +20,13 @@ import { Route as CommandsRouteImport } from './routes/commands'
 import { Route as ConnectionsRouteImport } from './routes/connections'
 import { Route as GetRouteImport } from './routes/get'
 import { Route as HealthRouteImport } from './routes/health'
+import { Route as HelloRouteImport } from './routes/hello'
 import { Route as HelpRouteImport } from './routes/help'
 import { Route as InstallRouteImport } from './routes/install'
 import { Route as JourneyRouteImport } from './routes/journey'
 import { Route as LicenseRouteImport } from './routes/license'
 import { Route as NotificationsRouteImport } from './routes/notifications'
+import { Route as OfferRouteImport } from './routes/offer'
 import { Route as PlansRouteImport } from './routes/plans'
 import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as PulseRouteImport } from './routes/pulse'
@@ -49,6 +52,11 @@ const ActionsRoute = ActionsRouteImport.update({
 const ActivityRoute = ActivityRouteImport.update({
   id: '/activity',
   path: '/activity',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AdminRoute = AdminRouteImport.update({
+  id: '/admin',
+  path: '/admin',
   getParentRoute: () => rootRouteImport,
 } as any)
 const BrainRoute = BrainRouteImport.update({
@@ -86,6 +94,11 @@ const HealthRoute = HealthRouteImport.update({
   path: '/health',
   getParentRoute: () => rootRouteImport,
 } as any)
+const HelloRoute = HelloRouteImport.update({
+  id: '/hello',
+  path: '/hello',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const HelpRoute = HelpRouteImport.update({
   id: '/help',
   path: '/help',
@@ -109,6 +122,11 @@ const LicenseRoute = LicenseRouteImport.update({
 const NotificationsRoute = NotificationsRouteImport.update({
   id: '/notifications',
   path: '/notifications',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OfferRoute = OfferRouteImport.update({
+  id: '/offer',
+  path: '/offer',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PlansRoute = PlansRouteImport.update({
@@ -171,6 +189,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/actions': typeof ActionsRoute
   '/activity': typeof ActivityRoute
+  '/admin': typeof AdminRoute
   '/brain': typeof BrainRoute
   '/capabilities': typeof CapabilitiesRoute
   '/checkout': typeof CheckoutRoute
@@ -178,11 +197,13 @@ export interface FileRoutesByFullPath {
   '/connections': typeof ConnectionsRoute
   '/get': typeof GetRoute
   '/health': typeof HealthRoute
+  '/hello': typeof HelloRoute
   '/help': typeof HelpRoute
   '/install': typeof InstallRoute
   '/journey': typeof JourneyRoute
   '/license': typeof LicenseRoute
   '/notifications': typeof NotificationsRoute
+  '/offer': typeof OfferRoute
   '/plans': typeof PlansRoute
   '/privacy': typeof PrivacyRoute
   '/pulse': typeof PulseRoute
@@ -199,6 +220,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/actions': typeof ActionsRoute
   '/activity': typeof ActivityRoute
+  '/admin': typeof AdminRoute
   '/brain': typeof BrainRoute
   '/capabilities': typeof CapabilitiesRoute
   '/checkout': typeof CheckoutRoute
@@ -206,11 +228,13 @@ export interface FileRoutesByTo {
   '/connections': typeof ConnectionsRoute
   '/get': typeof GetRoute
   '/health': typeof HealthRoute
+  '/hello': typeof HelloRoute
   '/help': typeof HelpRoute
   '/install': typeof InstallRoute
   '/journey': typeof JourneyRoute
   '/license': typeof LicenseRoute
   '/notifications': typeof NotificationsRoute
+  '/offer': typeof OfferRoute
   '/plans': typeof PlansRoute
   '/privacy': typeof PrivacyRoute
   '/pulse': typeof PulseRoute
@@ -228,6 +252,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/actions': typeof ActionsRoute
   '/activity': typeof ActivityRoute
+  '/admin': typeof AdminRoute
   '/brain': typeof BrainRoute
   '/capabilities': typeof CapabilitiesRoute
   '/checkout': typeof CheckoutRoute
@@ -235,11 +260,13 @@ export interface FileRoutesById {
   '/connections': typeof ConnectionsRoute
   '/get': typeof GetRoute
   '/health': typeof HealthRoute
+  '/hello': typeof HelloRoute
   '/help': typeof HelpRoute
   '/install': typeof InstallRoute
   '/journey': typeof JourneyRoute
   '/license': typeof LicenseRoute
   '/notifications': typeof NotificationsRoute
+  '/offer': typeof OfferRoute
   '/plans': typeof PlansRoute
   '/privacy': typeof PrivacyRoute
   '/pulse': typeof PulseRoute
@@ -258,6 +285,7 @@ export interface FileRouteTypes {
     | '/'
     | '/actions'
     | '/activity'
+    | '/admin'
     | '/brain'
     | '/capabilities'
     | '/checkout'
@@ -265,11 +293,13 @@ export interface FileRouteTypes {
     | '/connections'
     | '/get'
     | '/health'
+    | '/hello'
     | '/help'
     | '/install'
     | '/journey'
     | '/license'
     | '/notifications'
+    | '/offer'
     | '/plans'
     | '/privacy'
     | '/pulse'
@@ -286,6 +316,7 @@ export interface FileRouteTypes {
     | '/'
     | '/actions'
     | '/activity'
+    | '/admin'
     | '/brain'
     | '/capabilities'
     | '/checkout'
@@ -293,11 +324,13 @@ export interface FileRouteTypes {
     | '/connections'
     | '/get'
     | '/health'
+    | '/hello'
     | '/help'
     | '/install'
     | '/journey'
     | '/license'
     | '/notifications'
+    | '/offer'
     | '/plans'
     | '/privacy'
     | '/pulse'
@@ -314,6 +347,7 @@ export interface FileRouteTypes {
     | '/'
     | '/actions'
     | '/activity'
+    | '/admin'
     | '/brain'
     | '/capabilities'
     | '/checkout'
@@ -321,11 +355,13 @@ export interface FileRouteTypes {
     | '/connections'
     | '/get'
     | '/health'
+    | '/hello'
     | '/help'
     | '/install'
     | '/journey'
     | '/license'
     | '/notifications'
+    | '/offer'
     | '/plans'
     | '/privacy'
     | '/pulse'
@@ -343,6 +379,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   ActionsRoute: typeof ActionsRoute
   ActivityRoute: typeof ActivityRoute
+  AdminRoute: typeof AdminRoute
   BrainRoute: typeof BrainRoute
   CapabilitiesRoute: typeof CapabilitiesRoute
   CheckoutRoute: typeof CheckoutRoute
@@ -350,11 +387,13 @@ export interface RootRouteChildren {
   ConnectionsRoute: typeof ConnectionsRoute
   GetRoute: typeof GetRoute
   HealthRoute: typeof HealthRoute
+  HelloRoute: typeof HelloRoute
   HelpRoute: typeof HelpRoute
   InstallRoute: typeof InstallRoute
   JourneyRoute: typeof JourneyRoute
   LicenseRoute: typeof LicenseRoute
   NotificationsRoute: typeof NotificationsRoute
+  OfferRoute: typeof OfferRoute
   PlansRoute: typeof PlansRoute
   PrivacyRoute: typeof PrivacyRoute
   PulseRoute: typeof PulseRoute
@@ -389,6 +428,13 @@ declare module '@tanstack/react-router' {
       path: '/activity'
       fullPath: '/activity'
       preLoaderRoute: typeof ActivityRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/admin': {
+      id: '/admin'
+      path: '/admin'
+      fullPath: '/admin'
+      preLoaderRoute: typeof AdminRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/brain': {
@@ -440,6 +486,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof HealthRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/hello': {
+      id: '/hello'
+      path: '/hello'
+      fullPath: '/hello'
+      preLoaderRoute: typeof HelloRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/help': {
       id: '/help'
       path: '/help'
@@ -473,6 +526,13 @@ declare module '@tanstack/react-router' {
       path: '/notifications'
       fullPath: '/notifications'
       preLoaderRoute: typeof NotificationsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/offer': {
+      id: '/offer'
+      path: '/offer'
+      fullPath: '/offer'
+      preLoaderRoute: typeof OfferRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/plans': {
@@ -559,6 +619,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   ActionsRoute: ActionsRoute,
   ActivityRoute: ActivityRoute,
+  AdminRoute: AdminRoute,
   BrainRoute: BrainRoute,
   CapabilitiesRoute: CapabilitiesRoute,
   CheckoutRoute: CheckoutRoute,
@@ -566,11 +627,13 @@ const rootRouteChildren: RootRouteChildren = {
   ConnectionsRoute: ConnectionsRoute,
   GetRoute: GetRoute,
   HealthRoute: HealthRoute,
+  HelloRoute: HelloRoute,
   HelpRoute: HelpRoute,
   InstallRoute: InstallRoute,
   JourneyRoute: JourneyRoute,
   LicenseRoute: LicenseRoute,
   NotificationsRoute: NotificationsRoute,
+  OfferRoute: OfferRoute,
   PlansRoute: PlansRoute,
   PrivacyRoute: PrivacyRoute,
   PulseRoute: PulseRoute,

@@ -1,0 +1,53 @@
+name: JARVIS graphical desktop qualification
+on:
+  pull_request:
+    paths:
+      - 'native/desktop/**'
+      - 'public/icon-512.png'
+      - '.github/workflows/native-desktop.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  policy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test native/desktop/policy.test.cjs
+      - run: node --check native/desktop/main.cjs && bash -n native/desktop/package.sh
+  package:
+    needs: policy
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [linux-x64, win32-x64, darwin-x64, darwin-arm64]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify upstream runtime checksum and assemble qualification package
+        run: bash native/desktop/package.sh "${{ matrix.target }}" qualification
+      - name: Smoke-test actual sandboxed Linux renderer
+        if: matrix.target == 'linux-x64'
+        run: |
+          sudo chown root:root qualification/chrome-sandbox
+          sudo chmod 4755 qualification/chrome-sandbox
+          timeout 60s xvfb-run -a qualification/jarvis --smoke-test
+          sudo chown "$(id -u):$(id -g)" qualification/chrome-sandbox
+          chmod 0755 qualification/chrome-sandbox
+      - name: Archive without losing executable modes or macOS symlinks
+        run: |
+          tar -czf "jarvis-${{ matrix.target }}-qualification.tar.gz" -C qualification .
+          sha256sum "jarvis-${{ matrix.target }}-qualification.tar.gz" > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jarvis-${{ matrix.target }}-unsigned-qualification
+          path: |
+            jarvis-${{ matrix.target }}-qualification.tar.gz
+            SHA256SUMS
+          retention-days: 7
+          if-no-files-found: error

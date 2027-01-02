@@ -6,12 +6,13 @@ import { Switch } from "@/components/ui/switch";
 import { ChoiceChip, PageHeader, Section, SettingRow, Surface } from "@/design-system/ui";
 import type { AppPath } from "@/domain/types";
 import { useI18n } from "@/i18n";
+import { voiceNote } from "@/domain/voice-note";
 import { STATE_LABEL } from "@/integrations/ProviderCards";
 import { TIER_NAME } from "@/licensing/Gate";
 import { PersonalityPicker, TuningControls } from "@/personalization/pickers";
 import { services } from "@/services";
 import { setCalibration } from "@/shell/ui-store";
-import { useApp } from "@/store/store";
+import { useApp, useLive } from "@/store/store";
 
 export const Route = createFileRoute("/settings")({
   head: () => ({
@@ -69,6 +70,7 @@ const ADVANCED: [AppPath | "/activity", string, string][] = [
 
 function Settings() {
   const { t } = useI18n();
+  const live = useLive();
   const customer = useApp((s) => s.customer);
   const assistant = useApp((s) => s.assistant);
   const prefs = useApp((s) => s.preferences);
@@ -130,9 +132,7 @@ function Settings() {
               <SettingRow
                 htmlFor="st-voice"
                 title={t("Voice interaction")}
-                description={t(
-                  "Voice is a demonstration in this release. The microphone is never used.",
-                )}
+                description={t(voiceNote(live))}
                 control={
                   <Switch
                     id="st-voice"

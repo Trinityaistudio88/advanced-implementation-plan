@@ -1,3 +1,4 @@
+import { takeAfterWelcome } from "./after-welcome";
 import { useEffect, useState, type ReactNode } from "react";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { CommandPreview } from "@/commands/CommandPreview";
@@ -26,8 +27,8 @@ export function AppRoot({ children }: { children: ReactNode }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const navigate = useNavigate();
   const inOnboarding = pathname.startsWith("/welcome");
-  // The shareable install page stands alone: no onboarding redirect and no app frame.
-  const standalonePage = pathname === "/get";
+  // The install, sales and first-greeting pages stand alone: no onboarding redirect and no app frame.
+  const standalonePage = ["/get", "/offer", "/hello", "/admin"].includes(pathname);
 
   useEffect(() => {
     hydrate();
@@ -58,11 +59,11 @@ export function AppRoot({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!hydrated || !sessionChecked || standalonePage) return;
     if (!onboarded && !inOnboarding) void navigate({ to: "/welcome", replace: true });
-    if (onboarded && inOnboarding) void navigate({ to: "/", replace: true });
+    if (onboarded && inOnboarding) void navigate({ to: takeAfterWelcome(), replace: true });
   }, [hydrated, sessionChecked, onboarded, inOnboarding, standalonePage, navigate]);
 
-  // A signed-in customer already bought: the price pages belong to the demonstration.
-  const pricePage = live && (pathname === "/plans" || pathname === "/checkout");
+  // A signed-in customer already bought: the price pages and the sample add-on shop belong to the demonstration.
+  const pricePage = live && ["/plans", "/checkout", "/enhancements/quickstart"].includes(pathname);
   useEffect(() => {
     if (pricePage) void navigate({ to: "/license", replace: true });
   }, [pricePage, navigate]);

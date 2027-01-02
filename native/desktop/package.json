@@ -1,0 +1,7 @@
+{
+  "name": "trinity-jarvis-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "JARVIS desktop qualification shell",
+  "main": "main.cjs"
+}

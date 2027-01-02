@@ -3,6 +3,19 @@
  * src/test/i18n.test.ts fails when an interface string is missing here.
  */
 export const es: Record<string, string> = {
+  "Graphical desktop qualification": "Calificación de escritorio gráfico",
+  "The native desktop candidate adds a floating window, tray controls and an optional global shortcut. It is not a signed customer installer. Use the browser for voice, connections and exports.":
+    "La versión nativa de prueba añade una ventana flotante, controles de bandeja y un atajo global opcional. No es un instalador firmado para clientes. Usa el navegador para voz, conexiones y exportaciones.",
+  "View graphical desktop qualification": "Ver la calificación de escritorio gráfico",
+  "Command center": "Centro de mando",
+  "Navigate your workspace without leaving the keyboard.":
+    "Navega por tu espacio sin dejar el teclado.",
+  "Search destinations": "Buscar secciones",
+  "No destinations found": "No se encontraron secciones",
+  "Windows and macOS": "Windows y macOS",
+  "Install the web app": "Instalar la aplicación web",
+  "Use your browser’s install menu if offered. The installed web app supports the command center with Ctrl or Command + K. A native graphical desktop app is not yet certified.":
+    "Usa el menú de instalación del navegador si está disponible. La aplicación web instalada admite el centro de mando con Ctrl o Comando + K. La aplicación gráfica nativa de escritorio aún no está certificada.",
   "Conversation sync unavailable. Your latest server history could not be verified.":
     "Sincronización de conversaciones no disponible. No se pudo verificar el historial más reciente del servidor.",
   Revoked: "Revocado",
@@ -109,8 +122,6 @@ export const es: Record<string, string> = {
   "Resume workspace": "Reanudar espacio de trabajo",
   "Pause workspace": "Pausar espacio de trabajo",
   "Live workspace": "Espacio de trabajo real",
-  "Secure server-backed actions, separate from the demonstration.":
-    "Acciones seguras en el servidor, separadas de la demostración.",
   Refresh: "Actualizar",
   "Checking secure workspace…": "Verificando el espacio seguro…",
   "Live backend unavailable. No action was executed.":
@@ -2924,4 +2935,119 @@ export const es: Record<string, string> = {
   "Your question": "Tu pregunta",
   "Should I raise my prices this month?": "¿Debo subir mis precios este mes?",
   "Run it": "Ejecutar",
+  "Interrupt and ask": "Interrumpir y preguntar",
+  "Voice stopped because the workspace changed or is paused.":
+    "La voz se detuvo porque el espacio cambió o está en pausa.",
+  "Voice is unavailable while JARVIS is paused.":
+    "La voz no está disponible mientras JARVIS está en pausa.",
+  "Nice to meet you, {name}. Here is your plan for today.":
+    "Mucho gusto, {name}. Este es tu plan para hoy.",
+  "Nice to meet you. Here is your plan for today.": "Mucho gusto. Este es tu plan para hoy.",
+  "What should I call you?": "¿Cómo te llamo?",
+  "What matters most to you right now?": "¿Qué es lo más importante para ti ahora?",
+  "What is on your plate today?": "¿Qué tienes pendiente hoy?",
+  "{done} of {total}": "{done} de {total}",
+  "Make my plan": "Haz mi plan",
+  "Skip for now": "Omitir por ahora",
+  "Get your access key after you pay.": "Recibe tu clave de acceso después de pagar.",
+  "Open the app on your phone and add it to your home screen.":
+    "Abre la app en tu teléfono y añádela a la pantalla de inicio.",
+  "Enter your key and say hello.": "Escribe tu clave y saluda.",
+  "Your day, handled from your phone.": "Tu día, resuelto desde el teléfono.",
+  "Trinity plans your day, writes your follow-ups and talks back.":
+    "Trinity planifica tu día, escribe tus seguimientos y te contesta hablando.",
+  "See plans": "Ver planes",
+  "Try it free": "Pruébala gratis",
+  "Demonstration video": "Video de demostración",
+  "Recorded in the demonstration. Answers shown are samples.":
+    "Grabado en la demostración. Las respuestas son ejemplos.",
+  "Choose your plan": "Elige tu plan",
+  "Buy {tier}": "Comprar {tier}",
+  "Try {tier} free": "Probar {tier} gratis",
+  "AI usage uses your own AI account or a token pack. Plans do not renew.":
+    "La IA usa tu propia cuenta o un paquete de tokens. Los planes no se renuevan.",
+  "Add to your phone": "Añadir a tu teléfono",
+  "I have a key": "Tengo una clave",
+  "one-time": "pago único",
+  "Here is the kind of result you get.": "Así es el resultado que obtienes.",
+  "Unlock with {tier}": "Desbloquear con {tier}",
+  "Example only, not your data.": "Solo un ejemplo, no son tus datos.",
+  "What can Trinity do today?": "¿Qué puede hacer Trinity hoy?",
+  "It answers with your connected AI model and keeps your tasks, goals, reminders and memory on your server. Anything not connected yet says so and changes nothing.":
+    "Responde con tu modelo de IA conectado y guarda tus tareas, metas, recordatorios y memoria en tu servidor. Lo que aún no está conectado lo dice y no cambia nada.",
+  "On your server, under your account. You can view, export and delete what Trinity remembers from the Brain page.":
+    "En tu servidor, en tu cuenta. Puedes ver, exportar y borrar lo que Trinity recuerda desde la página Cerebro.",
+  "Open Plan and license. Your account, memory and settings stay as they are.":
+    "Abre Plan y licencia. Tu cuenta, tu memoria y tus ajustes se mantienen.",
+  "Send a support request and follow its status.":
+    "Envía una solicitud de soporte y sigue su estado.",
+  "Open setup and support": "Abrir configuración y soporte",
+  "Pick a request and Trinity answers it in your chat. Nothing is changed without you.":
+    "Elige una petición y Trinity la responde en tu chat. Nada cambia sin ti.",
+  "Trinity answers this in your chat. Nothing is changed without you.":
+    "Trinity responde esto en tu chat. Nada cambia sin ti.",
+  "Ask in chat": "Preguntar en el chat",
+  "Voice is not available in this browser": "La voz no está disponible en este navegador",
+  "Dictate a message": "Dictar un mensaje",
+  "The microphone is used only when you start voice. Your browser turns speech into text and may send the audio to its own speech service.":
+    "El micrófono solo se usa cuando inicias la voz. Tu navegador convierte la voz en texto y puede enviar el audio a su propio servicio de voz.",
+  "Actions saved and run on your server.": "Acciones guardadas y ejecutadas en tu servidor.",
+  "Owner only": "Solo para el dueño",
+  "Key desk": "Panel de claves",
+  "Create access keys, choose the plan and manage your customers.":
+    "Crea claves de acceso, elige el plan y gestiona tus clientes.",
+  "Back to the app": "Volver a la app",
+  "Sign in with an owner address first. The key desk is closed to everyone else.":
+    "Primero inicia sesión con un correo de dueño. El panel está cerrado para los demás.",
+  "Wrong passphrase.": "Frase incorrecta.",
+  "Too many attempts. Try again in 15 minutes.":
+    "Demasiados intentos. Prueba de nuevo en 15 minutos.",
+  "Access keys are not set up on your server yet.":
+    "Las claves de acceso aún no están configuradas en tu servidor.",
+  "Check the email address.": "Revisa el correo.",
+  "This customer already has a plan. Find them below.":
+    "Este cliente ya tiene un plan. Búscalo abajo.",
+  "This customer paid online. Refund or change the payment in Stripe.":
+    "Este cliente pagó en línea. Reembolsa o cambia el pago en Stripe.",
+  "Choose a higher plan.": "Elige un plan superior.",
+  "This customer has no active plan.": "Este cliente no tiene un plan activo.",
+  "This customer has no key yet.": "Este cliente aún no tiene clave.",
+  "Email delivery is not set up on your server yet. Copy the message instead.":
+    "El envío de correo aún no está configurado. Copia el mensaje.",
+  "The email could not be sent. Copy the message instead.":
+    "No se pudo enviar el correo. Copia el mensaje.",
+  "Your server could not do that. Nothing was changed.":
+    "Tu servidor no pudo hacerlo. No se cambió nada.",
+  "Sent.": "Enviado.",
+  "Done.": "Hecho.",
+  "Copied.": "Copiado.",
+  "Admin passphrase": "Frase de administrador",
+  "Open key desk": "Abrir panel",
+  "New key": "Nueva clave",
+  "Customer email": "Correo del cliente",
+  "Create {tier} key": "Crear clave {tier}",
+  "Copy message": "Copiar mensaje",
+  "Email it": "Enviar por correo",
+  Hide: "Ocultar",
+  "Search by email": "Buscar por correo",
+  "No customers found.": "No se encontraron clientes.",
+  "Paid online": "Pagó en línea",
+  "Added by you": "Añadido por ti",
+  "Key active": "Clave activa",
+  "No key": "Sin clave",
+  "{n} devices": "{n} dispositivos",
+  "Show key": "Ver clave",
+  "Upgrade to {tier}": "Subir a {tier}",
+  "Tap again to replace": "Toca otra vez para cambiar",
+  "Replace key": "Cambiar clave",
+  "Tap again to end": "Toca otra vez para terminar",
+  "End access": "Terminar acceso",
+  "Payment received. Your access key is on its way to your email.":
+    "Pago recibido. Tu clave de acceso va en camino a tu correo.",
+  "Where should we send your key?": "¿A dónde enviamos tu clave?",
+  "This email already has a plan. Sign in with your key to upgrade.":
+    "Este correo ya tiene un plan. Inicia sesión con tu clave para mejorarlo.",
+  "Too many attempts. Try again later.": "Demasiados intentos. Prueba más tarde.",
+  "Checkout is not available right now. You were not charged.":
+    "El pago no está disponible ahora. No se te cobró.",
 };
