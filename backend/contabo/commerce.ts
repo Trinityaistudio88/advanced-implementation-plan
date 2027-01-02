@@ -10,7 +10,7 @@ import {
 } from "../../src/server/stripe-intake.server";
 import { decodePacks, decodeSkus, verifiedOrders } from "./orders";
 
-/** Test-mode sales: checkout, payment events, refunds and GHL-originated sales. */
+/** One-time sales: checkout, payment events, refunds and GHL-originated sales. */
 export interface CommerceConfig {
   db: SQL;
   /* eslint-disable-next-line @typescript-eslint/no-explicit-any */
@@ -21,6 +21,8 @@ export interface CommerceConfig {
   appUrl: string;
   creditPacks: boolean;
   ghlSecret: string;
+  /** True only when the operator switched live sales on with live credentials. */
+  livemode?: boolean;
 }
 
 export interface Buyer {
@@ -40,6 +42,7 @@ const json = (code: string, status = 200, extra: object = {}) =>
 
 export function commerce(config: CommerceConfig) {
   const { db, stripe, priceIds, appUrl } = config;
+  const live = config.livemode ?? false;
 
   async function reproject(tx: SQL, customerId: string, workspaceId: string) {
     const orders = await verifiedOrders(tx, {
@@ -58,7 +61,7 @@ export function commerce(config: CommerceConfig) {
       "payment_intents/" + encodeURIComponent(paymentId) + "?expand[]=latest_charge",
     );
     const charge = pi.latest_charge;
-    if (pi.livemode !== false || !charge || typeof charge !== "object")
+    if (pi.livemode !== live || !charge || typeof charge !== "object")
       throw new Error("payment_unverified");
     if (charge.disputed) return "disputed" as const;
     if (charge.refunded) return "refunded" as const;
@@ -127,8 +130,12 @@ export function commerce(config: CommerceConfig) {
           if (current.state !== "pending" && current.state !== "expired") return "duplicate";
           await tx`UPDATE checkout_orders SET state=${order.state},payment_id=${order.paymentId},paid_minor=${order.paidMinor} WHERE id=${order.id}`;
           const projection = await reproject(tx, order.customerId, order.workspaceId);
+          const held = projection.review.some((r) => r.orderId === order.id);
+          // The buyer is mailed only for a paid order that actually opened a plan.
+          if (order.state === "paid" && projection.tier && !held)
+            await tx`INSERT INTO activation_deliveries(order_id) VALUES(${order.id}) ON CONFLICT DO NOTHING`;
           await tx`INSERT INTO audit_events(customer_id,workspace_id,kind) VALUES(${order.customerId},${order.workspaceId},'payment_reprojected')`;
-          return projection.review.some((r) => r.orderId === order.id) ? "review" : "applied";
+          return held ? "review" : "applied";
         });
       },
       async expireCheckout(sessionId) {
@@ -144,7 +151,7 @@ export function commerce(config: CommerceConfig) {
         const chargeId = category === "charges" ? obj.id : obj.charge;
         const charge =
           category === "charges" ? obj : await stripe("charges/" + encodeURIComponent(chargeId));
-        if (charge.livemode !== false || typeof charge.payment_intent !== "string")
+        if (charge.livemode !== live || typeof charge.payment_intent !== "string")
           throw new Error("risk_unverified");
         // Lock the workspace before fetching the authoritative current processor state.
         await db.begin(async (tx) => {
@@ -163,7 +170,7 @@ export function commerce(config: CommerceConfig) {
         });
       },
     },
-    { enabled: config.enabled, secret: config.webhookSecret },
+    { enabled: config.enabled, secret: config.webhookSecret, livemode: live },
   );
 
   /** An unfinished checkout must never lock a buyer out: resume it, or retire it. */
@@ -182,7 +189,8 @@ export function commerce(config: CommerceConfig) {
     if (session.status === "complete") return json("payment_processing", 409);
     if (session.status === "open") {
       const same = [...decodeSkus(pending.skus_json)].sort().join() === [...skus].sort().join();
-      if (same && session.url) return json("test_checkout_resumed", 200, { url: session.url });
+      if (same && session.url)
+        return json(live ? "checkout_resumed" : "test_checkout_resumed", 200, { url: session.url });
       // A different selection: close the old page first so both can never be paid.
       await stripe(path + "/expire", new URLSearchParams());
     }
@@ -190,7 +198,11 @@ export function commerce(config: CommerceConfig) {
     return null;
   }
 
-  async function checkout(who: Buyer, body: unknown): Promise<Response> {
+  async function checkout(
+    who: Buyer,
+    body: unknown,
+    pages = { success: "/license", cancel: "/plans" },
+  ): Promise<Response> {
     if (!config.enabled) return json("stripe_test_not_configured", 503);
     const input = (body ?? {}) as Record<string, unknown>;
     const { targetTier = null, packs = [], creditPack = false } = input;
@@ -238,8 +250,8 @@ export function commerce(config: CommerceConfig) {
     const form = new URLSearchParams({
       mode: "payment",
       customer: customer.id,
-      success_url: appUrl + "/license",
-      cancel_url: appUrl + "/plans",
+      success_url: appUrl + pages.success,
+      cancel_url: appUrl + pages.cancel,
       integration_identifier: "trinity-one-" + snapshot.id.replaceAll("-", "").slice(0, 8),
     });
     decodeSkus(snapshot.skus_json).forEach((sku: Sku, index: number) => {
@@ -247,9 +259,9 @@ export function commerce(config: CommerceConfig) {
       form.set("line_items[" + index + "][quantity]", "1");
     });
     const session = await stripe("checkout/sessions", form, "trinity-one-checkout-" + snapshot.id);
-    if (session.livemode !== false || !session.url) throw new Error("checkout_unverified");
+    if (session.livemode !== live || !session.url) throw new Error("checkout_unverified");
     await db`UPDATE checkout_orders SET session_id=${session.id},stripe_customer_id=${customer.id} WHERE id=${snapshot.id} AND workspace_id=${who.workspace_id}`;
-    return json("test_checkout_created", 201, { url: session.url });
+    return json(live ? "checkout_created" : "test_checkout_created", 201, { url: session.url });
   }
 
   /** A sale reported by GHL. GHL is not proof of payment: the processor has to confirm the
@@ -306,7 +318,7 @@ export function commerce(config: CommerceConfig) {
     const total = (skus as string[]).reduce((n, s) => n + productBySku(s)!.price.amount, 0);
     const payer = pi.receipt_email ?? pi.latest_charge?.billing_details?.email;
     if (
-      pi.livemode !== false ||
+      pi.livemode !== live ||
       pi.status !== "succeeded" ||
       pi.currency !== "usd" ||
       pi.amount_received !== total ||

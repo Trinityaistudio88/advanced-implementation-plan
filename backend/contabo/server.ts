@@ -27,6 +27,9 @@ import { recurringLicensing, recurringPrices } from "./recurring";
 import { failureRecord, hasUsableBody, sameSecret, unstorableText } from "./request-guard";
 import { hashActivationToken } from "../../src/server/activation.server";
 import { accessKeys, KEY_SESSION_DAYS } from "./access-keys";
+import { keyAdmin } from "./admin";
+import { publicSales } from "./public-sales";
+import { stripeSettings } from "./stripe-settings";
 
 const env = Bun.env;
 const db = new SQL({
@@ -38,12 +41,8 @@ const db = new SQL({
   max: 8,
 });
 const appUrl = env["PUBLIC_APP_URL"] ?? "";
-const stripeKey = env["STRIPE_TEST_SECRET"] ?? "";
-const stripeEnabled =
-  /^(rk|sk)_test_/.test(stripeKey) &&
-  Boolean(env["STRIPE_TEST_WEBHOOK_SECRET"]) &&
-  appUrl.startsWith("https://");
-const priceIds: Record<string, string> = JSON.parse(env["STRIPE_TEST_PRICE_IDS_JSON"] || "{}");
+const stripeConfig = stripeSettings(env);
+const { enabled: stripeEnabled, key: stripeKey, priceIds } = stripeConfig;
 const randomToken = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) =>
     b.toString(16).padStart(2, "0"),
@@ -118,14 +117,16 @@ const sales = commerce({
   db,
   stripe,
   enabled: stripeEnabled,
-  webhookSecret: env["STRIPE_TEST_WEBHOOK_SECRET"] ?? "",
+  webhookSecret: stripeConfig.webhookSecret,
+  livemode: stripeConfig.live,
   priceIds,
   appUrl,
   creditPacks: env["TRINITY_CREDIT_PACK_TEST_ENABLED"] === "true",
   ghlSecret: env["TRINITY_GHL_WEBHOOK_SECRET"] ?? "",
 });
 
-const recurringRequested = env["TRINITY_RECURRING_TEST_ENABLED"] === "true";
+// Monthly plans are still test-only, so live sales never run beside them.
+const recurringRequested = !stripeConfig.live && env["TRINITY_RECURRING_TEST_ENABLED"] === "true";
 const recurring = recurringLicensing({
   db,
   stripe,
@@ -151,7 +152,7 @@ if (recurring.enabled) {
 // The existing API has the authorized mail identity; no credentials go to another worker.
 // Multiple replicas are safe because each attempt claims a durable DB lease.
 let delivering = false;
-if (stripeEnabled && links.configured() && (env["TRINITY_GHL_WEBHOOK_SECRET"]?.length ?? 0) >= 32) {
+if (stripeEnabled && (keys.deliverable || links.configured())) {
   setInterval(async () => {
     if (delivering) return;
     delivering = true;
@@ -166,6 +167,24 @@ if (stripeEnabled && links.configured() && (env["TRINITY_GHL_WEBHOOK_SECRET"]?.l
   }, 15000);
 }
 
+const store = publicSales({
+  db,
+  checkout: sales.checkout,
+  live: stripeConfig.live,
+  open:
+    stripeEnabled &&
+    keys.deliverable &&
+    !recurringRequested &&
+    ["TRI-ESSENTIAL", "TRI-PRO", "TRI-OMNI"].every((sku) => priceIds[sku]?.startsWith("price_")),
+});
+const desk = keyAdmin({
+  db,
+  keys,
+  emails: env["TRINITY_ADMIN_EMAILS"] ?? "",
+  passphrase: env["TRINITY_ADMIN_PASSPHRASE"] ?? "",
+  appUrl,
+});
+
 const measured = metrics();
 
 async function handle(req: Request) {
@@ -173,7 +192,10 @@ async function handle(req: Request) {
     path = url.pathname;
   if (path === "/health") {
     await db`SELECT 1`;
-    return json("healthy", 200, { stripeTestConfigured: stripeEnabled });
+    return json("healthy", 200, {
+      stripeTestConfigured: stripeEnabled && !stripeConfig.live,
+      liveSales: stripeEnabled && stripeConfig.live,
+    });
   }
   // For an outside monitor: fails as soon as any background service goes quiet.
   if (path === "/health/workers") {
@@ -199,6 +221,8 @@ async function handle(req: Request) {
   if (req.method !== "GET" && (!appUrl || req.headers.get("origin") !== new URL(appUrl).origin))
     return json("origin_denied", 403);
   if (!(await hasUsableBody(req))) return json("invalid_request", 400);
+  if (path === "/v1/store" && req.method === "GET") return store.status();
+  if (path === "/v1/buy" && req.method === "POST") return store.buy(req);
   if (path === "/v1/auth/request" && req.method === "POST") {
     if (!links.configured()) return json("delivery_not_configured", 503);
     const { email: raw } = await req.json();
@@ -263,6 +287,7 @@ async function handle(req: Request) {
     });
   }
   const runtime =
+    (await desk(req, who, path)) ??
     (await guardian(db, req, who, path)) ??
     (await companion(db, req, who, path)) ??
     (await knowledge(db, req, who, path)) ??

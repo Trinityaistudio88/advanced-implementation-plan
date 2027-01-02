@@ -2992,4 +2992,62 @@ export const es: Record<string, string> = {
   "The microphone is used only when you start voice. Your browser turns speech into text and may send the audio to its own speech service.":
     "El micrófono solo se usa cuando inicias la voz. Tu navegador convierte la voz en texto y puede enviar el audio a su propio servicio de voz.",
   "Actions saved and run on your server.": "Acciones guardadas y ejecutadas en tu servidor.",
+  "Owner only": "Solo para el dueño",
+  "Key desk": "Panel de claves",
+  "Create access keys, choose the plan and manage your customers.":
+    "Crea claves de acceso, elige el plan y gestiona tus clientes.",
+  "Back to the app": "Volver a la app",
+  "Sign in with an owner address first. The key desk is closed to everyone else.":
+    "Primero inicia sesión con un correo de dueño. El panel está cerrado para los demás.",
+  "Wrong passphrase.": "Frase incorrecta.",
+  "Too many attempts. Try again in 15 minutes.":
+    "Demasiados intentos. Prueba de nuevo en 15 minutos.",
+  "Access keys are not set up on your server yet.":
+    "Las claves de acceso aún no están configuradas en tu servidor.",
+  "Check the email address.": "Revisa el correo.",
+  "This customer already has a plan. Find them below.":
+    "Este cliente ya tiene un plan. Búscalo abajo.",
+  "This customer paid online. Refund or change the payment in Stripe.":
+    "Este cliente pagó en línea. Reembolsa o cambia el pago en Stripe.",
+  "Choose a higher plan.": "Elige un plan superior.",
+  "This customer has no active plan.": "Este cliente no tiene un plan activo.",
+  "This customer has no key yet.": "Este cliente aún no tiene clave.",
+  "Email delivery is not set up on your server yet. Copy the message instead.":
+    "El envío de correo aún no está configurado. Copia el mensaje.",
+  "The email could not be sent. Copy the message instead.":
+    "No se pudo enviar el correo. Copia el mensaje.",
+  "Your server could not do that. Nothing was changed.":
+    "Tu servidor no pudo hacerlo. No se cambió nada.",
+  "Sent.": "Enviado.",
+  "Done.": "Hecho.",
+  "Copied.": "Copiado.",
+  "Admin passphrase": "Frase de administrador",
+  "Open key desk": "Abrir panel",
+  "New key": "Nueva clave",
+  "Customer email": "Correo del cliente",
+  "Create {tier} key": "Crear clave {tier}",
+  "Copy message": "Copiar mensaje",
+  "Email it": "Enviar por correo",
+  Hide: "Ocultar",
+  "Search by email": "Buscar por correo",
+  "No customers found.": "No se encontraron clientes.",
+  "Paid online": "Pagó en línea",
+  "Added by you": "Añadido por ti",
+  "Key active": "Clave activa",
+  "No key": "Sin clave",
+  "{n} devices": "{n} dispositivos",
+  "Show key": "Ver clave",
+  "Upgrade to {tier}": "Subir a {tier}",
+  "Tap again to replace": "Toca otra vez para cambiar",
+  "Replace key": "Cambiar clave",
+  "Tap again to end": "Toca otra vez para terminar",
+  "End access": "Terminar acceso",
+  "Payment received. Your access key is on its way to your email.":
+    "Pago recibido. Tu clave de acceso va en camino a tu correo.",
+  "Where should we send your key?": "¿A dónde enviamos tu clave?",
+  "This email already has a plan. Sign in with your key to upgrade.":
+    "Este correo ya tiene un plan. Inicia sesión con tu clave para mejorarlo.",
+  "Too many attempts. Try again later.": "Demasiados intentos. Prueba más tarde.",
+  "Checkout is not available right now. You were not charged.":
+    "El pago no está disponible ahora. No se te cobró.",
 };

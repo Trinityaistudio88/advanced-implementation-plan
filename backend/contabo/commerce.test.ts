@@ -247,7 +247,13 @@ const sale = async (body: object, secret = GHL) => {
   return { status: res.status, ...(await res.json()) };
 };
 
+/** Checkout purchases from earlier tests also wait for their email; clear them first. */
+const drainDeliveries = async () => {
+  while ((await processActivationDelivery(db, async () => "sent")) !== "idle");
+};
+
 test("a GHL sale is licensed only when the processor confirms amount and buyer", async () => {
+  await drainDeliveries();
   const email = `ghl-${uid()}@unit.test`;
   const skus: Sku[] = ["TRI-PRO", "TRI-PACK-QUICKSTART"];
   const paymentId = intent(skus, email);
@@ -285,6 +291,7 @@ test("a GHL sale is licensed only when the processor confirms amount and buyer",
 });
 
 test("GHL activation delivery retries across failures, uses leases and stops on refund", async () => {
+  await drainDeliveries();
   const email = `retry-${uid()}@unit.test`;
   const skus: Sku[] = ["TRI-PRO"];
   const paymentId = intent(skus, email);
@@ -323,6 +330,7 @@ test("GHL activation delivery retries across failures, uses leases and stops on 
 });
 
 test("abandoned delivery lease is recovered and retries are bounded", async () => {
+  await drainDeliveries();
   const email = `lease-${uid()}@unit.test`;
   const skus: Sku[] = ["TRI-ESSENTIAL"];
   const paymentId = intent(skus, email);

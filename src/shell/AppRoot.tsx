@@ -28,7 +28,7 @@ export function AppRoot({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
   const inOnboarding = pathname.startsWith("/welcome");
   // The install, sales and first-greeting pages stand alone: no onboarding redirect and no app frame.
-  const standalonePage = ["/get", "/offer", "/hello"].includes(pathname);
+  const standalonePage = ["/get", "/offer", "/hello", "/admin"].includes(pathname);
 
   useEffect(() => {
     hydrate();
