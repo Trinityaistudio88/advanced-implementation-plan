@@ -10,6 +10,7 @@ import { connectionOptions, vaultConfig } from "./connections";
 import { complete, inferenceConfiguration, scoped } from "./gateway";
 export { inferencePorts } from "./gateway";
 import { assistantSkills, ownSkills } from "./assistant-skills";
+import { ownerProfile, profileRoute } from "./owner-profile";
 import { ANSWER_TOKENS } from "../../src/domain/ai-tokens";
 import { pickSkills, skillPrompt } from "../../src/domain/skills/select";
 import type { Tier } from "../../src/domain/types";
@@ -33,6 +34,8 @@ export async function intelligence(
   if (!w?.tier || w.paused) return json("not_authorized", 403);
   const skillResponse = await assistantSkills(db, req, who, w.tier as Tier, path);
   if (skillResponse) return skillResponse;
+  const profileResponse = await profileRoute(db, req, who, path);
+  if (profileResponse) return profileResponse;
   const config = inferenceConfiguration();
   const vault = vaultConfig();
   if (path === "/v1/intelligence" && req.method === "GET") {
@@ -94,6 +97,7 @@ export async function intelligence(
       skillPrompt(skills),
     message: JSON.stringify({
       request: prompt,
+      aboutOwner: await ownerProfile(db, who),
       selectedPersonalMemory: context.map((x) => x.content),
       documentText,
       selectedWorkspaceDocument: passage,

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Link, useRouterState } from "@tanstack/react-router";
+import { HandsFree } from "@/assistant/HandsFree";
 import { Bell, FlaskConical, Menu } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -249,6 +250,8 @@ export function AppShell({ children }: { children: ReactNode }) {
           </ul>
         </nav>
       </div>
+
+      <HandsFree />
 
       {/* Mobile secondary navigation */}
       <Sheet open={menuOpen} onOpenChange={setMenu}>

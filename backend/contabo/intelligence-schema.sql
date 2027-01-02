@@ -54,4 +54,18 @@ CREATE POLICY tenant_scope ON instruction_skills TO trinity_one_app
  USING (customer_id::text=current_setting('trinity.customer_id',true) AND workspace_id::text=current_setting('trinity.workspace_id',true))
  WITH CHECK (customer_id::text=current_setting('trinity.customer_id',true) AND workspace_id::text=current_setting('trinity.workspace_id',true));
 GRANT SELECT,INSERT,UPDATE,DELETE ON instruction_skills TO trinity_one_app;
+-- What the owner wrote about themselves and their business, so answers fit them.
+CREATE TABLE IF NOT EXISTS owner_profiles (
+ workspace_id uuid PRIMARY KEY, customer_id uuid NOT NULL,
+ content text NOT NULL CHECK(length(content) BETWEEN 1 AND 2000),
+ updated_at timestamptz NOT NULL DEFAULT now(),
+ FOREIGN KEY(customer_id,workspace_id) REFERENCES workspaces(customer_id,id) ON DELETE CASCADE
+);
+ALTER TABLE owner_profiles ENABLE ROW LEVEL SECURITY;
+ALTER TABLE owner_profiles FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_scope ON owner_profiles;
+CREATE POLICY tenant_scope ON owner_profiles TO trinity_one_app
+ USING (customer_id::text=current_setting('trinity.customer_id',true) AND workspace_id::text=current_setting('trinity.workspace_id',true))
+ WITH CHECK (customer_id::text=current_setting('trinity.customer_id',true) AND workspace_id::text=current_setting('trinity.workspace_id',true));
+GRANT SELECT,INSERT,UPDATE,DELETE ON owner_profiles TO trinity_one_app;
 COMMIT;
