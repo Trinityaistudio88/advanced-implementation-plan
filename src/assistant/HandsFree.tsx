@@ -283,7 +283,7 @@ export function HandsFree() {
                 <p className="font-editorial line-clamp-6 text-2xl">{caption.trinity}</p>
               )}
             </div>
-            {phase !== "off" && phase !== "listening" && (
+            {(phase === "speaking" || phase === "waiting") && (
               <Button
                 className="min-h-12 rounded-full px-6"
                 onClick={() => {

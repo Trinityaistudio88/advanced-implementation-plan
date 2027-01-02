@@ -2936,5 +2936,6 @@ export const es: Record<string, string> = {
   "Interrupt and ask": "Interrumpir y preguntar",
   "Voice stopped because the workspace changed or is paused.":
     "La voz se detuvo porque el espacio cambió o está en pausa.",
-  "Voice is unavailable while JARVIS is paused.": "La voz no está disponible mientras JARVIS está en pausa.",
+  "Voice is unavailable while JARVIS is paused.":
+    "La voz no está disponible mientras JARVIS está en pausa.",
 };
