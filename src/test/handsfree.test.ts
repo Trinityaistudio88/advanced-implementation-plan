@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { isBriefRequest, isStopRequest, spokenBrief, wakeCommand } from "@/domain/handsfree";
+import {
+  isBriefRequest,
+  isStopRequest,
+  spokenBrief,
+  voiceContextAllowed,
+  wakeCommand,
+} from "@/domain/handsfree";
 
 describe("wake phrase", () => {
   it.each([
@@ -43,5 +49,20 @@ describe("spoken brief", () => {
     expect(spokenBrief({ ...base, name: "" }, "es")).toBe(
       "Buenos días. Tareas abiertas: 0. Para hoy o atrasadas: 0.",
     );
+  });
+});
+
+describe("voice context", () => {
+  const current = {
+    hidden: false,
+    paused: false,
+    currentScope: "personal",
+    sessionScope: "personal",
+  };
+  it("allows only a visible, unpaused, unchanged workspace", () => {
+    expect(voiceContextAllowed(current)).toBe(true);
+    expect(voiceContextAllowed({ ...current, hidden: true })).toBe(false);
+    expect(voiceContextAllowed({ ...current, paused: true })).toBe(false);
+    expect(voiceContextAllowed({ ...current, currentScope: "business-1" })).toBe(false);
   });
 });

@@ -3,7 +3,13 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { Mic, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { activeScope, inScope } from "@/domain/context";
-import { isBriefRequest, isStopRequest, spokenBrief, wakeCommand } from "@/domain/handsfree";
+import {
+  isBriefRequest,
+  isStopRequest,
+  spokenBrief,
+  voiceContextAllowed,
+  wakeCommand,
+} from "@/domain/handsfree";
 import { useI18n } from "@/i18n";
 import { OrbStage } from "@/pulse/OrbStage";
 import { TrinityPulse } from "@/pulse/TrinityPulse";
@@ -28,15 +34,24 @@ export function HandsFree() {
   const [phase, setPhase] = useState<Phase>("off");
   const [note, setNote] = useState("");
   const [caption, setCaption] = useState({ you: "", trinity: "" });
-  const approvals = useApp((s) => s.approvals.filter((a) => a.status === "pending").length);
+  const scope = useApp((s) => activeScope(s.context));
+  const paused = useApp((s) => s.paused);
+  const approvals = useApp(
+    (s) =>
+      inScope(s.approvals, activeScope(s.context)).filter((a) => a.status === "pending").length,
+  );
   const seenApprovals = useRef(approvals);
   // Bumped on every stop or interruption, so anything still in flight is ignored.
   const session = useRef(0);
   const recognition = useRef<Recognition | null>(null);
+  const request = useRef<AbortController | null>(null);
+  const voiceScope = useRef(scope);
   const language = lang === "es" ? "es-ES" : "en-US";
 
   function halt() {
     session.current++;
+    request.current?.abort();
+    request.current = null;
     recognition.current?.abort();
     recognition.current = null;
     silence();
@@ -47,7 +62,17 @@ export function HandsFree() {
     setPhase("off");
     setNote(reason);
   }
+  function currentScopeAllowed() {
+    const state = getState();
+    return voiceContextAllowed({
+      hidden: document.hidden,
+      paused: state.paused,
+      currentScope: activeScope(state.context),
+      sessionScope: voiceScope.current,
+    });
+  }
   function say(text: string, then: () => void) {
+    if (!currentScopeAllowed()) return stop();
     const id = session.current;
     setPhase("speaking");
     setCaption((c) => ({ ...c, trinity: text }));
@@ -77,6 +102,7 @@ export function HandsFree() {
 
   /** addressed: the name was already said, so the next sentence is the request. */
   function listen(addressed = false) {
+    if (!currentScopeAllowed()) return stop();
     const id = session.current;
     const engine = createRecognition(language);
     if (!engine) return stop();
@@ -92,6 +118,7 @@ export function HandsFree() {
     };
     engine.onend = () => {
       if (id !== session.current) return;
+      if (!currentScopeAllowed()) return stop();
       const command = addressed ? heard.trim() || null : wakeCommand(heard);
       if (command === null) {
         window.setTimeout(() => id === session.current && listen(), 400);
@@ -102,13 +129,29 @@ export function HandsFree() {
       if (isStopRequest(command)) return stop();
       if (isBriefRequest(command)) return say(brief(), () => listen());
       setPhase("thinking");
-      services.assistant.send({ text: command, onDelta: () => {} }).then(
-        (reply) => {
-          if (id !== session.current) return;
-          say(reply?.text ?? t("I could not answer that."), () => listen());
-        },
-        () => id === session.current && say(t("I could not answer that."), () => listen()),
-      );
+      const controller = new AbortController();
+      request.current = controller;
+      services.assistant
+        .send({
+          text: command,
+          signal: controller.signal,
+          onDelta: (text) => {
+            if (id === session.current && currentScopeAllowed())
+              setCaption((c) => ({ ...c, trinity: text }));
+          },
+        })
+        .then(
+          (reply) => {
+            if (id !== session.current || !currentScopeAllowed()) return;
+            request.current = null;
+            say(reply?.text ?? t("I could not answer that."), () => listen());
+          },
+          () => {
+            if (id !== session.current || !currentScopeAllowed()) return;
+            request.current = null;
+            say(t("I could not answer that."), () => listen());
+          },
+        );
     };
     setPhase(addressed ? "listening" : "waiting");
     try {
@@ -129,6 +172,14 @@ export function HandsFree() {
     };
   }, []);
 
+  // Stop before a previous workspace can continue speaking or sending requests.
+  useEffect(() => {
+    if (phase !== "off" && (paused || voiceScope.current !== scope)) {
+      stop(t("Voice stopped because the workspace changed or is paused."));
+      setCaption({ you: "", trinity: "" });
+    }
+  }, [paused, scope, phase]);
+
   // The orb shows what hands-free is doing.
   useEffect(() => {
     if (phase === "off") return;
@@ -141,7 +192,7 @@ export function HandsFree() {
   useEffect(() => {
     const added = approvals > seenApprovals.current;
     seenApprovals.current = approvals;
-    if (!added || phase !== "waiting") return;
+    if (!added || phase !== "waiting" || !currentScopeAllowed()) return;
     halt();
     say(t("Something new is waiting for your approval."), () => listen());
   }, [approvals]);
@@ -172,10 +223,16 @@ export function HandsFree() {
             )}
           </p>
           <Button
+            disabled={paused}
             onClick={() => {
               // Speaking inside the tap lets iOS play the later answers.
               halt();
+              voiceScope.current = scope;
+              seenApprovals.current = approvals;
+              setCaption({ you: "", trinity: "" });
               setNote("");
+              if (!currentScopeAllowed())
+                return stop(t("Voice is unavailable while JARVIS is paused."));
               say(brief(), () => listen());
             }}
           >
@@ -217,12 +274,27 @@ export function HandsFree() {
             <p role="status" className="text-lg font-semibold">
               {labels[phase]}
             </p>
-            <div className="grid max-w-xl gap-2" aria-live="polite">
+            <div
+              className="grid max-w-xl gap-2"
+              aria-live={phase === "thinking" ? "off" : "polite"}
+            >
               {caption.you && <p className="text-sm text-muted-foreground">{caption.you}</p>}
               {caption.trinity && (
                 <p className="font-editorial line-clamp-6 text-2xl">{caption.trinity}</p>
               )}
             </div>
+            {(phase === "speaking" || phase === "waiting") && (
+              <Button
+                className="min-h-12 rounded-full px-6"
+                onClick={() => {
+                  halt();
+                  setCaption({ you: "", trinity: "" });
+                  listen(true);
+                }}
+              >
+                <Mic aria-hidden /> {t("Interrupt and ask")}
+              </Button>
+            )}
             <Dialog.Close asChild>
               <Button variant="outline" className="min-h-12 rounded-full px-6">
                 <Square aria-hidden /> {t("Stop hands-free")}
