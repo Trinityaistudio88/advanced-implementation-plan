@@ -1,7 +1,9 @@
 /** Access keys: who gets one, how a device uses it, and how it is withdrawn. */
 import type { SQL } from "bun";
 import { INCLUDED_TOKENS } from "../../src/domain/ai-tokens";
+import { tierRank } from "../../src/domain/entitlements";
 import type { Tier } from "../../src/domain/types";
+import { verifiedOrders } from "./orders";
 import {
   ACCESS_KEY_ALPHABET,
   formatAccessKey,
@@ -82,6 +84,26 @@ export function accessKeys(options: {
     });
   }
 
+  /** A hand sale can be moved up or ended by the operator. An account with any processor
+   * payment is refused, so a manual change never fights payment records. */
+  async function manage(email: string, tier: Tier | null) {
+    return db.begin(async (tx) => {
+      const [w] = await tx`SELECT w.id,w.customer_id,w.tier FROM workspaces w
+        JOIN customers c ON c.id=w.customer_id WHERE c.email=${email} FOR UPDATE OF w`;
+      if (!w?.tier) return "no_active_plan" as const;
+      const who = { customer_id: w.customer_id, workspace_id: w.id };
+      await tx`SELECT set_config('trinity.customer_id',${w.customer_id},true),
+        set_config('trinity.workspace_id',${w.id},true)`;
+      const [paid] = await tx`SELECT 1 FROM recurring_licenses WHERE workspace_id=${w.id}`;
+      if (paid || (await verifiedOrders(tx, who)).length) return "paid_by_processor" as const;
+      if (tier && tierRank(tier) <= tierRank(w.tier as Tier)) return "not_higher" as const;
+      await tx`UPDATE workspaces SET tier=${tier},license_expires_at=NULL WHERE id=${w.id}`;
+      await tx`INSERT INTO audit_events(customer_id,workspace_id,kind)
+        VALUES(${w.customer_id},${w.id},${tier ? "access_upgraded_by_operator" : "access_ended_by_operator"})`;
+      return tier ? ("upgraded" as const) : ("ended" as const);
+    });
+  }
+
   /** Signs one device in. The same answer for an unknown, mistyped or withdrawn key. */
   async function redeem(input: unknown, sessionHash: string) {
     const key = normalizeAccessKey(input);
@@ -146,5 +168,5 @@ export function accessKeys(options: {
     return response.ok ? ("sent" as const) : ("unavailable" as const);
   }
 
-  return { enabled, deliverable, issue, grant, redeem, revoke, deliver };
+  return { enabled, deliverable, issue, grant, manage, redeem, revoke, deliver };
 }

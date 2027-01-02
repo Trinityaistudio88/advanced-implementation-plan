@@ -29,6 +29,7 @@ import { activeScope, inScope } from "@/domain/context";
 import { commandById, type SmartCommand } from "@/domain/commands";
 import { hasFeature } from "@/domain/entitlements";
 import { ForYou } from "@/personalization/ForYou";
+import { Plays } from "@/personalization/Plays";
 import { SetupReminder } from "@/personalization/SetupReminder";
 import { OrbStage, Readout } from "@/pulse/OrbStage";
 import { deliverInsights } from "@/domain/insights";
@@ -302,6 +303,7 @@ function Home() {
 
       <SetupReminder />
       <ForYou busy={busy} onAsk={(text) => void send(text)} />
+      <Plays busy={busy} onAsk={(text) => void send(text)} />
 
       {live ? (
         <section

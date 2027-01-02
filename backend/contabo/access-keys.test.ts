@@ -115,3 +115,19 @@ test("the operator can grant a plan, but never change one that exists", async ()
   expect(await k.grant(email, "essential")).toBe("already_has_plan");
   expect((await k.issue(email))?.tier).toBe("omni");
 });
+
+test("a hand sale moves up or ends; a processor payment is never touched", async () => {
+  const k = keys();
+  const email = `hand-${crypto.randomUUID()}@test.invalid`;
+  expect(await k.manage(email, "pro")).toBe("no_active_plan");
+  await k.grant(email, "essential");
+  expect(await k.manage(email, "essential")).toBe("not_higher");
+  expect(await k.manage(email, "pro")).toBe("upgraded");
+  expect((await k.issue(email))?.tier).toBe("pro");
+  expect(await k.manage(email, null)).toBe("ended");
+  expect(await k.issue(email)).toBeNull();
+  const paid = await buyer();
+  await db`INSERT INTO checkout_orders(customer_id,workspace_id,skus,price_ids,payment_id,paid_minor,state)
+    VALUES(${paid.customer_id},${paid.workspace_id},'["TRI-PRO"]'::jsonb,'{}'::jsonb,${crypto.randomUUID()},4900,'paid')`;
+  expect(await k.manage(paid.email, null)).toBe("paid_by_processor");
+});

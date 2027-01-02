@@ -27,6 +27,8 @@ export const FEATURES = {
   "routines.advanced": "pro",
   "workforce.collaboration": "pro",
   "actions.read": "essential",
+  "plays.everyday": "essential",
+  "plays.business": "pro",
   "actions.write": "pro",
   "specialists.advanced": "omni",
   "workspace.multiBusiness": "omni",
@@ -63,14 +65,16 @@ const LABELS: Record<Feature, { en: string; es: string }> = {
     en: "Multi-specialist missions",
     es: "Misiones con varios especialistas",
   },
+  "plays.everyday": { en: "One-tap everyday plays", es: "Jugadas diarias de un toque" },
+  "plays.business": { en: "One-tap business plays", es: "Jugadas de negocio de un toque" },
   "actions.read": { en: "Web research actions", es: "Acciones de consulta web" },
   "actions.write": {
     en: "Approved actions that change things",
     es: "Acciones aprobadas que modifican cosas",
   },
   "specialists.advanced": {
-    en: "Advanced specialist intelligence",
-    es: "Inteligencia especializada avanzada",
+    en: "Advisor council: up to three expert advisors at once",
+    es: "Consejo de asesores: hasta tres expertos a la vez",
   },
   "workspace.multiBusiness": {
     en: "Multiple business workspaces",
@@ -93,7 +97,6 @@ export const NOT_YET_DELIVERED: ReadonlySet<Feature> = new Set<Feature>([
   "workspace.multiBusiness",
   "business.intelligence",
   "autonomy.expanded",
-  "specialists.advanced",
 ]);
 
 export const ENTITLEMENTS: Entitlement[] = (Object.keys(FEATURES) as Feature[]).map((feature) => ({

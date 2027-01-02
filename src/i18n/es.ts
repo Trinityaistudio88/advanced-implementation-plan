@@ -2913,4 +2913,15 @@ export const es: Record<string, string> = {
   "View as a client on": "Ver como cliente en",
   "Try it as a client": "Pruébalo como cliente",
   "Set up": "Configurar",
+  "One-tap plays": "Jugadas de un toque",
+  "Fill a blank or two and get finished work.":
+    "Llena uno o dos espacios y recibe el trabajo terminado.",
+  "Advisor council": "Consejo de asesores",
+  "Put one hard question to up to three experts.":
+    "Hazle una pregunta difícil a hasta tres expertos.",
+  "Choose up to three advisors, then ask your question.":
+    "Elige hasta tres asesores y haz tu pregunta.",
+  "Your question": "Tu pregunta",
+  "Should I raise my prices this month?": "¿Debo subir mis precios este mes?",
+  "Run it": "Ejecutar",
 };

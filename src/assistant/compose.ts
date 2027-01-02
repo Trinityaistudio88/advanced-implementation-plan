@@ -1,3 +1,4 @@
+import { playSample } from "@/domain/plays";
 import { classifyRequest, isSensitive } from "@/domain/approvals";
 import { activeScope, inScope } from "@/domain/context";
 import { hasFeature } from "@/domain/entitlements";
@@ -51,6 +52,15 @@ export function composeReply(input: string, s: AppState): ComposedReply {
   const followups: MessageCard = { kind: "followups", options: FOLLOWUPS };
   const text = input.toLowerCase();
   const kind = classifyRequest(input);
+
+  const sample = playSample(input);
+  if (sample)
+    return {
+      text: `${L(b("Sample answer, demonstration only:", "Respuesta de ejemplo, solo demostración:"))} ${L(sample)}`,
+      stages: ["processing", "generating"],
+      cards: [followups],
+      endState: "idle",
+    };
 
   const toBusiness =
     /switch to (my |the )?(business|work)|cambia(r)? a(l)? (mi )?(negocio|espacio de negocio|trabajo)/.test(
