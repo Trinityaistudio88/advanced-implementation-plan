@@ -13,6 +13,7 @@ import {
   scrubNativePush,
 } from "./native-push";
 import { intelligence } from "./intelligence";
+import { apnsConfig } from "./apns";
 import { personalBrief, briefNotification } from "./personal-brief";
 
 const uuid = (v: unknown): v is string =>
@@ -195,6 +196,7 @@ export async function companionClient(
   path: string,
   infer = intelligence,
   pushConfig = nativePushConfig(),
+  appleConfig = apnsConfig(),
 ) {
   if (
     ![
@@ -330,10 +332,11 @@ export async function companionClient(
       });
     }
     if (path.endsWith("/push/register")) {
-      if (d.platform !== "android-native" || body.consent !== true)
+      if (!["android-native", "ios-native"].includes(d.platform) || body.consent !== true)
         return json("not_authorized", 403);
-      if (!pushConfig) return json("push_not_configured", 503);
-      return (await registerNativePush(tx, who, id, body.token, pushConfig))
+      const config = d.platform === "ios-native" ? appleConfig : pushConfig;
+      if (!config) return json("push_not_configured", 503);
+      return (await registerNativePush(tx, who, id, body.token, config))
         ? json("registered", 201)
         : json("invalid_push_token", 400);
     }
@@ -346,7 +349,10 @@ export async function companionClient(
         requests,
         chatEnabled: d.chat_access,
         briefEnabled,
-        pushAvailable: !!pushConfig && d.platform === "android-native",
+        pushAvailable:
+          d.platform === "ios-native"
+            ? !!appleConfig
+            : !!pushConfig && d.platform === "android-native",
         pushRegistered: !!d.push_ciphertext,
       });
     }

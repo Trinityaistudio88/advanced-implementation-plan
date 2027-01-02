@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { generateKeyPairSync } from "node:crypto";
+import { generateKeyPairSync, verify } from "node:crypto";
+import { apnsConfig, apnsCredentials, apnsSender } from "./apns";
 import { companion, companionClient } from "./companion";
 import { fcmCredentials, fcmSender, nativePushPending } from "./native-push";
 import type { PushSubscriptionData } from "../../src/domain/push";
@@ -300,4 +301,130 @@ test("FCM sender uses fixed OAuth and send endpoints, caches access and sends ge
   expect(await send(token)).toBe("sent");
   expect(await send(token)).toBe("sent");
   expect(calls).toHaveLength(3);
+});
+test("iOS sandbox device notifications require opt-in, encrypt tokens and stop on revocation", async () => {
+  const a = await fixture();
+  const b = await fixture();
+  const [session] = await db`INSERT INTO sessions(hash,customer_id,expires_at)
+    VALUES(${crypto.randomUUID().replaceAll("-", "").repeat(2)},${a.customer_id},now()+interval '1 hour') RETURNING id`;
+  const owner = { ...a, session_id: session.id };
+  const config = apnsConfig({
+    TRINITY_APNS_SANDBOX_ENABLED: "true",
+    TRINITY_NATIVE_PUSH_VAULT_KEY: "c".repeat(64),
+  })!;
+  const control = async (suffix: string, body: object) => {
+    const path = "/v1/companion/owner/" + suffix;
+    return (await companion(
+      db,
+      new Request("https://test.invalid" + path, {
+        method: "POST",
+        body: JSON.stringify(body),
+      }),
+      owner,
+      path,
+    ))!;
+  };
+  const client = async (suffix: string, body: object) => {
+    const path = "/v1/companion/client/" + suffix;
+    return (await companionClient(
+      db,
+      new Request("https://test.invalid" + path, {
+        method: "POST",
+        body: JSON.stringify(body),
+      }),
+      path,
+      undefined,
+      undefined,
+      config,
+    ))!;
+  };
+  const created = await (await control("pair", { label: "Phone", consent: true })).json();
+  const paired = await (
+    await client("pair", {
+      credential: created.pairingCode,
+      platform: "ios-native",
+      consent: true,
+    })
+  ).json();
+  const credential = paired.credential;
+  const id = credential.split(".")[2];
+  const token = "ab".repeat(32);
+  expect((await client("push/register", { credential, token })).status).toBe(403);
+  expect((await client("push/register", { credential, token, consent: true })).status).toBe(201);
+  await scoped(db, a, async (tx) => {
+    const [row] = await tx`SELECT push_ciphertext FROM companion_devices WHERE id=${id}`;
+    expect(row.push_ciphertext).not.toContain(token);
+  });
+  const queue = () =>
+    control("send", {
+      deviceId: id,
+      kind: "note",
+      payload: "private note",
+      consent: true,
+      requestId: crypto.randomUUID(),
+    });
+  expect((await queue()).status).toBe(201);
+  const captured: string[] = [];
+  const send = async (value: string) => {
+    captured.push(value);
+    return "sent" as const;
+  };
+  expect(await nativePushPending(db, b, config, send)).toBe(0);
+  expect(await nativePushPending(db, a, config, send)).toBe(1);
+  expect(captured).toEqual([token]);
+  expect(await nativePushPending(db, a, config, send)).toBe(0);
+  expect((await queue()).status).toBe(201);
+  expect((await control("revoke", { id })).status).toBe(200);
+  expect(await nativePushPending(db, a, config, send)).toBe(0);
+  await scoped(db, a, async (tx) => {
+    const [row] = await tx`SELECT push_ciphertext FROM companion_devices WHERE id=${id}`;
+    expect(row.push_ciphertext).toBeNull();
+  });
+});
+
+test("APNs sandbox sender signs ES256, uses generic content and removes only unregistered tokens", async () => {
+  const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+  const config = apnsCredentials({
+    TRINITY_NATIVE_PUSH_VAULT_KEY: "d".repeat(64),
+    TRINITY_APNS_SANDBOX_ENABLED: "true",
+    TRINITY_APNS_KEY_ID: "A123456789",
+    TRINITY_APNS_TEAM_ID: "B123456789",
+    TRINITY_APNS_PRIVATE_KEY: String(privateKey.export({ format: "pem", type: "pkcs8" })),
+  })!;
+  expect(config).not.toBeNull();
+  let calls = 0,
+    status = 200,
+    jwt = "";
+  const token = "cd".repeat(32);
+  const send = apnsSender(config, async (path, headers, body) => {
+    expect(path).toBe("/3/device/" + token);
+    expect(headers["apns-topic"]).toBe("studio.trinity.jarvis.companion");
+    expect(headers["apns-push-type"]).toBe("alert");
+    expect(JSON.parse(body)).toEqual({
+      aps: { alert: { title: "JARVIS", body: "Open JARVIS to review a device request." } },
+    });
+    const current = headers["authorization"]!.slice(7);
+    if (calls++) expect(current).toBe(jwt);
+    jwt = current;
+    const [header, claims, signature] = jwt.split(".");
+    expect(JSON.parse(Buffer.from(header!, "base64url").toString())).toEqual({
+      alg: "ES256",
+      kid: "A123456789",
+    });
+    expect(JSON.parse(Buffer.from(claims!, "base64url").toString()).iss).toBe("B123456789");
+    expect(
+      verify(
+        "sha256",
+        Buffer.from(header + "." + claims),
+        { key: publicKey, dsaEncoding: "ieee-p1363" },
+        Buffer.from(signature!, "base64url"),
+      ),
+    ).toBe(true);
+    return status;
+  });
+  expect(await send("invalid")).toBe("unavailable");
+  expect(await send(token)).toBe("sent");
+  status = 410;
+  expect(await send(token)).toBe("gone");
+  expect(calls).toBe(2);
 });
