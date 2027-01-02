@@ -2,7 +2,7 @@ import "./lib/error-capture";
 
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
-import { isBackendPath, proxyToBackend } from "./server/backend-proxy.server";
+import { isBackendPath, backendBase, proxyToBackend } from "./server/backend-proxy.server";
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
@@ -62,7 +62,8 @@ export default {
     if (isBackendPath(request.url)) {
       // Workers pass settings in `env`; Node-based dev and preview use process.env.
       const fromEnv = (env as { TRINITY_API_URL?: string } | undefined)?.TRINITY_API_URL;
-      return proxyToBackend(request, fromEnv ?? globalThis.process?.env?.["TRINITY_API_URL"]);
+      const configured = fromEnv ?? globalThis.process?.env?.["TRINITY_API_URL"];
+      return proxyToBackend(request, backendBase(configured, import.meta.env.PROD));
     }
     try {
       const handler = await getServerEntry();
