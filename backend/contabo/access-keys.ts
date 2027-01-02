@@ -77,6 +77,13 @@ export function accessKeys(options: {
       const [w] = await tx`SELECT id,effective_workspace_tier(tier,license_expires_at) AS tier
         FROM workspaces WHERE customer_id=${c.id} FOR UPDATE`;
       if (w.tier) return "already_has_plan" as const;
+      // The workspace lock also serializes processor reconciliation. An expired
+      // recurring lease is not a blank account and must never become indefinite.
+      const who = { customer_id: c.id, workspace_id: w.id };
+      await tx`SELECT set_config('trinity.customer_id',${c.id},true),
+        set_config('trinity.workspace_id',${w.id},true)`;
+      const [paid] = await tx`SELECT 1 FROM recurring_licenses WHERE workspace_id=${w.id}`;
+      if (paid || (await verifiedOrders(tx, who)).length) return "paid_by_processor" as const;
       await tx`UPDATE workspaces SET tier=${tier},license_expires_at=NULL WHERE id=${w.id}`;
       await tx`INSERT INTO audit_events(customer_id,workspace_id,kind)
         VALUES(${c.id},${w.id},'access_granted_by_operator')`;
