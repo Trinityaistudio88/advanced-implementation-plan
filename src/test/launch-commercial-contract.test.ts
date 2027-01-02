@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   LAUNCH_CATALOG,
@@ -47,5 +48,18 @@ describe("JARVIS approved monthly commissioning contract", () => {
     }
     expect(auditTestMappings(rows.slice(1)).metadataMatches).toBe(false);
     expect(auditTestMappings([...rows, rows[0]!]).metadataMatches).toBe(false);
+  });
+});
+
+
+describe("portfolio candidate contract", () => {
+  it("matches the authoritative monthly and credits offer without granting access", () => {
+    const manifest = JSON.parse(readFileSync("trinity.product.json", "utf8"));
+    expect(manifest.schemaVersion).toBe(1);
+    expect(manifest.productId).toBe("client-jarvis");
+    expect(manifest.offerVersion).toBe(LAUNCH_VERSION);
+    expect(manifest.editions.map((e: { id:string }) => e.id)).toEqual(["essential-monthly", "pro-monthly", "omni-monthly", "credits-expansion"]);
+    expect(manifest.editions.map((e: {amountMinor:number;currency:string;billing:string}) => [e.amountMinor,e.currency,e.billing])).toEqual(LAUNCH_CATALOG.map(p => [p.amountMinor,p.currency,p.billing === "one_time" ? "one-time" : p.billing]));
+    expect(auditTestMappings(fixture()).checkoutEnabled).toBe(false);
   });
 });

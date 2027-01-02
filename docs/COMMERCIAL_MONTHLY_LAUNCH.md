@@ -13,3 +13,6 @@ The existing Contabo commerce runtime is test-only and accepts one-time payment 
 - Test checkout, renewal, cancellation, failure, duplicate and delayed events, refunds, disputes, access revocation and recovery against isolated database and payment sandbox. Obtain independent release approval before live mode, migrations or deployment.
 
 The mapping module is a safe contract and regression test, not a recurring billing backend or production release.
+
+## Portfolio intake
+The root trinity.product.json is a candidate manifest pinned to the reviewed source snapshot. Its editions are checked against LAUNCH_CATALOG by regression test. It is not approval to publish, evidence of actual pricing IDs, or a subscription runtime. The separate private executive instance remains out of the commercial offer. The currently connected GHL catalog showed no matching named client JARVIS record; confirm intended sub-account and authorized test mappings before touching catalog or checkout.
