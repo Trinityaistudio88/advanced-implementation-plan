@@ -1,0 +1,25 @@
+name: JARVIS native iOS qualification
+on:
+  pull_request:
+    paths:
+      - 'native/ios/**'
+      - '.github/workflows/native-ios.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build native iOS simulator app
+        run: bash native/ios/build-simulator.sh
+      - name: Package simulator app
+        run: ditto -c -k --keepParent native/ios/build/JarvisCompanion.app native/ios/build/JarvisCompanion-simulator.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jarvis-ios-simulator-qualification
+          path: native/ios/build/JarvisCompanion-simulator.zip
+          if-no-files-found: error
+          retention-days: 7

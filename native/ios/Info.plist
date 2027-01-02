@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleDevelopmentRegion</key><string>en</string>
+<key>CFBundleDisplayName</key><string>JARVIS Companion</string>
+<key>CFBundleExecutable</key><string>JarvisCompanion</string>
+<key>CFBundleIdentifier</key><string>studio.trinity.jarvis.companion</string>
+<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+<key>CFBundleName</key><string>JarvisCompanion</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>0.5.0</string>
+<key>CFBundleVersion</key><string>5</string>
+<key>MinimumOSVersion</key><string>17.0</string>
+<key>NSFaceIDUsageDescription</key><string>Unlock your trusted JARVIS workspace pairing on this device.</string>
+<key>UILaunchScreen</key><dict/>
+<key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
+<key>CFBundleSupportedPlatforms</key><array><string>iPhoneSimulator</string></array>
+</dict></plist>
