@@ -124,12 +124,15 @@ export function LiveWorkspace({
     }
   }
   return (
-    <section className="surface mb-6 grid gap-4 p-5" aria-label={t("Live workspace")}>
+    <section
+      className="surface mb-6 grid grid-cols-[minmax(0,1fr)] gap-4 p-5"
+      aria-label={t("Live workspace")}
+    >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold">{t("Live workspace")}</h2>
           <p className="text-sm text-muted-foreground">
-            {t("Secure server-backed actions, separate from the demonstration.")}
+            {t("Actions saved and run on your server.")}
           </p>
         </div>
         <Button variant="outline" size="sm" disabled={busy} onClick={() => void run(refresh)}>

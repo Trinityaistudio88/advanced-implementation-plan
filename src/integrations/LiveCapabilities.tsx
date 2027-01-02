@@ -109,7 +109,10 @@ export function LiveCapabilities() {
   }, [run, load]);
 
   return (
-    <section className="grid gap-4" aria-label={t("Capabilities and integrations")}>
+    <section
+      className="grid grid-cols-[minmax(0,1fr)] gap-4"
+      aria-label={t("Capabilities and integrations")}
+    >
       <h3 className="font-semibold">{t("Capabilities and integrations")}</h3>
       {message && <p role="status">{message}</p>}
 

@@ -5,7 +5,8 @@ import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { services } from "@/services";
-import { useApp } from "@/store/store";
+import { createRecognition, type Recognition } from "@/integrations/speech";
+import { useApp, useLive } from "@/store/store";
 
 export interface Attachment {
   name: string;
@@ -30,16 +31,20 @@ export function Composer({
   onStop: () => void;
   className?: string;
 }) {
-  const { t } = useI18n();
+  const { t, lang: language } = useI18n();
   const name = useApp((s) => s.assistant.name);
   const voiceEnabled = useApp((s) => s.assistant.voice.enabled);
   const paused = useApp((s) => s.paused);
   const [text, setText] = useState("");
   const [files, setFiles] = useState<Attachment[]>([]);
   const [listening, setListening] = useState(false);
+  const recognition = useRef<Recognition | null>(null);
+  const live = useLive();
   const fileRef = useRef<HTMLInputElement>(null);
   const cameraRef = useRef<HTMLInputElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => () => recognition.current?.abort(), []);
 
   useEffect(() => {
     if (!keepFocus) return;
@@ -63,11 +68,38 @@ export function Composer({
     );
   };
 
+  /** Signed in, the mic dictates for real; the sample sentence belongs to the demonstration only. */
+  const dictate = () => {
+    if (listening) return recognition.current?.stop();
+    const engine = createRecognition(language === "es" ? "es-ES" : "en-US");
+    if (!engine) {
+      toast(t("Voice is not available in this browser"));
+      return;
+    }
+    recognition.current = engine;
+    engine.onresult = (event) => {
+      const heard = event.results[0]?.[0]?.transcript.trim();
+      if (heard) setText((cur) => (cur ? `${cur} ${heard}` : heard));
+    };
+    engine.onerror = (event) => {
+      if (event?.error === "not-allowed" || event?.error === "service-not-allowed")
+        toast.error(t("Microphone unavailable. Check its permission."));
+    };
+    engine.onend = () => {
+      recognition.current = null;
+      setListening(false);
+      inputRef.current?.focus();
+    };
+    setListening(true);
+    engine.start();
+  };
+
   const voice = () => {
     if (!voiceEnabled) {
       toast(t("Voice is turned off"), { description: t("Turn it on in Settings → Assistant.") });
       return;
     }
+    if (live) return dictate();
     if (listening) return;
     setListening(true);
     services.assistant.setPulse("listening");
@@ -178,7 +210,7 @@ export function Composer({
             type="button"
             variant="ghost"
             size="icon"
-            aria-label={t("Voice (demonstration)")}
+            aria-label={t(live ? "Dictate a message" : "Voice (demonstration)")}
             aria-pressed={listening}
             onClick={voice}
             className={cn(listening && "text-primary-text")}

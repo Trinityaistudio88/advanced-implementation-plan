@@ -118,8 +118,6 @@ export const es: Record<string, string> = {
   "Resume workspace": "Reanudar espacio de trabajo",
   "Pause workspace": "Pausar espacio de trabajo",
   "Live workspace": "Espacio de trabajo real",
-  "Secure server-backed actions, separate from the demonstration.":
-    "Acciones seguras en el servidor, separadas de la demostración.",
   Refresh: "Actualizar",
   "Checking secure workspace…": "Verificando el espacio seguro…",
   "Live backend unavailable. No action was executed.":
@@ -2970,4 +2968,24 @@ export const es: Record<string, string> = {
   "Here is the kind of result you get.": "Así es el resultado que obtienes.",
   "Unlock with {tier}": "Desbloquear con {tier}",
   "Example only, not your data.": "Solo un ejemplo, no son tus datos.",
+  "What can Trinity do today?": "¿Qué puede hacer Trinity hoy?",
+  "It answers with your connected AI model and keeps your tasks, goals, reminders and memory on your server. Anything not connected yet says so and changes nothing.":
+    "Responde con tu modelo de IA conectado y guarda tus tareas, metas, recordatorios y memoria en tu servidor. Lo que aún no está conectado lo dice y no cambia nada.",
+  "On your server, under your account. You can view, export and delete what Trinity remembers from the Brain page.":
+    "En tu servidor, en tu cuenta. Puedes ver, exportar y borrar lo que Trinity recuerda desde la página Cerebro.",
+  "Open Plan and license. Your account, memory and settings stay as they are.":
+    "Abre Plan y licencia. Tu cuenta, tu memoria y tus ajustes se mantienen.",
+  "Send a support request and follow its status.":
+    "Envía una solicitud de soporte y sigue su estado.",
+  "Open setup and support": "Abrir configuración y soporte",
+  "Pick a request and Trinity answers it in your chat. Nothing is changed without you.":
+    "Elige una petición y Trinity la responde en tu chat. Nada cambia sin ti.",
+  "Trinity answers this in your chat. Nothing is changed without you.":
+    "Trinity responde esto en tu chat. Nada cambia sin ti.",
+  "Ask in chat": "Preguntar en el chat",
+  "Voice is not available in this browser": "La voz no está disponible en este navegador",
+  "Dictate a message": "Dictar un mensaje",
+  "The microphone is used only when you start voice. Your browser turns speech into text and may send the audio to its own speech service.":
+    "El micrófono solo se usa cuando inicias la voz. Tu navegador convierte la voz en texto y puede enviar el audio a su propio servicio de voz.",
+  "Actions saved and run on your server.": "Acciones guardadas y ejecutadas en tu servidor.",
 };
