@@ -96,8 +96,8 @@ async function history(tx: SQL): Promise<Record<string, number>> {
 }
 
 /** Calls used today plus calls already promised to other active missions. */
-async function quota(tx: SQL, excluding: string | null = null) {
-  const limit = dailyLimit() ?? 0;
+async function quota(tx: SQL, tier: Tier, excluding: string | null = null) {
+  const limit = dailyLimit(tier) ?? 0;
   const [used] =
     await tx`SELECT count(*)::int AS n FROM inference_runs WHERE created_at>=date_trunc('day',now()) AND status<>'released'`;
   const [held] = await tx`SELECT COALESCE(SUM(GREATEST(0,
@@ -331,7 +331,7 @@ async function createMission(
     estimate: {
       plannedCalls: tasks,
       maximumCalls: budget,
-      quota: await quota(tx, m.id),
+      quota: await quota(tx, tier, m.id),
     },
     notices: classification.notices,
   });
@@ -369,7 +369,7 @@ async function command(
     if (active.n >= workforceLimits(tier).activeMissions) return json("mission_limit", 409);
     const [open] =
       await tx`SELECT count(*)::int AS n FROM mission_tasks WHERE mission_id=${id} AND status<>'completed'`;
-    const q = await quota(tx, id);
+    const q = await quota(tx, tier, id);
     if (q.available < open.n) return json("insufficient_quota", 409, { quota: q });
     if (!fromJson<{ modelId?: string }>(m.options).modelId && !inferenceConfiguration())
       return json("inference_not_configured", 503);
@@ -512,7 +512,7 @@ async function overview(tx: SQL, tier: Tier) {
     missions,
     recommendations: attention,
     limits: workforceLimits(tier),
-    quota: await quota(tx),
+    quota: await quota(tx, tier),
   });
 }
 

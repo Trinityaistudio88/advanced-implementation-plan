@@ -52,7 +52,7 @@ async function facts(db: SQL, who: OperationIdentity): Promise<Facts> {
       pendingApprovals: n.approvals,
       actionsStopped: n.stopped,
       requestsToday: n.today,
-      dailyLimit: dailyLimit(),
+      dailyLimit: w?.tier ? dailyLimit(w.tier as Tier) : null,
       devicesWithAlerts: n.devices,
     };
   });

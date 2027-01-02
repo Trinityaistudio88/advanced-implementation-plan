@@ -50,6 +50,7 @@ export function settingChecks(env: Record<string, string | undefined>): Check[] 
       env["TRINITY_RECURRING_TEST_ENABLED"] === "true",
     ),
     check("gateway_configuration", !!gateway, gatewayRequested),
+    check("managed_ai_has_a_model", !!gateway, env["TRINITY_MANAGED_AI"] === "true"),
     check("provider_vault_configuration", !!vault, !!env["TRINITY_BYOK_VAULT_KEY"]),
     check("model_catalog_configured", modelIds.length > 0),
     check(

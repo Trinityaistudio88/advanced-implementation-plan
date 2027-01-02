@@ -25,7 +25,7 @@ each include everything in the plan before.
 
 ## To go live
 
-- A server and domain running `backend/contabo` (`upgrade.sh` applies `access-schema.sql`), with the
+- A server and domain running `backend/contabo` (`upgrade.sh` applies the schemas), with the
   app's `TRINITY_API_URL` pointing at it.
 - `TRINITY_ACCESS_KEY_SECRET` (32+ random characters).
 - The delivery service must handle `kind: "access_key"` with `email`, `accessKey`, `plan` and
@@ -49,6 +49,8 @@ plan.
 | Automation builder (workflows, runs a day)                         | no            | 10, 100     | 50, 500       |
 | Write actions, team collaboration, expanded integrations           | no            | yes         | yes           |
 | Actions a day, connections, watches                                | 10, 1, 0      | 50, 5, 5    | 200, 20, 20   |
+| TRINITY AI tokens (monthly plan: each month; one-time: once)       | 500,000       | 2M          | 5M            |
+| Model requests a day                                               | 50            | 200         | 600           |
 | Specialists, custom agents, teams, active missions                 | 1, 1, 0, 1    | 4, 10, 5, 3 | 8, 50, 25, 10 |
 | AI model routing with fallback, advanced orchestration             | no            | no          | yes           |
 
@@ -64,3 +66,26 @@ build them or to stop selling them.
 Only what the new plan allows keeps working: the oldest routines, connections and page watches up to
 the new limits, and a drafted mission larger than the plan cannot be started. Nothing is deleted. A
 mission already approved before the downgrade finishes.
+
+## What each purchase does to the key
+
+One workspace has one key. A purchase changes what the key opens, never which key it is.
+
+| Bought (SKU)                                           | Price         | Effect                                            | Email sent                                        |
+| ------------------------------------------------------ | ------------- | ------------------------------------------------- | ------------------------------------------------- |
+| `TRI-ESSENTIAL`, `TRI-PRO`, `TRI-OMNI`                 | $19, $49, $99 | Account and key created                           | Link and key                                      |
+| `TRI-UP-ESS-PRO`, `TRI-UP-ESS-OMNI`, `TRI-UP-PRO-OMNI` | $30, $80, $50 | Same key opens the higher plan                    | Same key, new plan                                |
+| `TRI-TOKENS-S`, `TRI-TOKENS-M`, `TRI-CREDIT-69`        | $9, $29, $69  | 1M, 4M, 12M tokens added                          | One-time plans: same key again. Subscribers: none |
+| Monthly subscription (three prices)                    | $19, $49, $99 | Key created; tokens refill each month             | Link and key                                      |
+| Refund, dispute or lapsed subscription                 |               | Plan and tokens stop; key says access is inactive | None                                              |
+
+## Selling TRINITY AI tokens
+
+- `TRINITY_MANAGED_AI=true` meters the server's own model. Without it the model is unmetered, for a
+  personal install.
+- The plan's allowance is used first, then bought tokens. Each request must fit in what is left
+  (about 25,000 tokens are set aside while it runs, and the unused part is returned).
+- A customer who connects their own AI provider uses no tokens; the provider bills them.
+- `TRINITY_STORE_URL` is your upgrade and top-up page. The app links to it and shows no prices.
+- Your model's cost decides whether these amounts make money. They are in
+  `src/domain/ai-tokens.ts`. At $69 for 12M tokens you break even at $5.75 per million.

@@ -25,6 +25,8 @@ import { LiveKnowledge, LivePersonalBrief } from "./LiveKnowledge";
 import { hasFeature } from "@/domain/entitlements";
 import type { Tier } from "@/domain/types";
 import { LiveSessions } from "./LiveSessions";
+import { LiveTokens } from "./LiveTokens";
+import { LiveConnectAI } from "./LiveConnectAI";
 import { disablePush } from "./push";
 import { callApi } from "./api";
 import { connectLive } from "./live/adapter";
@@ -35,14 +37,6 @@ import type { WorkspaceView } from "@/domain/customer-workspace";
 type Plan = { id: string; title: string; status: string; scope: string; specialist: string };
 type Item = { id: string; title: string; completed_at: string | null; due_at: string | null };
 type Snapshot = { plans: Plan[]; items: Item[]; due: Item[] };
-type ProviderChoice = {
-  provider: string;
-  configured: boolean;
-  models: string[];
-  metadata?: { status: string; model: string; checkedAt: string | null } | null;
-};
-type CreditBalance = { available: string; held: string; spent: string; shortfall: string };
-const referenceUnits = (value: string) => (BigInt(value) / 1000n).toLocaleString();
 export function LiveWorkspace({
   view = "overview",
   onSelect,
@@ -72,26 +66,6 @@ export function LiveWorkspace({
   const [answer, setAnswer] = useState("");
   const [model, setModel] = useState<string | null>(null);
   const [models, setModels] = useState<string[]>([]);
-  const [providers, setProviders] = useState<ProviderChoice[]>([]);
-  const [provider, setProvider] = useState("openai");
-  const [apiKey, setApiKey] = useState("");
-  const [providerConsent, setProviderConsent] = useState(false);
-  const [checkModel, setCheckModel] = useState("");
-  const selectedProvider = providers.find((p) => p.provider === provider);
-  const selectedCheckModel = selectedProvider?.models.includes(checkModel)
-    ? checkModel
-    : (selectedProvider?.models[0] ?? "");
-  const metadataLabels: Record<string, string> = {
-    checking: t("Check pending"),
-    available: t("Model metadata accessible"),
-    denied: t("Provider denied access"),
-    not_found: t("Model not found"),
-    limited: t("Provider request limit reached"),
-    unavailable: t("Provider check unavailable"),
-    invalid_response: t("Provider metadata could not be verified"),
-  };
-  const [credits, setCredits] = useState<CreditBalance | null>(null);
-  const [creditCheckout, setCreditCheckout] = useState(false);
   const [memories, setMemories] = useState<{ id: string; content: string }[]>([]);
   const [memoryIds, setMemoryIds] = useState<string[]>([]);
   const [memoryText, setMemoryText] = useState("");
@@ -107,17 +81,13 @@ export function LiveWorkspace({
         setState("inactive");
         return;
       }
-      const [operations, intelligence, memory, connections] = await Promise.all([
+      const [operations, intelligence, memory] = await Promise.all([
         callApi("operations"),
         callApi("intelligence"),
         callApi("memory"),
-        callApi("connections"),
       ]);
       setSnapshot(operations);
-      setProviders(connections.providers ?? []);
       setModels(intelligence.models ?? []);
-      setCredits(intelligence.credits ?? null);
-      setCreditCheckout(intelligence.creditPackTestAvailable === true);
       setModel((current) =>
         intelligence.models?.includes(current) ? current : intelligence.model,
       );
@@ -186,8 +156,6 @@ export function LiveWorkspace({
                 setPassage(null);
                 setImage(null);
                 silence();
-                setApiKey("");
-                setProviderConsent(false);
                 setMemories([]);
                 await refresh();
               })
@@ -210,8 +178,6 @@ export function LiveWorkspace({
                 setDocument(null);
                 setPassage(null);
                 setImage(null);
-                setApiKey("");
-                setProviderConsent(false);
                 setMemoryText("");
                 setMemoryConsent(false);
                 setSnapshot({ plans: [], items: [], due: [] });
@@ -475,208 +441,13 @@ export function LiveWorkspace({
               <LiveCompanion />
               <LiveSupport />
               <LiveBudget />
-              {credits && (
-                <section className="grid gap-3 rounded-xl border p-4">
-                  <h3 className="font-semibold">{t("Intelligence credits — sandbox")}</h3>
-                  <div className="grid grid-cols-2 gap-2 text-sm">
-                    <div>
-                      <p className="text-muted-foreground">{t("Available reference units")}</p>
-                      <p className="font-semibold">{referenceUnits(credits.available)}</p>
-                    </div>
-                    <div>
-                      <p className="text-muted-foreground">{t("Reserved reference units")}</p>
-                      <p className="font-semibold">{referenceUnits(credits.held)}</p>
-                    </div>
-                    <div>
-                      <p className="text-muted-foreground">{t("Consumed reference units")}</p>
-                      <p className="font-semibold">{referenceUnits(credits.spent)}</p>
-                    </div>
-                    <div>
-                      <p className="text-muted-foreground">{t("Credit shortfall")}</p>
-                      <p className="font-semibold">{referenceUnits(credits.shortfall)}</p>
-                    </div>
-                  </div>
-                  <p className="text-xs text-muted-foreground">
-                    {t(
-                      "Test credits only. Premium paid inference is not enabled. Reference units vary by model.",
-                    )}
-                  </p>
-                  {creditCheckout && (
-                    <Button
-                      variant="outline"
-                      disabled={busy}
-                      onClick={() =>
-                        void run(async () => {
-                          const checkout = await callApi("checkout", {
-                            targetTier: null,
-                            packs: [],
-                            creditPack: true,
-                          });
-                          const url = new URL(checkout.url);
-                          if (url.protocol !== "https:" || url.hostname !== "checkout.stripe.com")
-                            throw new Error("invalid_checkout_url");
-                          window.location.assign(url.href);
-                        })
-                      }
-                    >
-                      {t("Test checkout — $69 / 625M reference units")}
-                    </Button>
-                  )}
-                </section>
-              )}
+              <LiveTokens />
             </>
           )}
           {active === "apps" && (
             <>
               <LiveCapabilities />
-              <section className="grid gap-3 rounded-xl border p-4">
-                <h3 className="font-semibold">{t("Connect your AI provider")}</h3>
-                <p className="text-sm text-muted-foreground">
-                  {t(
-                    "Use a provider API key, not a ChatGPT, Claude or Gemini subscription password.",
-                  )}
-                </p>
-                <select
-                  className="rounded-md border bg-background p-2"
-                  aria-label={t("AI provider")}
-                  value={provider}
-                  onChange={(e) => {
-                    setProvider(e.target.value);
-                    setCheckModel("");
-                    setApiKey("");
-                    setProviderConsent(false);
-                  }}
-                >
-                  {providers.map((p) => (
-                    <option key={p.provider} value={p.provider}>
-                      {p.provider === "openai"
-                        ? "OpenAI"
-                        : p.provider === "anthropic"
-                          ? "Claude"
-                          : "Gemini"}
-                      {p.configured ? " · " + t("Key saved") : ""}
-                    </option>
-                  ))}
-                </select>
-                <Input
-                  type="password"
-                  autoComplete="off"
-                  aria-label={t("Provider API key")}
-                  value={apiKey}
-                  maxLength={512}
-                  onChange={(e) => setApiKey(e.target.value)}
-                />
-                <label className="flex gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    checked={providerConsent}
-                    onChange={(e) => setProviderConsent(e.target.checked)}
-                  />
-                  {t(
-                    "I authorize requests to this provider and understand that it may charge my API account.",
-                  )}
-                </label>
-                <div className="flex flex-wrap gap-2">
-                  <Button
-                    disabled={
-                      busy ||
-                      !apiKey.trim() ||
-                      !providerConsent ||
-                      !providers.find((p) => p.provider === provider)?.models.length
-                    }
-                    onClick={() =>
-                      void run(async () => {
-                        const secret = apiKey;
-                        setApiKey("");
-                        setProviderConsent(false);
-                        await callApi("connections", { provider, secret, consent: true });
-                        setMessage(
-                          t("Key saved. Its validity is not verified until a successful request."),
-                        );
-                        await refresh();
-                      })
-                    }
-                  >
-                    {t("Save encrypted key")}
-                  </Button>
-                  <Button
-                    variant="outline"
-                    disabled={busy || !providers.find((p) => p.provider === provider)?.configured}
-                    onClick={() =>
-                      void run(async () => {
-                        await callApi("connections", { provider }, "DELETE");
-                        setApiKey("");
-                        setProviderConsent(false);
-                        setAnswer("");
-                        await refresh();
-                      })
-                    }
-                  >
-                    {t("Disconnect provider")}
-                  </Button>
-                </div>
-                {selectedProvider?.configured && selectedCheckModel && (
-                  <div className="grid gap-2 rounded-md border p-3">
-                    <h4 className="font-medium">{t("Check provider connection")}</h4>
-                    <p className="text-sm text-muted-foreground">
-                      {t(
-                        "Checks model metadata, not inference, billing or accuracy. No generation request is sent; provider request limits may apply.",
-                      )}
-                    </p>
-                    <select
-                      aria-label={t("Model to check")}
-                      className="rounded-md border bg-background p-2"
-                      disabled={busy}
-                      value={selectedCheckModel}
-                      onChange={(e) => setCheckModel(e.target.value)}
-                    >
-                      {selectedProvider.models.map((m) => (
-                        <option key={m} value={m}>
-                          {m}
-                        </option>
-                      ))}
-                    </select>
-                    <Button
-                      variant="outline"
-                      disabled={busy || paused}
-                      onClick={() => {
-                        if (
-                          !window.confirm(
-                            t(
-                              "Send a read-only model metadata request using your saved provider key?",
-                            ),
-                          )
-                        )
-                          return;
-                        void run(async () => {
-                          await callApi("connections/verify", {
-                            provider,
-                            model: selectedCheckModel,
-                            consent: true,
-                          });
-                          await refresh();
-                        });
-                      }}
-                    >
-                      {t("Verify model metadata")}
-                    </Button>
-                    {selectedProvider.metadata && (
-                      <p role="status" className="text-sm">
-                        {selectedProvider.metadata.model} ·{" "}
-                        {metadataLabels[selectedProvider.metadata.status] ??
-                          t("Provider check unavailable")}
-                        {selectedProvider.metadata.checkedAt &&
-                          " · " + new Date(selectedProvider.metadata.checkedAt).toLocaleString()}
-                      </p>
-                    )}
-                  </div>
-                )}
-                {!providers.find((p) => p.provider === provider)?.models.length && (
-                  <p className="text-sm text-muted-foreground">
-                    {t("Provider not yet available.")}
-                  </p>
-                )}
-              </section>
+              <LiveConnectAI onChange={() => void refresh()} />
             </>
           )}
           {active === "assistant" && (
@@ -700,7 +471,7 @@ export function LiveWorkspace({
                   >
                     {(models.length ? models : [model]).map((m) => (
                       <option key={m} value={m}>
-                        {m}
+                        {m.startsWith("byok/") ? m.slice(5) : "TRINITY AI · " + m}
                       </option>
                     ))}
                   </select>
@@ -810,7 +581,9 @@ export function LiveWorkspace({
       {message && <p role="status">{message}</p>}
       {error && (
         <p role="alert" className="text-sm text-destructive">
-          {error}
+          {error === "out_of_tokens"
+            ? t("Your TRINITY AI tokens are used up. Get more, or connect your own AI.")
+            : error}
         </p>
       )}
     </section>

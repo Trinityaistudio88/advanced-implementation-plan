@@ -8,7 +8,8 @@ import {
 import type { RoutableModel, TokenUsage } from "../../src/domain/intelligence-router";
 import type { Tier } from "../../src/domain/types";
 import type { OperationIdentity } from "./operations";
-import { creditBalance } from "./credits";
+import { creditBalance, managedAi } from "./credits";
+import { DAILY_REQUESTS } from "../../src/domain/ai-tokens";
 import type { ImageInput } from "../../src/domain/media";
 import { costBound, price, withinBudget } from "./budget";
 import {
@@ -43,9 +44,8 @@ export function inferenceConfiguration(env: Record<string, string | undefined> =
       new Set(models).size !== models.length
     )
       return null;
-    const daily = Number(env["TRINITY_INFERENCE_DAILY_LIMIT"] ?? 20);
-    if (!Number.isInteger(daily) || daily < 1 || daily > 100) return null;
-    return { url: url.href, token, models: models as string[], daily };
+    if (env["TRINITY_INFERENCE_DAILY_LIMIT"] && dailyLimit("omni", env) === null) return null;
+    return { url: url.href, token, models: models as string[] };
   } catch {
     return null;
   }
@@ -118,12 +118,15 @@ export function inferencePorts(
             await tx`SELECT version FROM provider_connections WHERE provider=${authorized!.provider}`;
           if (connection?.version !== authorized!.version) return null;
         }
+        let included = 0n;
         if (model.mode === "managed") {
           const balance = await creditBalance(tx, who);
           if (BigInt(maximum) > balance.available) return null;
+          included =
+            balance.includedLeft < BigInt(maximum) ? balance.includedLeft : BigInt(maximum);
         }
         const [r] =
-          await tx`INSERT INTO inference_runs(customer_id,workspace_id,request_id,model,status,maximum,mode,cost_micros) VALUES(${who.customer_id},${who.workspace_id},${identity.requestId},${model.id},'reserved',${maximum},${model.mode},${costBound(model.id, maximum)}) ON CONFLICT DO NOTHING RETURNING id`;
+          await tx`INSERT INTO inference_runs(customer_id,workspace_id,request_id,model,status,maximum,mode,cost_micros,included) VALUES(${who.customer_id},${who.workspace_id},${identity.requestId},${model.id},'reserved',${maximum},${model.mode},${costBound(model.id, maximum)},${included.toString()}) ON CONFLICT DO NOTHING RETURNING id`;
         return r?.id ?? null;
       });
     },
@@ -133,10 +136,16 @@ export function inferencePorts(
     review: (id) => transition(id, "review"),
   };
 }
-/** Independent of gateway configuration so customer-owned providers share the same cap. */
-export function dailyLimit(): number | null {
-  const daily = Number(Bun.env["TRINITY_INFERENCE_DAILY_LIMIT"] ?? 20);
-  return Number.isInteger(daily) && daily >= 1 && daily <= 100 ? daily : null;
+/** Independent of gateway configuration so customer-owned providers share the same cap. The plan
+ * sets it; an operator value, when present, replaces it for every plan. */
+export function dailyLimit(
+  tier: Tier,
+  env: Record<string, string | undefined> = Bun.env,
+): number | null {
+  const raw = env["TRINITY_INFERENCE_DAILY_LIMIT"];
+  if (!raw) return DAILY_REQUESTS[tier];
+  const daily = Number(raw);
+  return Number.isInteger(daily) && daily >= 1 && daily <= 1000 ? daily : null;
 }
 
 export interface Completion {
@@ -158,6 +167,7 @@ export type CompletionResult =
         | "unauthorized"
         | "unavailable"
         | "budget_exceeded"
+        | "out_of_tokens"
         | "reconciliation_required";
     };
 export type Complete = typeof complete;
@@ -182,12 +192,12 @@ export async function complete(
   const credential = provider && vault ? await loadConnection(db, who, provider, vault) : null;
   if (provider ? !credential : !config?.models.includes(chosen))
     return { ok: false, code: "model_not_authorized" };
-  const daily = dailyLimit();
+  const daily = dailyLimit(tier);
   if (daily === null) return { ok: false, code: "inference_not_configured" };
   const model: RoutableModel = {
     id: chosen,
     connectionId: credential?.provider ?? "self-hosted",
-    mode: credential ? "authorized" : "self_hosted",
+    mode: credential ? "authorized" : managedAi() ? "managed" : "self_hosted",
     tasks: ["chat"],
     healthy: true,
     enabled: true,
@@ -256,7 +266,7 @@ export async function complete(
         },
       };
     },
-    false,
+    managedAi(),
     credential ?? undefined,
   );
   const result = await routeIntelligence(
@@ -270,7 +280,8 @@ export async function complete(
       tier,
       active: true,
       authorizedConnections: [model.connectionId],
-      managedBalance: 0,
+      // The reservation enforces the balance under the workspace lock.
+      managedBalance: Number.MAX_SAFE_INTEGER,
     },
     {
       task: "chat",
@@ -282,6 +293,11 @@ export async function complete(
     candidates,
     input.message,
   );
+  const needed = (input.maxInputTokens + input.maxOutputTokens) * 1000;
+  if (!result.ok && model.mode === "managed" && result.code === "unavailable") {
+    const balance = await scoped(db, who, (tx) => creditBalance(tx, who));
+    if (balance.available < BigInt(needed)) return { ok: false, code: "out_of_tokens" };
+  }
   return result.ok
     ? {
         ok: true,
@@ -294,9 +310,7 @@ export async function complete(
         // The router only says "unavailable"; name the ceiling so nobody retries into it.
         code:
           result.code === "unavailable" &&
-          !(await scoped(db, who, (tx) =>
-            withinBudget(tx, (input.maxInputTokens + input.maxOutputTokens) * 1000, chosen),
-          ))
+          !(await scoped(db, who, (tx) => withinBudget(tx, needed, chosen)))
             ? "budget_exceeded"
             : result.code,
       };

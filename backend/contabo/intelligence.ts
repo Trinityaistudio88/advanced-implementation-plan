@@ -4,7 +4,8 @@ import { validDocumentContext } from "../../src/domain/document-context";
 import { validHistory, validImage } from "../../src/domain/media";
 import type { OperationIdentity } from "./operations";
 import { selectedMemory, validMemorySelection } from "./memory";
-import { readCredits } from "./credits";
+import { managedAi, readCredits } from "./credits";
+import { storeUrl } from "./store-url";
 import { connectionOptions, vaultConfig } from "./connections";
 import { complete, inferenceConfiguration, scoped } from "./gateway";
 export { inferencePorts } from "./gateway";
@@ -47,7 +48,8 @@ export async function intelligence(
       model: models[0] ?? null,
       models,
       runs,
-      managedCreditsEnabled: false,
+      managedCreditsEnabled: managedAi(),
+      storeUrl: storeUrl(),
       credits: await readCredits(db, who),
       // Subscription mode refuses one-time checkout, so the button must not be offered.
       creditPackTestAvailable:
@@ -103,6 +105,9 @@ export async function intelligence(
         ? { id: passage.id, version: passage.version, start: passage.start }
         : null,
     });
-  const status = { model_not_authorized: 403, budget_exceeded: 429 } as Record<string, number>;
+  const status = { model_not_authorized: 403, budget_exceeded: 429, out_of_tokens: 402 } as Record<
+    string,
+    number
+  >;
   return json(result.code, status[result.code] ?? 503);
 }

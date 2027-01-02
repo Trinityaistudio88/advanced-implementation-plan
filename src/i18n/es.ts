@@ -2834,4 +2834,28 @@ export const es: Record<string, string> = {
   "This is part of {tier}. Contact your seller to change your plan.":
     "Esto es parte de {tier}. Contacta a tu vendedor para cambiar de plan.",
   "Contact your seller to change your plan.": "Contacta a tu vendedor para cambiar de plan.",
+  "That did not work. Check the key and try again.":
+    "No funcionó. Revisa la clave e inténtalo de nuevo.",
+  "The key was saved, but {name} did not accept it. Check it and try again.":
+    "La clave se guardó, pero {name} no la aceptó. Revísala e inténtalo de nuevo.",
+  "{name} is connected and answers your chats now.":
+    "{name} está conectado y ya responde tus chats.",
+  "Connect your own AI": "Conecta tu propia IA",
+  "Get a key, paste it here, done. Your provider bills you and no tokens are used.":
+    "Consigue una clave, pégala aquí y listo. Te cobra tu proveedor y no se usan tokens.",
+  "Your {name} key page": "Tu página de claves de {name}",
+  "Paste your key": "Pega tu clave",
+  "Which provider is this key from?": "¿De qué proveedor es esta clave?",
+  "Connect {name}": "Conectar {name}",
+  "Connecting sends your requests to that provider, which may charge your account. Use an API key, not a subscription password.":
+    "Al conectar, tus solicitudes se envían a ese proveedor, que puede cobrar en tu cuenta. Usa una clave de API, no la contraseña de una suscripción.",
+  "Disconnected.": "Desconectado.",
+  "TRINITY AI tokens": "Tokens de TRINITY AI",
+  "Left now. Your plan's tokens refill on the 1st; bought tokens stay until used.":
+    "Disponibles ahora. Los tokens del plan se renuevan el día 1; los comprados duran hasta usarse.",
+  "Left now. Your own AI connection uses none of these.":
+    "Disponibles ahora. Tu propia conexión de IA no gasta ninguno.",
+  "Get more tokens or upgrade": "Obtener más tokens o mejorar plan",
+  "Your TRINITY AI tokens are used up. Get more, or connect your own AI.":
+    "Se acabaron tus tokens de TRINITY AI. Consigue más o conecta tu propia IA.",
 };
