@@ -32,7 +32,8 @@ each include everything in the plan before.
   `installUrl`.
 - Payments are test mode only. Live charging is not built or commissioned.
 
-Operator commands: `docker compose run --rm api bun backend/contabo/access-admin.ts show|send|revoke <email>`.
+Operator commands: `docker compose run --rm api bun backend/contabo/access-admin.ts show|send|revoke <email>`, and `grant <email> essential|pro|omni` for your own or a
+tester's account (no payment; it never changes an existing plan).
 
 ## What each plan gives (audited)
 

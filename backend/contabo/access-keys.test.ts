@@ -106,3 +106,12 @@ test("guesses, bad delivery and missing setup grant nothing", async () => {
   expect(await off.issue(who.email)).toBeNull();
   expect(await off.deliver(who.email)).toBe("not_configured");
 });
+
+test("the operator can grant a plan, but never change one that exists", async () => {
+  const k = keys();
+  const email = `tester-${crypto.randomUUID()}@test.invalid`;
+  expect(await k.grant(email, "omni")).toBe("granted");
+  expect((await k.issue(email))?.tier).toBe("omni");
+  expect(await k.grant(email, "essential")).toBe("already_has_plan");
+  expect((await k.issue(email))?.tier).toBe("omni");
+});
