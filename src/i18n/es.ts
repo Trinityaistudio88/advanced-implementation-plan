@@ -2858,4 +2858,14 @@ export const es: Record<string, string> = {
   "Get more tokens or upgrade": "Obtener más tokens o mejorar plan",
   "Your TRINITY AI tokens are used up. Get more, or connect your own AI.":
     "Se acabaron tus tokens de TRINITY AI. Consigue más o conecta tu propia IA.",
+  "Skill library": "Biblioteca de habilidades",
+  "Type /name in the chat to use a skill. Skills also join in when your request matches.":
+    "Escribe /nombre en el chat para usar una habilidad. También se activan cuando tu petición coincide.",
+  "Your plan uses up to {n} per answer.": "Tu plan usa hasta {n} por respuesta.",
+  "Needs {tier}": "Requiere {tier}",
+  "See the steps": "Ver los pasos",
+  "Your own skills ({used} of {limit})": "Tus habilidades ({used} de {limit})",
+  "Paste a SKILL.md file": "Pega un archivo SKILL.md",
+  "Add skill": "Añadir habilidad",
+  "Skills used: {names}": "Habilidades usadas: {names}",
 };

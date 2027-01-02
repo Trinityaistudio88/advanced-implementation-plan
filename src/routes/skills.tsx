@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { PageHeader } from "@/design-system/ui";
 import { useI18n } from "@/i18n";
 import { LiveSkillsPage } from "@/integrations/LiveSkillsPage";
+import { SkillLibrary } from "@/integrations/SkillLibrary";
 
 export const Route = createFileRoute("/skills")({
   head: () => ({
@@ -22,6 +23,7 @@ function Skills() {
         title={t("Your skills")}
         description={t("Reusable steps your assistant has learned, with their versions and tests.")}
       />
+      <SkillLibrary />
       <LiveSkillsPage />
     </>
   );

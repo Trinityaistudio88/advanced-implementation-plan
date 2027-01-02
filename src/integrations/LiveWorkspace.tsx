@@ -64,6 +64,7 @@ export function LiveWorkspace({
   const [document, setDocument] = useState<{ name: string; text: string } | null>(null);
   const [image, setImage] = useState<ImageInput | null>(null);
   const [answer, setAnswer] = useState("");
+  const [usedSkills, setUsedSkills] = useState<string[]>([]);
   const [model, setModel] = useState<string | null>(null);
   const [models, setModels] = useState<string[]>([]);
   const [memories, setMemories] = useState<{ id: string; content: string }[]>([]);
@@ -547,6 +548,7 @@ export function LiveWorkspace({
                           image,
                         });
                         setAnswer(r.text);
+                        setUsedSkills(r.skills ?? []);
                         setDocument(null);
                         setPassage(null);
                         setImage(null);
@@ -559,6 +561,11 @@ export function LiveWorkspace({
                   {answer && (
                     <>
                       <p className="whitespace-pre-wrap text-sm">{answer}</p>
+                      {usedSkills.length > 0 && (
+                        <p className="text-xs text-muted-foreground">
+                          {t("Skills used: {names}", { names: usedSkills.join(", ") })}
+                        </p>
+                      )}
                       <Button
                         variant="outline"
                         disabled={busy}

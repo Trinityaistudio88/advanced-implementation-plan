@@ -20,3 +20,6 @@ export const TOKEN_PACKS = [
 export type TokenPackSku = (typeof TOKEN_PACKS)[number]["sku"];
 
 export const packTokens = (sku: string) => TOKEN_PACKS.find((p) => p.sku === sku)?.tokens ?? 0;
+
+/** Room for one answer. Higher plans get longer, fuller work. */
+export const ANSWER_TOKENS: Record<Tier, number> = { essential: 1000, pro: 2000, omni: 3000 };
