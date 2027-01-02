@@ -248,8 +248,24 @@ services:
     mem_limit: 1g
     shm_size: 256m
     security_opt: ["no-new-privileges:true", "seccomp=./chromium-seccomp.json"]
+
+  # Off unless COMPOSE_PROFILES=web (web.sh sets it).
+  web:
+    profiles: [web]
+    build:
+      context: ../..
+      dockerfile: backend/contabo/web.Dockerfile
+    restart: unless-stopped
+    environment:
+      TRINITY_API_URL: ${TRINITY_API_URL:-}
+    ports:
+      - "127.0.0.1:${TRINITY_WEB_HOST_PORT:-8190}:3000"
+    networks: [outbound]
+    security_opt: [no-new-privileges:true]
+
 volumes:
   database:
+
 networks:
   private:
     internal: true
