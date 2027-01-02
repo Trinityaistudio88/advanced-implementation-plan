@@ -2888,4 +2888,7 @@ export const es: Record<string, string> = {
   "Waiting for you": "Te esperan",
   Suggestions: "Sugerencias",
   "Jarvis mode": "Modo Jarvis",
+  "Skills and about you": "Habilidades y sobre ti",
+  "Your assistant": "Tu asistente",
+  "Your life": "Tu vida",
 };

@@ -65,6 +65,23 @@ export function accessKeys(options: {
     });
   }
 
+  /** The operator gives a plan without a payment, for their own use or a tester.
+   * An account that already has a plan is never changed. */
+  async function grant(email: string, tier: Tier) {
+    return db.begin(async (tx) => {
+      const [c] = await tx`INSERT INTO customers(email) VALUES(${email})
+        ON CONFLICT(email) DO UPDATE SET email=excluded.email RETURNING id`;
+      await tx`INSERT INTO workspaces(customer_id) VALUES(${c.id}) ON CONFLICT(customer_id) DO NOTHING`;
+      const [w] = await tx`SELECT id,effective_workspace_tier(tier,license_expires_at) AS tier
+        FROM workspaces WHERE customer_id=${c.id} FOR UPDATE`;
+      if (w.tier) return "already_has_plan" as const;
+      await tx`UPDATE workspaces SET tier=${tier},license_expires_at=NULL WHERE id=${w.id}`;
+      await tx`INSERT INTO audit_events(customer_id,workspace_id,kind)
+        VALUES(${c.id},${w.id},'access_granted_by_operator')`;
+      return "granted" as const;
+    });
+  }
+
   /** Signs one device in. The same answer for an unknown, mistyped or withdrawn key. */
   async function redeem(input: unknown, sessionHash: string) {
     const key = normalizeAccessKey(input);
@@ -129,5 +146,5 @@ export function accessKeys(options: {
     return response.ok ? ("sent" as const) : ("unavailable" as const);
   }
 
-  return { enabled, deliverable, issue, redeem, revoke, deliver };
+  return { enabled, deliverable, issue, grant, redeem, revoke, deliver };
 }
