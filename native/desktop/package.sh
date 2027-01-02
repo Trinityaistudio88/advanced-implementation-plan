@@ -4,7 +4,10 @@ version=45.8.3
 target=${1:-}
 out=${2:-}
 case "$target" in
-  linux-x64|win32-x64|darwin-x64|darwin-arm64) ;;
+  darwin-arm64) digest="84f1ec67f762bcdefc201c230cbbf289259e9e095ff7327094f6a3c9776a9cb2" ;;
+  darwin-x64) digest="f95e531c5e2c6ecc4f867b9b8f3e5d636115e4f4cd55b34acc74ff43e6119a5b" ;;
+  linux-x64) digest="274b637d90afc70e027efac2423161769b4ccc953c3af248d0287af6e6fe5d4c" ;;
+  win32-x64) digest="ecd177071a451c969516cc945187ea1c9dcd5c95804c852081e8d36a994c7600" ;;
   *) echo "Unsupported desktop target" >&2; exit 2 ;;
 esac
 test -n "$out"
@@ -15,10 +18,12 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 archive="electron-v${version}-${target}.zip"
 base="https://github.com/electron/electron/releases/download/v${version}"
-curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' "$base/SHASUMS256.txt" -o "$tmp/checksums.txt"
+echo "Downloading pinned Electron runtime: $archive"
 curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' "$base/$archive" -o "$tmp/$archive"
-awk -v name="$archive" '$2 == name && $1 ~ /^[a-fA-F0-9]+$/ && length($1) == 64 { print $1 "  " name; count++ } END { if (count != 1) exit 1 }' "$tmp/checksums.txt" > "$tmp/verified.txt"
+printf '%s  %s\n' "$digest" "$archive" > "$tmp/verified.txt"
+echo "Verifying pinned SHA-256 digest"
 (cd "$tmp" && sha256sum -c verified.txt)
+echo "Extracting verified runtime"
 unzip -q "$tmp/$archive" -d "$out"
 if [[ "$target" == darwin-* ]]; then
   mv "$out/Electron.app" "$out/JARVIS.app"

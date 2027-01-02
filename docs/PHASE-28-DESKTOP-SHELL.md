@@ -17,7 +17,7 @@ in memory. No automatic background execution.
   connections, document exports and browser integrations, open the fixed workspace in the ordinary
   browser through the native menu. There is no remote computer control.
 - Runtime is pinned to Electron 45.8.3; packaging checks the archive against the official release
-  SHA-256 manifest. Review supported runtime updates before each customer release.
+  per-asset SHA-256 digest pinned from the official GitHub release (https://github.com/electron/electron/releases/tag/v45.8.3). Review supported runtime updates before each customer release.
 - CI runs pure policy tests, a real offline Linux renderer smoke test, and assembles Windows x64,
   macOS x64/arm64 and Linux x64 packages. These are unsigned test artifacts, not public installers.
   Cross-packaging does not mean native execution or physical-device certification has passed.
