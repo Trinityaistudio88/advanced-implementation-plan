@@ -24,6 +24,11 @@ jobs:
         run: |
           bash -n native/android/sign-candidate.sh
           bash native/android/test-sign-candidate.sh
+      - name: Test permission-based screen navigation
+        run: |
+          mkdir -p /tmp/jarvis-navigation-tests
+          javac -d /tmp/jarvis-navigation-tests native/android/app/src/main/java/studio/trinity/jarvis/companion/CompanionNavigation.java native/android/test/CompanionNavigationTest.java
+          java -cp /tmp/jarvis-navigation-tests studio.trinity.jarvis.companion.CompanionNavigationTest
       - name: Compile Android companion and run Android lint
         working-directory: native/android
         run: gradle --no-daemon :app:assembleDebug :app:lintDebug
