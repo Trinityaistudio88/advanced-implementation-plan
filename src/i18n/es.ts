@@ -2868,4 +2868,17 @@ export const es: Record<string, string> = {
   "Paste a SKILL.md file": "Pega un archivo SKILL.md",
   "Add skill": "Añadir habilidad",
   "Skills used: {names}": "Habilidades usadas: {names}",
+  "Yes?": "¿Sí?",
+  "I could not answer that.": "No pude responder a eso.",
+  "Something new is waiting for your approval.": "Hay algo nuevo esperando tu aprobación.",
+  "Say “Hey Trinity”": "Di «Oye Trinity»",
+  "While on, your browser's speech service processes what the microphone hears. It works only while this screen is open.":
+    "Mientras está activo, el servicio de voz de tu navegador procesa lo que oye el micrófono. Solo funciona con esta pantalla abierta.",
+  "Start hands-free": "Activar manos libres",
+  "Hands-free voice": "Voz manos libres",
+  "Stop hands-free": "Detener manos libres",
+  "About you": "Sobre ti",
+  "What you do, who you serve, what you sell and your goals. It is sent with each question.":
+    "A qué te dedicas, a quién atiendes, qué vendes y tus metas. Se envía con cada pregunta.",
+  "Saved.": "Guardado.",
 };

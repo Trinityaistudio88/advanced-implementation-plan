@@ -1,3 +1,4 @@
+import { ownerProfile, profileRoute } from "./owner-profile";
 import { assistantSkills, ownSkills } from "./assistant-skills";
 import { selectedDocumentPassage } from "./document-knowledge";
 import { companion, companionClient, scrubCompanion } from "./companion";
@@ -1319,4 +1320,18 @@ test("the chat sends the plan's skill and answer room to the model, and nothing 
     );
     globalThis.fetch = realFetch;
   }
+});
+
+test("what the owner says about themselves is private, bounded and removable", async () => {
+  const a = await fixture();
+  const b = await fixture();
+  const path = "/v1/intelligence/profile";
+  const save = async (content: unknown) =>
+    (await profileRoute(db, request(path, { content }), a, path))!.status;
+  expect(await save("I run a bakery.")).toBe(200);
+  expect(await ownerProfile(db, a)).toBe("I run a bakery.");
+  expect(await ownerProfile(db, b)).toBe("");
+  expect(await save("x".repeat(2001))).toBe(400);
+  expect(await save("  ")).toBe(200);
+  expect(await ownerProfile(db, a)).toBe("");
 });
